@@ -4933,6 +4933,39 @@ static bool trustPolishEta(int id, focei_ind *fInd, int npar, const std::vector<
   return accepted;
 }
 
+// A solve that stops short of the mode.  n1qn1 can return at a point that is not
+// stationary (a failed line search far from the mode, typically on the first call at a
+// theta, from eta = 0); the next call at the same theta then warm-starts there with a
+// fresh curvature (warmZm) and goes on to the mode, so the objective at one theta depended
+// on whether it was the first call there.  When the inner gradient at the returned eta is
+// not small, the solve is restarted once from that eta -- the next call's warm start --
+// and kept when it ends lower.  True when the restart is kept (it has computed the
+// objective); false leaves the caller's result.
+static thread_local int _innerRestartDepth = 0;
+static bool innerRestart(int id, int likId, double f) {
+  if (_innerRestartDepth > 0 || op_focei.calcGrad || _covEtaStartOn || !R_FINITE(f)) return false;
+  focei_ind *fInd = &(inds_focei[id]);
+  const int neta = op_focei.neta;
+  std::vector<double> etaPre(&fInd->eta[0], &fInd->eta[0] + neta), g((size_t)neta, 0.0);
+  lpInner(etaPre.data(), g.data(), id);
+  double gmax = 0.0;
+  for (int j = 0; j < neta; ++j) gmax = std::max(gmax, std::fabs(g[(size_t)j]));
+  if (!R_FINITE(gmax) || gmax <= 1e-3 * (1.0 + std::fabs(f))) return false;
+  const int modePre = fInd->mode, uzmPre = fInd->uzm;
+  std::vector<double> zmPre(&fInd->zm[0], &fInd->zm[0] + op_focei.nzm);
+  int ok;
+  {
+    ScopedRestore<int> _d(_innerRestartDepth);
+    _innerRestartDepth = 1;
+    ok = innerOpt1(id, likId);
+  }
+  if (ok && R_FINITE(fInd->llik) && fInd->llik < f) return true;
+  std::copy(etaPre.begin(), etaPre.end(), &fInd->eta[0]);
+  std::copy(zmPre.begin(), zmPre.end(), &fInd->zm[0]);
+  fInd->mode = modePre; fInd->uzm = uzmPre;
+  fInd->llik = f;
+  return false;
+}
 static inline int innerOpt1(int id, int likId) {
   focei_ind *fInd = &(inds_focei[id]);
   focei_options *fop = &op_focei;
@@ -6096,6 +6129,7 @@ static inline int innerOpt1(int id, int likId) {
   // is reproducible; do it again here or the optimization re-freezes them before
   // LikInner2 below recomputes the reported objective.  Without this the objective
   // depends on how the etas were reached rather than on (theta, eta) alone.
+  if (innerRestart(id, likId, f)) return 1;
   if (_finalObfCalc) {
     if (fInd->etahf != NULL) std::fill_n(&fInd->etahf[0], op_focei.neta, 0.0);
     if (fInd->etahr != NULL) std::fill_n(&fInd->etahr[0], op_focei.neta, 0.0);
