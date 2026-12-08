@@ -53,6 +53,11 @@
 
 ## New features
 
+- The exact `est = "laplace"` inner Hessian model (`fast = TRUE`) now stores each
+  eta-by-eta second-order sensitivity pair once instead of twice (warf3: 39 to
+  30 states).  The objective and gradient are unchanged; a model with a modeled
+  `f()`, `alag()`, `rate()` or `dur()` keeps the full grid.  Needs a rxode2 with
+  `.rxSens(symmetric = TRUE)`; older rxode2 builds the full grid as before.
 - With `options(rxode2.compile.async = TRUE)` (rxode2 with background compiles,
   nlmixr2/rxode2#1926), the FOCEi and nlm-family fit setups compile their
   prediction, inner and sensitivity models in the background, as many at once
