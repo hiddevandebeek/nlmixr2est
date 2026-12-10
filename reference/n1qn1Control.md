@@ -6,12 +6,14 @@ Control for n1qn1 estimation method in nlmixr2
 
 ``` r
 n1qn1Control(
-  epsilon = (.Machine$double.eps)^0.25,
+  epsilon = NULL,
   max_iterations = 10000,
   nsim = 10000,
   imp = 0,
   print.functions = FALSE,
   returnN1qn1 = FALSE,
+  stopFile = NULL,
+  maxTime = NULL,
   stickyRecalcN = 4,
   maxOdeRecalc = 5,
   odeRecalcFactor = 10^(0.5),
@@ -32,15 +34,21 @@ n1qn1Control(
   literalFix = TRUE,
   literalFixRes = TRUE,
   addProp = c("combined2", "combined1"),
+  eventSens = c("jump", "fd"),
+  sensMethod = c("default", "forward"),
   calcTables = TRUE,
   compress = FALSE,
   covMethod = c("r", "n1qn1", ""),
   adjObf = TRUE,
+  aboveStartTol = 0.01,
   ci = 0.95,
-  sigdig = 4,
+  sigdig = 3,
   sigdigTable = NULL,
   boundedTransform = TRUE,
-  ...
+  thetaBoundWarn = 1e-04,
+  zeroGradWarn = TRUE,
+  ...,
+  condWarn = 1000
 )
 ```
 
@@ -71,6 +79,20 @@ n1qn1Control(
 
   return the n1qn1 output instead of the nlmixr2 fit
 
+- stopFile:
+
+  Path of a file that, once created, stops the estimation gracefully:
+  the run ends at its current state (for FOCEi, the lowest objective
+  evaluated so far), removes the file, notes the stop in \`\$runInfo\`
+  and returns the fit. \`NULL\` (default) does not poll.
+
+- maxTime:
+
+  Wall-clock limit in seconds, counted from the start of the estimation.
+  Once it is reached the optimization ends as for \`stopFile\` and the
+  fit is finalized from its current state; the covariance step and
+  tables are not limited. \`NULL\` (default) sets no limit.
+
 - stickyRecalcN:
 
   The number of bad ODE solves before reducing the atol/rtol for the
@@ -96,131 +118,43 @@ n1qn1Control(
 
 - useColor:
 
-  Logical (or \`NULL\`) — whether to emit ANSI bold/color escapes in the
-  iteration print. \`NULL\` (the default) defers to
-  \[iterPrintControl()\]'s default (\[crayon::has_color()\]). Equivalent
-  to \`print = iterPrintControl(useColor = ...)\`.
+  Logical (or \`NULL\`) emit ANSI bold/color escapes in the iteration
+  print. \`NULL\` (default) defers to \[crayon::has_color()\].
 
 - printNcol:
 
-  Integer (or \`NULL\`) — number of parameter columns emitted per row
-  before wrapping to a continuation row. \`NULL\` (the default) defers
-  to \[iterPrintControl()\]'s default (\`floor((getOption("width") - 23)
-  / 12)\`, which fits an 80-column terminal). Equivalent to \`print =
-  iterPrintControl(ncol = ...)\`.
+  Integer (or \`NULL\`) parameter columns per row before wrapping.
+  \`NULL\` (default) uses \`floor((getOption("width") - 23) / 12)\`.
 
 - print:
 
-  Either a scalar print-frequency (\`0\` = suppress iteration output;
-  \`1\` (default) = print every parameter evaluation; \`N\` = print
-  every Nth evaluation), OR a pre-built \[iterPrintControl()\] object
-  bundling all iteration-print options (column wrap, header cadence,
-  color, simple/three-row mode). The scalar form is equivalent to
-  \`iterPrintControl(every = print, ncol = printNcol, useColor =
-  useColor)\`.
+  Either a scalar print-frequency (\`0\` = suppress, \`1\` (default) =
+  every evaluation, \`N\` = every Nth), OR a pre-built
+  \[iterPrintControl()\] object. Equivalent to \`iterPrintControl(every
+  = print, ncol = printNcol, useColor = useColor)\`.
 
 - normType:
 
-  This is the type of parameter normalization/scaling used to get the
-  scaled initial values for nlmixr2. These are used with `scaleType` of.
-
-  With the exception of `rescale2`, these come from [Feature
-  Scaling](https://en.wikipedia.org/wiki/Feature_scaling). The
-  `rescale2` The rescaling is the same type described in the
+  Parameter normalization/scaling used to get scaled initial values for
+  `scaleType`, of the form `Vscaled = (Vunscaled-C1)/C2` (see [Feature
+  Scaling](https://en.wikipedia.org/wiki/Feature_scaling); `rescale2`
+  follows the
   [OptdesX](http://apmonitor.com/me575/uploads/Main/optimization_book.pdf)
-  software manual.
-
-  In general, all all scaling formula can be described by:
-
-  \$\$v\_{scaled}\$\$ = (\$\$v\_{unscaled}-C\_{1}\$\$)/\$\$C\_{2}\$\$
-
-  Where
-
-  The other data normalization approaches follow the following formula
-
-  \$\$v\_{scaled}\$\$ = (\$\$v\_{unscaled}-C\_{1}\$\$)/\$\$C\_{2}\$\$
-
-  - `rescale2` This scales all parameters from (-1 to 1). The relative
-    differences between the parameters are preserved with this approach
-    and the constants are:
-
-    \$\$C\_{1}\$\$ = (max(all unscaled values)+min(all unscaled
-    values))/2
-
-    \$\$C\_{2}\$\$ = (max(all unscaled values) - min(all unscaled
-    values))/2
-
-  - `rescale` or min-max normalization. This rescales all parameters
-    from (0 to 1). As in the `rescale2` the relative differences are
-    preserved. In this approach:
-
-    \$\$C\_{1}\$\$ = min(all unscaled values)
-
-    \$\$C\_{2}\$\$ = max(all unscaled values) - min(all unscaled values)
-
-  - `mean` or mean normalization. This rescales to center the parameters
-    around the mean but the parameters are from 0 to 1. In this
-    approach:
-
-    \$\$C\_{1}\$\$ = mean(all unscaled values)
-
-    \$\$C\_{2}\$\$ = max(all unscaled values) - min(all unscaled values)
-
-  - `std` or standardization. This standardizes by the mean and standard
-    deviation. In this approach:
-
-    \$\$C\_{1}\$\$ = mean(all unscaled values)
-
-    \$\$C\_{2}\$\$ = sd(all unscaled values)
-
-  - `len` or unit length scaling. This scales the parameters to the unit
-    length. For this approach we use the Euclidean length, that is:
-
-    \$\$C\_{1}\$\$ = 0
-
-    \$\$C\_{2}\$\$ = \$\$\sqrt(v_1^2 + v_2^2 + \cdots + v_n^2)\$\$
-
-  - `constant` which does not perform data normalization. That is
-
-    \$\$C\_{1}\$\$ = 0
-
-    \$\$C\_{2}\$\$ = 1
+  manual): `"rescale2"` scales all parameters to (-1, 1); `"rescale"`
+  (min-max) scales to (0, 1); `"mean"` centers on the mean with range
+  (0, 1); `"std"` standardizes by mean/sd; `"len"` scales to unit
+  (Euclidean) length; `"constant"` performs no normalization (`C1=0`,
+  `C2=1`).
 
 - scaleType:
 
-  The scaling scheme for nlmixr2. The supported types are:
-
-  - `nlmixr2` In this approach the scaling is performed by the following
-    equation:
-
-    \$\$v\_{scaled}\$\$ = (\$\$v\_{current} -
-    v\_{init}\$\$)\*scaleC\[i\] + scaleTo
-
-    The `scaleTo` parameter is specified by the `normType`, and the
-    scales are specified by `scaleC`.
-
-  - `norm` This approach uses the simple scaling provided by the
-    `normType` argument.
-
-  - `mult` This approach does not use the data normalization provided by
-    `normType`, but rather uses multiplicative scaling to a constant
-    provided by the `scaleTo` argument.
-
-    In this case:
-
-    \$\$v\_{scaled}\$\$ =
-    \$\$v\_{current}\$\$/\$\$v\_{init}\$\$\*scaleTo
-
-  - `multAdd` This approach changes the scaling based on the parameter
-    being specified. If a parameter is defined in an exponential block
-    (ie exp(theta)), then it is scaled on a linearly, that is:
-
-    \$\$v\_{scaled}\$\$ = (\$\$v\_{current}-v\_{init}\$\$) + scaleTo
-
-    Otherwise the parameter is scaled multiplicatively.
-
-    \$\$v\_{scaled}\$\$ =
-    \$\$v\_{current}\$\$/\$\$v\_{init}\$\$\*scaleTo
+  The scaling scheme for nlmixr2: `"nlmixr2"` (default) scales as
+  `(current-init)*scaleC[i] + scaleTo`, with `scaleTo` from `normType`
+  and scales from `scaleC`; `"norm"` uses the simple scaling from
+  `normType`; `"mult"` scales multiplicatively as
+  `current/init*scaleTo`; `"multAdd"` scales linearly
+  (`(current-init)+scaleTo`) for parameters in an exponential block
+  (e.g. `exp(theta)`) and multiplicatively otherwise.
 
 - scaleCmax:
 
@@ -232,32 +166,13 @@ n1qn1Control(
 
 - scaleC:
 
-  The scaling constant used with `scaleType=nlmixr2`. When not
-  specified, it is based on the type of parameter that is estimated. The
-  idea is to keep the derivatives similar on a log scale to have similar
-  gradient sizes. Hence parameters like log(exp(theta)) would have a
-  scaling factor of 1 and log(theta) would have a scaling factor of
-  ini_value (to scale by 1/value; ie d/dt(log(ini_value)) = 1/ini_value
-  or scaleC=ini_value)
-
-  - For parameters in an exponential (ie exp(theta)) or parameters
-    specifying powers, boxCox or yeoJohnson transformations , this is 1.
-
-  - For additive, proportional, lognormal error structures, these are
-    given by 0.5\*abs(initial_estimate)
-
-  - Factorials are scaled by abs(1/digamma(initial_estimate+1))
-
-  - parameters in a log scale (ie log(theta)) are transformed by
-    log(abs(initial_estimate))\*abs(initial_estimate)
-
-  These parameter scaling coefficients are chose to try to keep similar
-  slopes among parameters. That is they all follow the slopes
-  approximately on a log-scale.
-
-  While these are chosen in a logical manner, they may not always apply.
-  You can specify each parameters scaling factor by this parameter if
-  you wish.
+  Scaling constant used with `scaleType="nlmixr2"`; when not specified,
+  chosen by parameter type to keep gradient sizes similar on a log
+  scale: \`1\` for exp()-transformed/power/boxCox/ yeoJohnson
+  parameters, \`0.5\*abs(est)\` for additive/proportional/ lognormal
+  error parameters, \`abs(1/digamma(est+1))\` for factorials, and
+  \`log(abs(est))\*abs(est)\` for log-scale parameters. May be set
+  explicitly per parameter if these defaults don't apply well.
 
 - scaleTo:
 
@@ -272,7 +187,11 @@ n1qn1Control(
 - rxControl:
 
   \`rxode2\` ODE solving options during fitting, created with
-  \`rxControl()\`
+  \`rxControl()\`. The solver's adaptive steps set the objective's noise
+  floor, which grows with \`rtol\` and the number of observations. For a
+  non-stiff model, \`rxControl(method = "dop853")\` gives a much
+  smoother objective than the default \`"liblsoda"\` at the same
+  \`rtol\`.
 
 - optExpression:
 
@@ -297,30 +216,31 @@ n1qn1Control(
 
 - addProp:
 
-  specifies the type of additive plus proportional errors, the one where
-  standard deviations add (combined1) or the type where the variances
-  add (combined2).
+  Type of additive-plus-proportional error: \`"combined1"\`, where
+  standard deviations add: \$\$y = f + (a + b\times f^c) \times
+  \varepsilon\$\$; or \`"combined2"\`, where variances add: \$\$y = f +
+  \sqrt{a^2 + b^2\times f^{2\times c}} \times \varepsilon\$\$. Here y =
+  observed, f = predicted, a = additive sd, b = proportional/power sd, c
+  = power exponent (1 in the proportional case).
 
-  The combined1 error type can be described by the following equation:
+- eventSens:
 
-  \$\$y = f + (a + b\times f^c) \times \varepsilon\$\$
+  Controls how dosing/event-parameter (\`alag\`, \`F\`, \`rate\`,
+  \`dur\`) sensitivities are computed for THETA/ETA gradients:
+  \`"jump"\` (default) uses rxode2's analytic event sensitivities;
+  \`"fd"\` uses the legacy finite-difference behavior. Also gates the
+  analytic moving-boundary correction for a modeled \`alag()\`/\`f()\`
+  on a \`linCmt()\` compartment; set \`"fd"\` if that model infuses a
+  dose into the lagged/scaled compartment (rxode2/rxode2#1236), or if
+  the regimen also doses an \*unlagged/unscaled\* compartment alongside
+  the lagged/scaled one – a common design for estimating \`f()\` from
+  paired IV+oral data (rxode2/rxode2#1237).
 
-  The combined2 error model can be described by the following equation:
+- sensMethod:
 
-  \$\$y = f + \sqrt{a^2 + b^2\times f^{2\times c}} \times
-  \varepsilon\$\$
-
-  Where:
-
-  \- y represents the observed value
-
-  \- f represents the predicted value
-
-  \- a is the additive standard deviation
-
-  \- b is the proportional/power standard deviation
-
-  \- c is the power exponent (in the proportional case c=1)
+  Method used to compute the ODE parameter sensitivities. \`"forward"\`
+  uses the classic variational (forward) sensitivity ODEs; \`"default"\`
+  is the same thing.
 
 - calcTables:
 
@@ -333,27 +253,26 @@ n1qn1Control(
 
 - covMethod:
 
-  Method for calculating covariance. In this discussion, R is the
-  Hessian matrix of the objective function. The S matrix is the sum of
-  individual gradient cross-product (evaluated at the individual
-  empirical Bayes estimates).
-
-  - "`r,s`" Uses the sandwich matrix to calculate the covariance, that
-    is: `solve(R) %*% S %*% solve(R)`
-
-  - "`r`" Uses the Hessian matrix to calculate the covariance as
-    `2 %*% solve(R)`
-
-  - "`s`" Uses the cross-product matrix to calculate the covariance as
-    `4 %*% solve(S)`
-
-  - "" Does not calculate the covariance step.
+  Method for calculating the covariance. `"r"` (the default) uses
+  nlmixr2's
+  [`nlmixr2Hess()`](https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2Hess.md)
+  Hessian; `"n1qn1"` uses the optimizer's own Hessian, the quasi-Newton
+  approximation n1qn1 built along its path (`H`), not a
+  finite-difference Hessian at the estimates; `""` skips the covariance
+  step.
 
 - adjObf:
 
   is a boolean to indicate if the objective function should be adjusted
   to be closer to NONMEM's default objective function. By default this
   is `TRUE`
+
+- aboveStartTol:
+
+  Warn (in \`\$runInfo\`) when the final objective is above the
+  objective at the initial estimates by more than this fraction of its
+  magnitude (at least 0.1 objective units). Use \`NA\` or \`Inf\` to
+  disable.
 
 - ci:
 
@@ -362,37 +281,53 @@ n1qn1Control(
 
 - sigdig:
 
-  Optimization significant digits. This controls:
-
-  - The tolerance of the inner and outer optimization is `10^-sigdig`
-
-  - The tolerance of the ODE solvers is `0.5*10^(-sigdig-2)`; For the
-    sensitivity equations and steady-state solutions the default is
-    `0.5*10^(-sigdig-1.5)` (sensitivity changes only applicable for
-    liblsoda)
-
-  - The tolerance of the boundary check is `5 * 10 ^ (-sigdig + 1)`
+  Optimization significant digits. One value drives, with a single
+  consistent formula, the inner/outer optimizer convergence tolerance
+  (`10^-sigdig`), the boundary check tolerance (`5*10^(-sigdig+1)`), and
+  the ODE solver tolerances `rtol = max(10^(-2*sigdig), 1e-12)`,
+  `atol = rtol/100` for every solver. An objective solved to relative
+  error `rtol` locates its minimum only to about `sqrt(rtol)`, so this
+  is the solve a `10^-sigdig` optimizer needs. The sensitivity
+  (`atolSens`/`rtolSens`) tolerances match the main solve; the
+  steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
 
 - sigdigTable:
 
-  Significant digits in the final output table. If not specified, then
-  it matches the significant digits in the \`sigdig\` optimization
-  algorithm. If \`sigdig\` is NULL, use 3.
+  Significant digits in the final output table. If not specified
+  (\`NULL\`), it defaults to \`sigdig\`.
 
 - boundedTransform:
 
-  boolean indicating if the bounded parameters should by transformed
-  when using a unbounded optimization method to make sure they are in
-  bounds. By default this is \`TRUE\`, which transforms during
-  optimization and back-transforms for the final estimates. When
-  \`FALSE\`, the optimization is performed on the original scale and the
-  bounds are passed to the optimization method. When \`NA\`, the bounded
-  parameters are transformed for the optimization, but the final
-  estimates are not back-transformed.
+  When \`TRUE\` (default), bounded parameters are transformed for
+  unbounded optimization methods and back-transformed for final
+  estimates. \`FALSE\` optimizes on the original scale with bounds
+  passed to the optimizer. \`NA\` transforms for optimization but skips
+  the final back-transform.
+
+- thetaBoundWarn:
+
+  Warn (in \`\$runInfo\`) when an estimated theta ends within this
+  tolerance of a finite \`lower\`/\`upper\` bound, relative to the bound
+  range (or, for a one-sided bound, to the larger of the bound's size
+  and the initial estimate's distance from it). Use \`NA\` or \`0\` to
+  disable.
+
+- zeroGradWarn:
+
+  When \`TRUE\` (default), warn (in \`\$runInfo\`) when an estimated
+  theta's last recorded outer gradient is exactly zero. Only
+  gradient-based outer optimizers record a gradient; FOCEi's
+  finite-difference gradient resets a zero instead of ending on it.
 
 - ...:
 
   Ignored parameters
+
+- condWarn:
+
+  warn when the condition number of the covariance's correlation matrix
+  exceeds this; `NA` or `Inf` turns the warning off.
 
 ## Value
 
@@ -436,12 +371,9 @@ fit2 <- nlmixr(mod, dsn, est="n1qn1")
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of population log-likelihood model...
 #> ✔ done
-#> → calculate jacobian
 #> → calculate ∂(f)/∂(θ)
 #> → finding duplicate expressions in nlm llik gradient...
-#> → optimizing duplicate expressions in nlm llik gradient...
 #> → finding duplicate expressions in nlm pred-only...
-#> → optimizing duplicate expressions in nlm pred-only...
 #>  
 #>  
 #>  
@@ -452,7 +384,6 @@ fit2 <- nlmixr(mod, dsn, est="n1qn1")
 #> → pruning branches (`if`/`else`) of full model...
 #> ✔ done
 #> → finding duplicate expressions in EBE model...
-#> → optimizing duplicate expressions in EBE model...
 #> → compiling EBE model...
 #>  
 #>  
@@ -463,87 +394,95 @@ fit2 <- nlmixr(mod, dsn, est="n1qn1")
 print(fit2)
 #> ── nlmixr² log-likelihood n1qn1 ──
 #> 
-#>           OBJF     AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
-#> lPop -712.2272 1131.65 1146.373      -562.8249        337.5072        49.63512
+#>           OBJF      AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
+#> lPop -700.7994 1143.078 1157.801      -568.5388         1026.07         110.139
 #> 
 #> ── Time (sec $time): ──
 #> 
-#>              setup    optimize preprocess postprocess table compress     other
-#> elapsed 0.01599534 0.000513512      0.042       0.012 0.023    0.001 0.7764912
+#>             setup  optimize covariance preprocess postprocess table compress
+#> elapsed 0.1231501 0.2072848 1.6485e-05      0.058       0.008 0.034    0.001
+#>             other
+#> elapsed 0.0885486
 #> 
 #> ── ($parFixed or $parFixedDf): ──
 #> 
-#>        Est.     SE  %RSE   Back-transformed(95%CI) BSV(SD) Shrink(SD)%
-#> E0  -0.8044 0.2264 28.14 -0.8044 (-1.248, -0.3608)                    
-#> Em    5.798  2.235 38.55      5.798 (1.417, 10.18)                    
-#> E50   3.081  1.121  36.4     3.081 (0.8829, 5.278)                    
-#> g         2  FIXED FIXED                         2                    
+#>       Est.    SE  %RSE Back-transformed(95%CI)
+#> E0  -0.755 0.121  16.1 -0.755 (-0.993, -0.517)
+#> Em    6.67  1.98  29.8       6.67 (2.78, 10.6)
+#> E50   3.45 0.900  26.1       3.45 (1.69, 5.21)
+#> g     2.00 FIXED FIXED                    2.00
 #>  
 #>   Covariance Type ($covMethod): r
+#>   Some strong fixed parameter correlations exist ($cor) :
+#>      cor:Em,E0 cor:E50,E0 cor:E50,Em 
+#>     0.451      0.631      0.954  
+#>  
+#> 
+#>   Information about run found ($runInfo):
+#>    • highly correlated estimates: Em/E50 (0.95) 
 #>   Censoring ($censInformation): No censoring
 #> 
 #> ── Fit Data (object is a modified tibble): ──
 #> # A tibble: 1,000 × 5
 #>   ID      TIME    DV  IPRED      v
 #>   <fct>  <dbl> <dbl>  <dbl>  <dbl>
-#> 1 1     0.0525     0 -0.370 -0.803
-#> 2 1     0.0535     0 -0.370 -0.803
-#> 3 1     0.0630     1 -1.17  -0.802
+#> 1 1     0.0591     0 -0.386 -0.753
+#> 2 1     0.0591     0 -0.386 -0.753
+#> 3 1     0.0628     0 -0.386 -0.753
 #> # ℹ 997 more rows
 
 # you can also get the nlm output with fit2$n1qn1
 
 fit2$n1qn1
 #> $value
-#> [1] 562.8249
+#> [1] 568.5388
 #> 
 #> $par
 #>         E0         Em        E50 
-#> -0.8044479  5.7976969  3.0807029 
+#> -0.7550033  6.6658992  3.4507626 
 #> 
 #> $H
-#>              [,1]         [,2]         [,3]
-#> [1,]  0.001452449  0.002225716 -0.005562943
-#> [2,]  0.002225716  0.007863088 -0.016134369
-#> [3,] -0.005562943 -0.016134369  0.037279428
+#>           [,1]      [,2]       [,3]
+#> [1,] 738.71994  78.31006 -56.403355
+#> [2,]  78.31006  20.39595 -12.245188
+#> [3,] -56.40335 -12.24519   7.872638
 #> 
 #> $c.hess
-#>  [1]  0.001452449  0.002225716 -0.005562943  0.007863088 -0.016134369
-#>  [6]  0.037279428  0.000000000  0.000000000  0.000000000  0.000000000
-#> [11]  0.000000000  0.000000000  0.000000000  0.000000000  0.000000000
-#> [16]  0.000000000  0.000000000  0.000000000  0.000000000  0.000000000
-#> [21]  0.000000000  0.000000000  0.000000000  0.000000000
+#>  [1] 738.719940  78.310062 -56.403355  20.395947 -12.245188   7.872638
+#>  [7]   0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+#> [13]   0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
+#> [19]   0.000000   0.000000   0.000000   0.000000   0.000000   0.000000
 #> 
 #> $n.fn
-#> [1] 37
+#> [1] 20
 #> 
 #> $n.gr
-#> [1] 37
+#> [1] 20
 #> 
 #> $scaleC
-#> [1] 0.00273388 0.03205376 0.03042234
+#> [1] 2.0 2.0 0.5
 #> 
 #> $par.scaled
-#>         E0         Em        E50 
-#> -478.14163  164.27539   36.52333 
+#>        E0        Em       E50 
+#> -1.627502  2.082950  3.901525 
 #> 
 #> $hessian
-#>               E0           Em          E50
-#> E0   0.001447454  0.002218672 -0.005535643
-#> Em   0.002218672  0.007844672 -0.016074403
-#> E50 -0.005535643 -0.016074403  0.037075888
+#>            E0        Em        E50
+#> E0  787.84272  81.81411 -59.819605
+#> Em   81.81411  19.88000 -12.201985
+#> E50 -59.81961 -12.20198   8.002765
 #> 
 #> $cov.scaled
-#>           E0       Em      E50
-#> E0  6856.390 1419.977 1639.335
-#> Em  1419.977 4862.643 2320.230
-#> E50 1639.335 2320.230 1358.594
+#>              E0         Em        E50
+#> E0  0.003683185 0.02712951 0.06889626
+#> Em  0.027129510 0.98391394 1.70298393
+#> E50 0.068896257 1.70298393 3.23652290
 #> 
 #> $r
-#>                E0           Em          E50
-#> E0   0.0007237272  0.001109336 -0.002767822
-#> Em   0.0011093361  0.003922336 -0.008037201
-#> E50 -0.0027678216 -0.008037201  0.018537944
+#>            E0        Em        E50
+#> E0  787.84272  81.81411 -59.819605
+#> Em   81.81411  19.88000 -12.201985
+#> E50 -59.81961 -12.20198   8.002765
 #> 
 
 # The nlm control has been modified slightly to include

@@ -12,7 +12,11 @@ agqControl(
   ...,
   interaction = TRUE,
   agqLow = -Inf,
-  agqHi = Inf
+  agqHi = Inf,
+  agqRule = c("hermite", "legendre", "stieltjes"),
+  agqNsd = 3,
+  agqGrid = c(nr = 3, ns = 2, r0 = 0.6, r1 = 0.9),
+  agqCenter = c("mode", "start", "prior")
 )
 ```
 
@@ -20,26 +24,23 @@ agqControl(
 
 - sigdig:
 
-  Optimization significant digits. This controls:
-
-  - The tolerance of the inner and outer optimization is `10^-sigdig`
-
-  - The tolerance of the ODE solvers is `0.5*10^(-sigdig-2)`; For the
-    sensitivity equations and steady-state solutions the default is
-    `0.5*10^(-sigdig-1.5)` (sensitivity changes only applicable for
-    liblsoda)
-
-  - The tolerance of the boundary check is `5 * 10 ^ (-sigdig + 1)`
+  Optimization significant digits. One value drives, with a single
+  consistent formula, the inner/outer optimizer convergence tolerance
+  (`10^-sigdig`), the boundary check tolerance (`5*10^(-sigdig+1)`), and
+  the ODE solver tolerances `rtol = max(10^(-2*sigdig), 1e-12)`,
+  `atol = rtol/100` for every solver. An objective solved to relative
+  error `rtol` locates its minimum only to about `sqrt(rtol)`, so this
+  is the solve a `10^-sigdig` optimizer needs. The sensitivity
+  (`atolSens`/`rtolSens`) tolerances match the main solve; the
+  steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
 
 - nAGQ:
 
-  Number of Gauss-Hermite Adaptive Quadrature points to take. When
-  \`nAGQ=0\`, the AGQ is not used. With \`nAGQ=1\`, this is equivalent
-  to the Laplace method. The adaptive quadrature expands every node for
-  each of the ETAs, so it can be quite expensive with a large amount of
-  ETAs. Once the EBE is obtained for a subject, you will have nAGQ^neta
-  additional function evaluations for even nAGQ numbers and
-  (nAGQ^neta)-1 additional function evaluations for odd nAGQ numbers.
+  Number of Gauss-Hermite adaptive quadrature points. \`0\` disables
+  AGQ; \`1\` is equivalent to Laplace. Cost grows quickly with ETAs:
+  once the EBE is found, expect \`nAGQ^neta\` (even \`nAGQ\`) or
+  \`(nAGQ^neta)-1\` (odd \`nAGQ\`) additional evaluations per subject.
 
 - ...:
 
@@ -60,6 +61,42 @@ agqControl(
 
   The upper bound for adaptive quadrature log-likelihood. By default
   this is Inf; in the original nlmixr's gnlmm was 400.
+
+- agqRule:
+
+  Quadrature rule used when \`nAGQ \> 1\`: \`"hermite"\` (adaptive
+  Gauss-Hermite, \`nAGQ\` nodes per eta), \`"legendre"\`
+  (Gauss-Legendre, \`nAGQ\` nodes per eta over \`agqNsd\` conditional
+  standard deviations) or \`"stieltjes"\` (radial shells set by
+  \`agqGrid\`; \`nAGQ\` is then only the switch). Every rule is centred
+  on the EBE and scaled by the eta Hessian, so all are exact when the
+  model is linear in the etas with an eta-independent residual variance.
+
+- agqNsd:
+
+  Half-width, in conditional standard deviations, of the
+  \`agqRule="legendre"\` integration box.
+
+- agqGrid:
+
+  The \`agqRule="stieltjes"\` grid \`c(nr, ns, r0, r1)\`, as in NONMEM's
+  \`GRID=\`: \`nr\` equal shells over the radial probability interval
+  \`\[r0, r1\]\` plus a central region \`\[0, r0\]\` and, unless \`r1 \>
+  0.9999\`, a tail region; \`ns\` directions per quadrant of each pair
+  of etas. The default \`ns = 2\` differs from NONMEM's
+  \`GRID=(3,1,.6,.9)\`: one direction per quadrant is too sparse for a
+  grid that does not follow the EBE.
+
+- agqCenter:
+
+  Where the quadrature grid sits. \`"mode"\` (default) re-centres it on
+  each subject's EBE and eta Hessian at every evaluation. \`"start"\`
+  centres it on the EBE and Hessian at the first evaluation of the run
+  (again after a theta-reset restart) and then keeps it fixed, so the
+  objective no longer moves with the conditional etas (the integrating
+  stage of NONMEM's \`STIELTJES\`). \`"prior"\` uses one grid on \`N(0,
+  Omega)\` for every subject, which needs a fine grid when the data are
+  informative. Only \`"mode"\` has an analytic gradient and covariance.
 
 ## Value
 
@@ -111,13 +148,13 @@ agqControl()
 #> [1] 0
 #> 
 #> $lbfgsFactr
-#> [1] 4.5036e+11
+#> [1] 4.5036e+10
 #> 
 #> $scaleTo
 #> [1] 1
 #> 
 #> $epsilon
-#> [1] 1e-04
+#> [1] 0.001
 #> 
 #> $derivEps
 #> [1] 2.980232e-07 2.980232e-07
@@ -131,17 +168,100 @@ agqControl()
 #> $covMethod
 #> [1] 1
 #> 
+#> $covType
+#> [1] "fd"
+#> 
+#> $covMethodDeferred
+#> [1] NA
+#> 
+#> $covSolveTol
+#> NULL
+#> 
+#> $covFallback
+#> $covFallback$`r,s`
+#> [1] "r" "s"
+#> 
+#> $covFallback$r
+#> [1] "s"
+#> 
+#> $covFallback$s
+#> character(0)
+#> 
+#> $covFallback$analytic
+#> [1] "r,s" "r"   "s"  
+#> 
+#> 
+#> $covPrecursor
+#> [1] "fd"       "analytic"
+#> 
+#> $covShortcut
+#> [1] FALSE
+#> 
+#> $covGrad
+#> [1] FALSE
+#> 
+#> $corWarn
+#> [1] 0.95
+#> 
+#> $covFull
+#> [1] TRUE
+#> 
+#> $fast
+#> [1] FALSE
+#> 
+#> $sensPrune
+#> [1] FALSE
+#> 
+#> $priorMethod
+#> [1] "auto"
+#> 
+#> $fdOutlierZ
+#> [1] 3.5
+#> 
+#> $fdOutlierScale
+#> [1] 1
+#> 
+#> $fdRefine
+#> [1] "chartrand"
+#> 
+#> $fdLanczosM
+#> [1] 2
+#> 
+#> $fdRichardsonR
+#> [1] 2
+#> 
+#> $fdRichardsonV
+#> [1] 2
+#> 
+#> $fdChartrandAll
+#> [1] 0
+#> 
+#> $fdOutlierAny
+#> [1] 0
+#> 
+#> $fdIndividualStep
+#> [1] 1
+#> 
+#> $fdChartrand
+#> [1] 1
+#> 
 #> $centralDerivEps
 #> [1] 2.980232e-07 2.980232e-07
 #> 
 #> $eigen
 #> [1] 1
 #> 
+#> $condWarn
+#> [1] 1000
+#> 
 #> $diagXform
 #> [1] "sqrt"
 #> 
 #> $iovXform
 #> [1] "sd"
+#> 
+#> $iovMethod
+#> [1] "auto"
 #> 
 #> $sumProd
 #> [1] FALSE
@@ -182,8 +302,20 @@ agqControl()
 #> $interaction
 #> [1] 1
 #> 
+#> $foce
+#> [1] "nonmem"
+#> 
+#> $foceType
+#> [1] 0
+#> 
 #> $cholSEtol
 #> [1] 6.055454e-06
+#> 
+#> $foceEbeTol
+#> [1] 1e-09
+#> 
+#> $etaPolish
+#> [1] "newton"
 #> 
 #> $hessEps
 #> [1] 6.055454e-06
@@ -197,6 +329,12 @@ agqControl()
 #> $optimHessCovType
 #> [1] 1
 #> 
+#> $hessEtaStepMin
+#> [1] 0.05
+#> 
+#> $censOption
+#> [1] 0
+#> 
 #> $cholAccept
 #> [1] 0.001
 #> 
@@ -204,10 +342,10 @@ agqControl()
 #> [1] 1.439531
 #> 
 #> $resetThetaSize
-#> [1] 1.959964
+#> [1] Inf
 #> 
 #> $resetThetaFinalSize
-#> [1] 1.439531
+#> [1] Inf
 #> 
 #> $diagOmegaBoundUpper
 #> [1] 5
@@ -231,33 +369,58 @@ agqControl()
 #> function (par, fn, gr, lower = -Inf, upper = Inf, control = list(), 
 #>     ...) 
 #> {
-#>     .ctl <- control
-#>     .ctl <- .ctl[names(.ctl) %in% c("eval.max", "iter.max", "trace", 
-#>         "abs.tol", "rel.tol", "x.tol", "xf.tol", "step.min", 
-#>         "step.max", "sing.tol", "scale.inti", "diff.g")]
-#>     .ctl$trace <- 0
-#>     .ret <- stats::nlminb(start = par, objective = fn, gradient = gr, 
-#>         hessian = NULL, control = .ctl, lower = lower, upper = upper)
+#>     .ctl <- .controlMaxfun(control)
+#>     if (is.null(.ctl$npt)) {
+#>         .ctl$npt <- length(par) * 2 + 1
+#>     }
+#>     .ctl$iprint <- 0L
+#>     .ctl <- .ctl[names(.ctl) %in% c("npt", "rhobeg", "rhoend", 
+#>         "iprint", "maxfun")]
+#>     .ret <- RcppTrust::bobyqa(par, fn, control = .ctl, lower = lower, 
+#>         upper = upper)
+#>     .ret <- .bobyqaRetryIfStuck(par, fn, lower, upper, .ctl, 
+#>         .ret)
+#>     if (isTRUE(control$trustPolish)) {
+#>         .ret <- .bobyqaRestart(fn, lower, upper, .ctl, .ret)
+#>     }
+#>     if (isTRUE(control$bobyqaStationary) && !is.null(.ctl$rhobeg)) {
+#>         .tol <- if (is.null(control$sigdig)) 
+#>             0.01
+#>         else 10^(1 - control$sigdig)
+#>         .ret <- .bobyqaStationary(fn, lower, upper, .ctl, .ret, 
+#>             tol = .tol, record = control$outerRecord, hold = control$outerHold)
+#>     }
+#>     if (isTRUE(control$scaleAdapt > 0L) && !is.null(.ctl$rhobeg)) {
+#>         .tol <- if (is.null(control$sigdig)) 
+#>             0.01
+#>         else 10^(1 - control$sigdig)
+#>         .ret <- .bobyqaAdapt(fn, lower, upper, .ctl, .ret, tol = .tol, 
+#>             maxLeg = control$scaleAdapt, record = control$outerRecord, 
+#>             hold = control$outerHold)
+#>     }
 #>     .ret$x <- .ret$par
+#>     .ret$message <- .ret$msg
+#>     .ret$convergence <- .ret$ierr
+#>     .ret$value <- .ret$fval
 #>     .ret
 #> }
-#> <bytecode: 0x5589536fa990>
+#> <bytecode: 0x5bacae1fe790>
 #> <environment: namespace:nlmixr2est>
 #> 
 #> $rhobeg
 #> [1] 0.2
 #> 
 #> $rhoend
-#> [1] 1e-04
+#> [1] 0.001
 #> 
 #> $npt
 #> NULL
 #> 
 #> $rel.tol
-#> [1] 1e-04
+#> [1] 0.001
 #> 
 #> $x.tol
-#> [1] 1e-04
+#> [1] 0.001
 #> 
 #> $eval.max
 #> [1] 4000
@@ -266,19 +429,112 @@ agqControl()
 #> [1] 2000
 #> 
 #> $innerOpt
+#> [1] 4
+#> 
+#> $hessianMethod
 #> [1] 1
 #> 
+#> $innerHessian
+#> [1] "focei"
+#> 
+#> $detHessian
+#> [1] "focei"
+#> 
+#> $trustConf
+#> [1] 0.975
+#> 
+#> $trustRinit
+#> NULL
+#> 
+#> $trustRmax
+#> NULL
+#> 
+#> $trustFterm
+#> [1] 1e-05
+#> 
+#> $trustMterm
+#> [1] 1e-05
+#> 
+#> $trustPolish
+#> [1] FALSE
+#> 
+#> $steihaugPolish
+#> [1] FALSE
+#> 
+#> $newuoaPolish
+#> [1] FALSE
+#> 
+#> $newuoaRhoend
+#> [1] 0.001
+#> 
+#> $bobyqaStationary
+#> [1] TRUE
+#> 
+#> $scaleAdapt
+#> [1] NA
+#> 
+#> $innerLbfgsLmm
+#> [1] 5
+#> 
+#> $innerLbfgsFactr
+#> [1] 4.5036e+10
+#> 
+#> $innerLbfgsPgtol
+#> [1] 1e-05
+#> 
+#> $innerLbfgsAbstol
+#> [1] 1e-05
+#> 
+#> $innerLbfgsReltol
+#> [1] 1e-05
+#> 
+#> $outerTrustHessian
+#> [1] "auto"
+#> 
+#> $outerTrustRinit
+#> NULL
+#> 
+#> $outerTrustRmax
+#> NULL
+#> 
+#> $outerTrustFterm
+#> NULL
+#> 
+#> $outerTrustMterm
+#> NULL
+#> 
+#> $outerTrustRelStep
+#> [1] 0.001
+#> 
+#> $outerTrustRestarts
+#> [1] 3
+#> 
 #> $abstol
-#> [1] 1e-04
+#> [1] 0.001
 #> 
 #> $reltol
-#> [1] 1e-04
+#> [1] 0.001
 #> 
 #> $derivSwitchTol
-#> [1] 2e-04
+#> [1] 0.002
 #> 
 #> $resetHessianAndEta
 #> [1] 0
+#> 
+#> $muModel
+#> [1] "none"
+#> 
+#> $muRefCovAlg
+#> [1] TRUE
+#> 
+#> $muModelTol
+#> [1] 1e-05
+#> 
+#> $muModelMaxCycles
+#> [1] 20
+#> 
+#> $muModelClampRetries
+#> [1] 10
 #> 
 #> $stateTrim
 #> [1] Inf
@@ -316,6 +572,12 @@ agqControl()
 #> $scaleCmin
 #> [1] 1e-05
 #> 
+#> $scaleCband
+#> [1]  0.1 10.0
+#> 
+#> $scaleLinear
+#> [1] "abs"
+#> 
 #> $scaleCmax
 #> [1] 1e+05
 #> 
@@ -323,7 +585,13 @@ agqControl()
 #> [1] 1e+05
 #> 
 #> $outerOptTxt
-#> [1] "nlminb"
+#> [1] "bobyqa"
+#> 
+#> $outerOptDefault
+#> [1] TRUE
+#> 
+#> $relTolDefault
+#> [1] TRUE
 #> 
 #> $rmatNorm
 #> [1] 1
@@ -373,6 +641,54 @@ agqControl()
 #> $etaNudge2
 #> [1] 1.518182
 #> 
+#> $etaRestart
+#> [1] 4
+#> 
+#> $finalEtaTol
+#> [1] 1
+#> 
+#> $aboveStartTol
+#> [1] 0.01
+#> 
+#> $stopFile
+#> NULL
+#> 
+#> $maxTime
+#> NULL
+#> 
+#> $shrinkEtaWarn
+#> [1] 30
+#> 
+#> $odeSettleCheck
+#> [1] FALSE
+#> 
+#> $odeSettleTol
+#> [1] 0.1
+#> 
+#> $omegaCollapseWarn
+#> [1] 0.001
+#> 
+#> $collapseProbe
+#> [1] FALSE
+#> 
+#> $thetaBoundWarn
+#> [1] 1e-04
+#> 
+#> $zeroGradWarn
+#> [1] TRUE
+#> 
+#> $ebeCheck
+#> [1] FALSE
+#> 
+#> $ebeCheckStep
+#> [1] 0.1
+#> 
+#> $ebeCheckTol
+#> [1] 0.01
+#> 
+#> $ebeRestart
+#> [1] FALSE
+#> 
 #> $maxOdeRecalc
 #> [1] 5
 #> 
@@ -397,11 +713,23 @@ agqControl()
 #> $stickyRecalcN
 #> [1] 4
 #> 
+#> $outerMaxOdeRecalc
+#> [1] 5
+#> 
+#> $outerOdeRecalcFactor
+#> [1] 3.162278
+#> 
+#> $outerStickyRecalcN
+#> [1] 4
+#> 
 #> $indTolRelax
 #> [1] TRUE
 #> 
 #> $eventType
 #> [1] 2
+#> 
+#> $eventSens
+#> [1] "jump"
 #> 
 #> $gradProgressOfvTime
 #> [1] 10
@@ -424,10 +752,10 @@ agqControl()
 #>        2 
 #> 
 #> $atol
-#> [1] 5e-06
+#> [1] 1e-08
 #> 
 #> $rtol
-#> [1] 5e-06
+#> [1] 1e-06
 #> 
 #> $maxsteps
 #> [1] 500000
@@ -614,8 +942,8 @@ agqControl()
 #> [1] 1e-07
 #> 
 #> $indLinMatExpType
-#> expokit 
-#>       2 
+#> Al-Mohy 
+#>       3 
 #> 
 #> $indLinMatExpOrder
 #> [1] 6
@@ -633,10 +961,10 @@ agqControl()
 #> [1] TRUE
 #> 
 #> $ssAtol
-#> [1] 5e-04
+#> [1] 1e-07
 #> 
 #> $ssRtol
-#> [1] 5e-04
+#> [1] 1e-05
 #> 
 #> $safeZero
 #> [1] 1
@@ -662,16 +990,16 @@ agqControl()
 #> [1] 0
 #> 
 #> $atolSens
-#> [1] 1.581139e-05
+#> [1] 1e-08
 #> 
 #> $rtolSens
-#> [1] 1.581139e-05
+#> [1] 1e-06
 #> 
 #> $ssAtolSens
-#> [1] 0.002108483
+#> [1] 1e-07
 #> 
 #> $ssRtolSens
-#> [1] 0.002108483
+#> [1] 1e-05
 #> 
 #> $simVariability
 #> [1] NA
@@ -803,11 +1131,124 @@ agqControl()
 #> $autoSwitchSwitchMax
 #> [1] 5
 #> 
+#> $useLinCmt
+#> [1] FALSE
+#> 
+#> $file
+#> NULL
+#> 
+#> $chunkSize
+#> NULL
+#> 
+#> $parallel
+#> [1] 0
+#> 
 #> $.zeros
 #> NULL
 #> 
+#> $zeroVarParamHandle
+#> [1] "warn"
+#> 
+#> $indLinStepSearch
+#> [1] 1
+#> 
+#> $indLinMaxIter
+#> [1] 20
+#> 
+#> $indLinRichardson
+#> [1] 2
+#> 
+#> $indLinIteration
+#> [1] 3
+#> 
+#> $indLinJac
+#> [1] 0
+#> 
+#> $indLinForcing
+#> [1] 1
+#> 
+#> $usePrior
+#> [1] NA
+#> 
+#> $priorPdRetry
+#> [1] 10
+#> 
+#> $priorOmega
+#> NULL
+#> 
+#> $priorOmegaEl
+#> NULL
+#> 
+#> $priorSigmaEl
+#> NULL
+#> 
+#> $linCmtSensPhi
+#> [1] 2
+#> 
+#> $nonmem
+#> [1] FALSE
+#> 
+#> $tieOrder
+#> [1] "evid"
+#> 
+#> $rateAtDoseTime
+#> [1] FALSE
+#> 
+#> $durAtDoseTime
+#> [1] FALSE
+#> 
+#> $resetCancelsPending
+#> [1] TRUE
+#> 
+#> $ssMethod
+#> [1] 1
+#> 
+#> $doseAtRecord
+#> [1] FALSE
+#> 
+#> $addlCovAtTime
+#> [1] TRUE
+#> 
+#> $gpuBackend
+#> [1] "auto"
+#> 
+#> $gpuDevice
+#> NULL
+#> 
+#> $gpuPrecision
+#> [1] "double"
+#> 
+#> $gpuBatch
+#> [1] 16384
+#> 
+#> $.simNames
+#> $.simNames[[1]]
+#> NULL
+#> 
+#> $.simNames[[2]]
+#> NULL
+#> 
+#> 
+#> $ssCmt
+#> NULL
+#> 
+#> $checkModeledRateDur
+#> [1] TRUE
+#> 
+#> $addlDropPastObs
+#> [1] TRUE
+#> 
+#> $compileCores
+#> NULL
+#> 
+#> $lsodaSensBlock
+#> [1] FALSE
+#> 
 #> attr(,"class")
 #> [1] "rxControl"
+#> attr(,"nlmixr2estSigdigTol")
+#> [1] "rtol"       "atol"       "rtolSens"   "atolSens"   "ssRtol"    
+#> [6] "ssAtol"     "ssRtolSens" "ssAtolSens"
 #> 
 #> $genRxControl
 #> [1] TRUE
@@ -830,6 +1271,12 @@ agqControl()
 #> $shi21maxFD
 #> [1] 20
 #> 
+#> $shi21hMax
+#> [1] 2
+#> 
+#> $shi21hMin
+#> [1] 1e-04
+#> 
 #> $smatPer
 #> [1] 0.6
 #> 
@@ -845,8 +1292,20 @@ agqControl()
 #> $zeroGradBobyqa
 #> [1] TRUE
 #> 
+#> $freezeFlatTheta
+#> [1] FALSE
+#> 
 #> $mceta
-#> [1] -1
+#> [1] -2
+#> 
+#> $mcetaOpt
+#> [1] FALSE
+#> 
+#> $mcetaTrace
+#> [1] FALSE
+#> 
+#> $warm
+#> [1] 1
 #> 
 #> $nAGQ
 #> [1] 2
@@ -857,8 +1316,42 @@ agqControl()
 #> $agqLow
 #> [1] -Inf
 #> 
+#> $agqRule
+#> [1] "hermite"
+#> 
+#> $agqNsd
+#> [1] 3
+#> 
+#> $agqGrid
+#>  nr  ns  r0  r1 
+#> 3.0 2.0 0.6 0.9 
+#> 
+#> $agqCenter
+#> [1] "mode"
+#> 
+#> $sensMethod
+#> [1] "default"
+#> 
+#> $linCmtSensCarry
+#> [1] "auto"
+#> 
 #> $boundedTransform
 #> [1] TRUE
+#> 
+#> $sigmaSkip
+#> [1] TRUE
+#> 
+#> $muRefExt
+#> [1] TRUE
+#> 
+#> $atolCheck
+#> [1] TRUE
+#> 
+#> $zeroTheta
+#> [1] 0.001
+#> 
+#> $zeroThetaStep
+#> [1] 100
 #> 
 #> attr(,"class")
 #> [1] "agqControl"
@@ -904,12 +1397,9 @@ fit <- nlmixr(f, r, est="agq")
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of full model...
 #> ✔ done
-#> → calculate jacobian
 #> → calculate ∂(f)/∂(η)
 #> → finding duplicate expressions in inner model...
-#> → optimizing duplicate expressions in inner model...
 #> → finding duplicate expressions in EBE model...
-#> → optimizing duplicate expressions in EBE model...
 #> → compiling inner model...
 #>  
 #>  
@@ -962,18 +1452,14 @@ fit <- nlmixr(f, p, est="agq", control=agqControl(nAGQ=5))
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of full model...
 #> ✔ done
-#> → calculate jacobian
 #> → calculate ∂(f)/∂(η)
 #> → finding duplicate expressions in inner model...
-#> → optimizing duplicate expressions in inner model...
 #> → finding duplicate expressions in EBE model...
-#> → optimizing duplicate expressions in EBE model...
 #> → compiling inner model...
 #>  
 #>  
 #> ✔ done
 #> → finding duplicate expressions in FD model...
-#> → optimizing duplicate expressions in FD model...
 #> → compiling EBE model...
 #>  
 #>  
@@ -1014,6 +1500,26 @@ fit <- nlmixr(one.cmt, theo_sd, est="agq")
 #>  
 #> ℹ parameter labels from comments are typically ignored in non-interactive mode
 #> ℹ Need to run with the source intact to parse comments
+#> → loading into symengine environment...
+#> → pruning branches (`if`/`else`) of full model...
+#> ✔ done
+#> → calculate ∂(f)/∂(η)
+#> → calculate ∂(R²)/∂(η)
+#> → finding duplicate expressions in inner model...
+#> → finding duplicate expressions in EBE model...
+#> → compiling inner model...
+#>  
+#>  
+#> ✔ done
+#> → finding duplicate expressions in FD model...
+#> → compiling EBE model...
+#>  
+#>  
+#> ✔ done
+#> → compiling events FD model...
+#>  
+#>  
+#> ✔ done
 #> → Calculating residuals/tables
 #> ✔ done
 

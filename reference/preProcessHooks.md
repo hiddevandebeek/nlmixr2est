@@ -1,6 +1,6 @@
-# Return a list of all pre-processing hooks
+# List all pre-processing hooks
 
-Return a list of all pre-processing hooks
+List all pre-processing hooks
 
 ## Usage
 
@@ -17,7 +17,7 @@ preProcessHooks(name = NULL)
 
 ## Value
 
-a charcter vector listing all pre-processing hooks or the function for
+a character vector listing all pre-processing hooks or the function for
 the hook
 
 ## See also

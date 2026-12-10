@@ -23,6 +23,8 @@
 
 - **Hajar Besbassi**. Contributor.
 
+- **Hidde van de Beek**. Contributor.
+
 - **Johannes Pfeifer**. Contributor.
 
 - **Justin Wilkins**. Author. [](https://orcid.org/0000-0002-7099-9396)
@@ -60,13 +62,13 @@ Source:
 Fidler M, Xiong Y, Schoemaker R, Wilkins J, Trame M, Hooijmaijers R,
 Post T, Wang W (2026). *nlmixr: Nonlinear Mixed Effects Models in
 Population Pharmacokinetics and Pharmacodynamics*. R package version
-6.0.1, <https://CRAN.R-project.org/package=nlmixr>.
+7.2.1, <https://CRAN.R-project.org/package=nlmixr>.
 
     @Manual{,
       title = {{nlmixr}: Nonlinear Mixed Effects Models in Population Pharmacokinetics and Pharmacodynamics},
       author = {Matthew Fidler and Yuan Xiong and Rik Schoemaker and Justin Wilkins and Mirjam Trame and Richard Hooijmaijers and Teun Post and Wenping Wang},
       year = {2026},
-      note = {R package version 6.0.1},
+      note = {R package version 7.2.1},
       url = {https://CRAN.R-project.org/package=nlmixr},
     }
 

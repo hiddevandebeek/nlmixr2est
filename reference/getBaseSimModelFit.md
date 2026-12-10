@@ -7,10 +7,16 @@ Method for getting simulation rxode2 classic models based on fits
 ``` r
 getBaseSimModelFit(x)
 
+# Default S3 method
+getBaseSimModelFit(x)
+
 # S3 method for class 'focei'
 getBaseSimModelFit(x)
 
 # S3 method for class 'foce'
+getBaseSimModelFit(x)
+
+# S3 method for class 'focep'
 getBaseSimModelFit(x)
 
 # S3 method for class 'fo'
@@ -20,9 +26,6 @@ getBaseSimModelFit(x)
 getBaseSimModelFit(x)
 
 # S3 method for class 'posthoc'
-getBaseSimModelFit(x)
-
-# Default S3 method
 getBaseSimModelFit(x)
 ```
 

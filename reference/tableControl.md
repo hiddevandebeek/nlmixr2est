@@ -11,6 +11,7 @@ tableControl(
   nsim = 300,
   ties = TRUE,
   censMethod = c("truncated-normal", "cdf", "ipred", "pred", "epred", "omit"),
+  ewresMethod = c("eigen", "cholesky"),
   seed = 1009,
   cholSEtol = (.Machine$double.eps)^(1/3),
   state = TRUE,
@@ -21,7 +22,8 @@ tableControl(
   subsetNonmem = TRUE,
   cores = NULL,
   keep = NULL,
-  drop = NULL
+  drop = NULL,
+  iwresAutocor = TRUE
 )
 ```
 
@@ -53,15 +55,51 @@ tableControl(
   \- \`"truncated-normal"\` Simulates from a truncated normal
   distribution under the assumption of the model and censoring.
 
-  \- \`"cdf"\` Use the cdf-method for censoring with npde and use this
-  for any other residuals (\`cwres\` etc)
+  \- \`"cdf"\` Impute censored observations with NPDE (below) and use
+  the imputed values as the DV of the other residuals (\`cwres\` etc).
 
   \- \`"omit"\` omit the residuals for censoring
+
+  \- \`"ipred"\`, \`"pred"\` and \`"epred"\` replace a censored DV with
+  the IPRED, PRED or EPRED in the residuals.
+
+  For NPDE, every method but \`"omit"\` replaces each censored
+  observation by a draw from the subject's simulated predictive
+  distribution (a Gaussian copula of the simulations), conditional on
+  its measured observations and truncated to its censoring interval;
+  \`"omit"\` gives censored observations no NPDE and leaves them out of
+  the decorrelation.
+
+  The NPDE that \`"omit"\` keeps are not expected to be N(0,1) under
+  censoring, even for a true model: only the quantified observations are
+  kept, while the simulations they are compared with are not censored.
+  Below a lower limit the kept observations are the high ones, so their
+  mean drifts upward as more is censored (downward above an upper
+  limit). This holds for any NPDE restricted to the uncensored rows; to
+  check a model's fit with censored data, use a method that keeps the
+  censored rows, such as \`"truncated-normal"\`.
+
+- ewresMethod:
+
+  How \`EWRES\` (see \[addNpde()\]) is decorrelated: \`"eigen"\`
+  (default, as NONMEM) uses the symmetric inverse square root of the
+  simulated covariance, \`"cholesky"\` the inverse of its lower Cholesky
+  factor. Both give the same per-subject sum of squares. It does not
+  change the NPDE decorrelation.
 
 - seed:
 
   an object specifying if and how the random number generator should be
-  initialized
+  initialized; when given, it takes precedence over an active
+  [`rxSetSeed()`](https://nlmixr2.github.io/rxode2/reference/rxSetSeed.html)
+  stream for this solve, and the caller's `.Random.seed` is restored
+  afterwards.
+  [`rxControl()`](https://nlmixr2.github.io/rxode2/reference/rxSolve.html)
+  only stores it; the seed is applied when the control is used by a
+  solve. Re-solving a result by assignment (eg `s$params <- p`)
+  reapplies its seed, while
+  [`update()`](https://rdrr.io/r/stats/update.html) uses only a `seed`
+  it is given
 
 - cholSEtol:
 
@@ -132,17 +170,23 @@ tableControl(
 
   is the dropped variables sent to the table
 
+- iwresAutocor:
+
+  When \`TRUE\` (default), add a run note when the within-subject
+  Durbin-Watson statistic of IWRES (\`fit\$iwresAutocor\`) is below 1.5
+  (positive autocorrelation) or above 2.5 (negative).
+
 ## Value
 
 A list of table options for nlmixr2
 
 ## Details
 
-If you ever want to add CWRES/FOCEi objective function you can use the
+Use
 [`addCwres`](https://nlmixr2.github.io/nlmixr2est/reference/addCwres.md)
-
-If you ever want to add NPDE/EPRED columns you can use the
+to add CWRES/FOCEi objective function, or
 [`addNpde`](https://nlmixr2.github.io/nlmixr2est/reference/addNpde.md)
+to add NPDE/EPRED columns.
 
 ## Author
 

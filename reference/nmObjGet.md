@@ -5,6 +5,24 @@ Get an item from a nlmixr core object
 ## Usage
 
 ``` r
+# S3 method for class 'condDist'
+nmObjGet(x, ...)
+
+# S3 method for class 'condDistShrinkage'
+nmObjGet(x, ...)
+
+# S3 method for class 'etaBar'
+nmObjGet(x, ...)
+
+# S3 method for class 'etaBarSignificant'
+nmObjGet(x, ...)
+
+# S3 method for class 'shrink'
+nmObjGet(x, ...)
+
+# S3 method for class 'etaNormality'
+nmObjGet(x, ...)
+
 nmObjGet(x, ...)
 
 # Default S3 method
@@ -26,6 +44,9 @@ nmObjGet(x, ...)
 nmObjGet(x, ...)
 
 # S3 method for class 'phiRSE'
+nmObjGet(x, ...)
+
+# S3 method for class 'phiCI'
 nmObjGet(x, ...)
 
 # S3 method for class 'dataSav'
@@ -70,6 +91,9 @@ nmObjGet(x, ...)
 # S3 method for class 'saemCfg'
 nmObjGet(x, ...)
 
+# S3 method for class 'saemMstep'
+nmObjGet(x, ...)
+
 # S3 method for class 'estimationModel'
 nmObjGet(x, ...)
 
@@ -112,6 +136,18 @@ nmObjGet(x, ...)
 # S3 method for class 'rxControl'
 nmObjGet(x, ...)
 
+# S3 method for class 'mixList'
+nmObjGet(x, ...)
+
+# S3 method for class 'mixNum'
+nmObjGet(x, ...)
+
+# S3 method for class 'ranef'
+nmObjGet(x, ...)
+
+# S3 method for class 'eta'
+nmObjGet(x, ...)
+
 # S3 method for class 'rxControlWithVar'
 nmObjGet(x, ...)
 
@@ -138,6 +174,11 @@ nmObjGet(x, ...)
 ## Value
 
 Value of argument or NULL
+
+## Details
+
+\`\$etaBar\`'s t-test is approximate: shrunken ETAs pull the mean toward
+zero, and few subjects make the t distribution a rough guide.
 
 ## Author
 

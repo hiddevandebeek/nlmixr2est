@@ -1,6 +1,6 @@
-# Return a list of all pre-final table processing hooks
+# List all post-final-object processing hooks
 
-Return a list of all pre-final table processing hooks
+List all post-final-object processing hooks
 
 ## Usage
 
@@ -17,7 +17,7 @@ postFinalObjectHooks(name = NULL)
 
 ## Value
 
-a charcter vector listing all pre-processing hooks or the function for
+a character vector listing all pre-processing hooks or the function for
 the hook
 
 ## See also

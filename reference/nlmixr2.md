@@ -75,6 +75,18 @@ nlmixr2(
   save = NULL,
   envir = parent.frame()
 )
+
+# S3 method for class 'nlmixr2FitCoreSilent'
+nlmixr2(
+  object,
+  data = NULL,
+  est = NULL,
+  control = NULL,
+  table = tableControl(),
+  ...,
+  save = NULL,
+  envir = parent.frame()
+)
 ```
 
 ## Arguments
@@ -648,6 +660,13 @@ elements of the fit are:
 
   - Proportional Errors are converted to
 
+  - Each estimated between-subject covariance adds a final row,
+    `bsvcorr(A,B)`, with the correlation in the BSV column (described as
+    `BSV correlation between A and B` in the label column of a model
+    with labels); [`fix()`](https://rdrr.io/r/utils/fix.html) there
+    marks a fixed covariance, whose correlation still moves with
+    estimated variances
+
 - Omega block (accessed by `fit.s$omega`)
 
 - The table of fit data. Please note:
@@ -747,15 +766,16 @@ fitS <- nlmixr(one.cmt, theo_sd, "saem")
 #>  
 #> ℹ parameter labels from comments are typically ignored in non-interactive mode
 #> ℹ Need to run with the source intact to parse comments
-#>  
-#>  
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of saem model...
 #> ✔ done
 #> → finding duplicate expressions in saem model...
 #> ✔ done
+#>  
+#>  
 #> ℹ calculate uninformed etas
 #> ℹ done
+#> Calculating covariance matrix
 #> Calculating covariance matrix
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of saem model...
@@ -763,15 +783,14 @@ fitS <- nlmixr(one.cmt, theo_sd, "saem")
 #> → finding duplicate expressions in saem predOnly model 0...
 #> → finding duplicate expressions in saem predOnly model 1...
 #> → finding duplicate expressions in saem predOnly model 2...
-#> → optimizing duplicate expressions in saem predOnly model 2...
 #> ✔ done
 #>  
 #>  
 #> → Calculating residuals/tables
 #> ✔ done
 #> → compress origData in nlmixr2 object, save 6584
-#> → compress parHistData in nlmixr2 object, save 8944
-#> → compress phiM in nlmixr2 object, save 438128
+#> → compress parHistData in nlmixr2 object, save 9824
+#> → compress phiM in nlmixr2 object, save 56760
 
 # }
 ```

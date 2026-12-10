@@ -11,19 +11,58 @@ nmObjHandleControlObject(control, env)
 # S3 method for class 'bobyqaControl'
 nmObjHandleControlObject(control, env)
 
+# S3 method for class 'emviControl'
+nmObjHandleControlObject(control, env)
+
 # S3 method for class 'foControl'
 nmObjHandleControlObject(control, env)
 
 # S3 method for class 'foceControl'
 nmObjHandleControlObject(control, env)
 
+# S3 method for class 'focepControl'
+nmObjHandleControlObject(control, env)
+
 # S3 method for class 'foiControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'ifocepControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'impmapControl'
 nmObjHandleControlObject(control, env)
 
 # S3 method for class 'laplaceControl'
 nmObjHandleControlObject(control, env)
 
 # S3 method for class 'lbfgsb3cControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'mfocepControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'mfoceiControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'ifoceiControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'mfoceControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'ifoceControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'magqControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'iagqControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'mlaplaceControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'ilaplaceControl'
 nmObjHandleControlObject(control, env)
 
 # S3 method for class 'n1qn1Control'
@@ -61,7 +100,16 @@ nmObjHandleControlObject(control, env)
 # S3 method for class 'posthocControl'
 nmObjHandleControlObject(control, env)
 
+# S3 method for class 'stieltjesControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'trustControl'
+nmObjHandleControlObject(control, env)
+
 # S3 method for class 'uobyqaControl'
+nmObjHandleControlObject(control, env)
+
+# S3 method for class 'vaeControl'
 nmObjHandleControlObject(control, env)
 ```
 

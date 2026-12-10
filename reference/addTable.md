@@ -95,15 +95,16 @@ f <- nlmixr2(one.cmt, theo_sd, "saem", control=list(calcTables=FALSE))
 #>  
 #> ℹ parameter labels from comments are typically ignored in non-interactive mode
 #> ℹ Need to run with the source intact to parse comments
-#>  
-#>  
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of saem model...
 #> ✔ done
 #> → finding duplicate expressions in saem model...
 #> ✔ done
+#>  
+#>  
 #> ℹ calculate uninformed etas
 #> ℹ done
+#> Calculating covariance matrix
 #> Calculating covariance matrix
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of saem model...
@@ -111,13 +112,12 @@ f <- nlmixr2(one.cmt, theo_sd, "saem", control=list(calcTables=FALSE))
 #> → finding duplicate expressions in saem predOnly model 0...
 #> → finding duplicate expressions in saem predOnly model 1...
 #> → finding duplicate expressions in saem predOnly model 2...
-#> → optimizing duplicate expressions in saem predOnly model 2...
 #> ✔ done
 #>  
 #>  
 #> → compress origData in nlmixr2 object, save 6584
-#> → compress parHistData in nlmixr2 object, save 8296
-#> → compress phiM in nlmixr2 object, save 429424
+#> → compress parHistData in nlmixr2 object, save 9560
+#> → compress phiM in nlmixr2 object, save 64384
 
 print(f)
 #> ── nlmixr² SAEM OBJF by FOCEi approximation ──
@@ -127,23 +127,26 @@ print(f)
 #> 
 #> ── Time (sec $time): ──
 #> 
-#>              setup  covariance preprocess configure  saem postprocess compress
-#> elapsed 0.02152384 0.009002905      0.069     0.023 2.326       0.435    0.058
-#>             other
-#> elapsed 0.3274733
+#>             setup   optimize covariance preprocess configure     saem
+#> elapsed 0.1013755 2.8923e-05  0.5544321      0.079     0.207 1.628584
+#>         postprocess compress     other
+#> elapsed       0.262    0.074 0.7745792
 #> 
 #> ── Population Parameters ($parFixed or $parFixedDf): ──
 #> 
 #>        Parameter  Est.     SE %RSE Back-transformed(95%CI) BSV(CV%) Shrink(SD)%
-#> tka              0.459  0.193 42.1       1.58 (1.08, 2.31)     70.3    -0.958% 
-#> tcl               0.99 0.0851  8.6       2.69 (2.28, 3.18)     27.5      4.30% 
-#> tv         log V  3.45 0.0452 1.31         31.6 (29, 34.6)     13.3      10.2% 
-#> add.sd           0.699                               0.699                     
+#> tka              0.462  0.188 40.8       1.59 (1.10, 2.30)     70.3       1.89 
+#> tcl              0.983 0.0847 8.62       2.67 (2.26, 3.16)     27.3       4.88 
+#> tv         log V  3.45 0.0430 1.24       31.7 (29.1, 34.4)     13.4       9.35 
+#> add.sd           0.697 0.0468 6.72    0.697 (0.605, 0.789)                     
 #>  
-#>   Covariance Type ($covMethod): linFim
+#>   Covariance Type ($covMethod): sa
+#>   Fixed parameter correlations in $cor
 #>   No correlations in between subject variability (BSV) matrix
 #>   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
 #>   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
+#>   Information about run found ($runInfo):
+#>    • closed form: tka, tv; numerical (optimize): tcl 
 #>   Censoring ($censInformation): No censoring
 
 # Now add the tables
@@ -160,32 +163,35 @@ print(f)
 #> 
 #> ── Time (sec $time): ──
 #> 
-#>              setup  covariance preprocess configure  saem postprocess compress
-#> elapsed 0.02152384 0.009002905      0.069     0.023 2.326       0.435    0.058
-#>             other
-#> elapsed 0.3274733
+#>             setup   optimize covariance preprocess configure     saem
+#> elapsed 0.1013755 2.8923e-05  0.5544321      0.079     0.207 1.628584
+#>         postprocess compress     other
+#> elapsed       0.262    0.074 0.7745792
 #> 
 #> ── Population Parameters ($parFixed or $parFixedDf): ──
 #> 
 #>        Parameter  Est.     SE %RSE Back-transformed(95%CI) BSV(CV%) Shrink(SD)%
-#> tka              0.459  0.193 42.1       1.58 (1.08, 2.31)     70.3    -0.958% 
-#> tcl               0.99 0.0851  8.6       2.69 (2.28, 3.18)     27.5      4.30% 
-#> tv         log V  3.45 0.0452 1.31         31.6 (29, 34.6)     13.3      10.2% 
-#> add.sd           0.699                               0.699                     
+#> tka              0.462  0.188 40.8       1.59 (1.10, 2.30)     70.3       1.89 
+#> tcl              0.983 0.0847 8.62       2.67 (2.26, 3.16)     27.3       4.88 
+#> tv         log V  3.45 0.0430 1.24       31.7 (29.1, 34.4)     13.4       9.35 
+#> add.sd           0.697 0.0468 6.72    0.697 (0.605, 0.789)                     
 #>  
-#>   Covariance Type ($covMethod): linFim
+#>   Covariance Type ($covMethod): sa
+#>   Fixed parameter correlations in $cor
 #>   No correlations in between subject variability (BSV) matrix
 #>   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
 #>   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
+#>   Information about run found ($runInfo):
+#>    • closed form: tka, tv; numerical (optimize): tcl 
 #>   Censoring ($censInformation): No censoring
 #> 
 #> ── Fit Data (object is a modified tibble): ──
 #> # A tibble: 132 × 18
 #>   ID     TIME    DV  PRED    RES IPRED    IRES   IWRES eta.ka eta.cl   eta.v
 #>   <fct> <dbl> <dbl> <dbl>  <dbl> <dbl>   <dbl>   <dbl>  <dbl>  <dbl>   <dbl>
-#> 1 1      0     0.74  0     0.74   0     0.74    1.06    0.102 -0.463 -0.0793
-#> 2 1      0.25  2.84  3.21 -0.371  3.81 -0.967  -1.38    0.102 -0.463 -0.0793
-#> 3 1      0.57  6.57  5.61  0.964  6.59 -0.0191 -0.0273  0.102 -0.463 -0.0793
+#> 1 1      0     0.74  0     0.74   0     0.74    1.06   0.0911 -0.452 -0.0847
+#> 2 1      0.25  2.84  3.22 -0.377  3.80 -0.961  -1.38   0.0911 -0.452 -0.0847
+#> 3 1      0.57  6.57  5.61  0.963  6.58 -0.0122 -0.0175 0.0911 -0.452 -0.0847
 #> # ℹ 129 more rows
 #> # ℹ 7 more variables: depot <dbl>, central <dbl>, ka <dbl>, cl <dbl>, v <dbl>,
 #> #   tad <dbl>, dosenum <dbl>

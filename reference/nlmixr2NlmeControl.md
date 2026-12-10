@@ -2,7 +2,7 @@
 
 The values supplied in the function call replace the defaults and a list
 with all possible arguments is returned. The returned list is used as
-the ‘control’ argument to the ‘nlme’ function.
+the \`control\` argument to the \`nlme\` function.
 
 ## Usage
 
@@ -12,10 +12,10 @@ nlmixr2NlmeControl(
   pnlsMaxIter = 100,
   msMaxIter = 100,
   minScale = 0.001,
-  tolerance = 1e-05,
+  tolerance = NULL,
   niterEM = 25,
-  pnlsTol = 0.001,
-  msTol = 1e-06,
+  pnlsTol = NULL,
+  msTol = NULL,
   returnObject = FALSE,
   msVerbose = FALSE,
   msWarnNoConv = TRUE,
@@ -41,10 +41,18 @@ nlmixr2NlmeControl(
   compress = TRUE,
   adjObf = TRUE,
   ci = 0.95,
-  sigdig = 4,
+  sigdig = 3,
   sigdigTable = NULL,
+  shrinkEtaWarn = 30,
   muRefCovAlg = TRUE,
-  ...
+  eventSens = c("jump", "fd"),
+  print = NULL,
+  covMethod = c("nlme", "analytic", "r,s", "r", "s", "sa", "imp", ""),
+  covNewtonWarn = 1,
+  ...,
+  corWarn = 0.95,
+  thetaBoundWarn = 1e-04,
+  condWarn = 1000
 )
 
 nlmeControl(
@@ -52,10 +60,10 @@ nlmeControl(
   pnlsMaxIter = 100,
   msMaxIter = 100,
   minScale = 0.001,
-  tolerance = 1e-05,
+  tolerance = NULL,
   niterEM = 25,
-  pnlsTol = 0.001,
-  msTol = 1e-06,
+  pnlsTol = NULL,
+  msTol = NULL,
   returnObject = FALSE,
   msVerbose = FALSE,
   msWarnNoConv = TRUE,
@@ -81,10 +89,18 @@ nlmeControl(
   compress = TRUE,
   adjObf = TRUE,
   ci = 0.95,
-  sigdig = 4,
+  sigdig = 3,
   sigdigTable = NULL,
+  shrinkEtaWarn = 30,
   muRefCovAlg = TRUE,
-  ...
+  eventSens = c("jump", "fd"),
+  print = NULL,
+  covMethod = c("nlme", "analytic", "r,s", "r", "s", "sa", "imp", ""),
+  covNewtonWarn = 1,
+  ...,
+  corWarn = 0.95,
+  thetaBoundWarn = 1e-04,
+  condWarn = 1000
 )
 ```
 
@@ -219,7 +235,11 @@ nlmeControl(
 - rxControl:
 
   \`rxode2\` ODE solving options during fitting, created with
-  \`rxControl()\`
+  \`rxControl()\`. The solver's adaptive steps set the objective's noise
+  floor, which grows with \`rtol\` and the number of observations. For a
+  non-stiff model, \`rxControl(method = "dop853")\` gives a much
+  smoother objective than the default \`"liblsoda"\` at the same
+  \`rtol\`.
 
 - method:
 
@@ -289,30 +309,12 @@ nlmeControl(
 
 - addProp:
 
-  specifies the type of additive plus proportional errors, the one where
-  standard deviations add (combined1) or the type where the variances
-  add (combined2).
-
-  The combined1 error type can be described by the following equation:
-
-  \$\$y = f + (a + b\times f^c) \times \varepsilon\$\$
-
-  The combined2 error model can be described by the following equation:
-
-  \$\$y = f + \sqrt{a^2 + b^2\times f^{2\times c}} \times
-  \varepsilon\$\$
-
-  Where:
-
-  \- y represents the observed value
-
-  \- f represents the predicted value
-
-  \- a is the additive standard deviation
-
-  \- b is the proportional/power standard deviation
-
-  \- c is the power exponent (in the proportional case c=1)
+  Type of additive-plus-proportional error: \`"combined1"\`, where
+  standard deviations add: \$\$y = f + (a + b\times f^c) \times
+  \varepsilon\$\$; or \`"combined2"\`, where variances add: \$\$y = f +
+  \sqrt{a^2 + b^2\times f^{2\times c}} \times \varepsilon\$\$. Here y =
+  observed, f = predicted, a = additive sd, b = proportional/power sd, c
+  = power exponent (1 in the proportional case).
 
 - calcTables:
 
@@ -336,44 +338,77 @@ nlmeControl(
 
 - sigdig:
 
-  Optimization significant digits. This controls:
-
-  - The tolerance of the inner and outer optimization is `10^-sigdig`
-
-  - The tolerance of the ODE solvers is `0.5*10^(-sigdig-2)`; For the
-    sensitivity equations and steady-state solutions the default is
-    `0.5*10^(-sigdig-1.5)` (sensitivity changes only applicable for
-    liblsoda)
-
-  - The tolerance of the boundary check is `5 * 10 ^ (-sigdig + 1)`
+  Optimization significant digits. One value drives, with a single
+  consistent formula, the inner/outer optimizer convergence tolerance
+  (`10^-sigdig`), the boundary check tolerance (`5*10^(-sigdig+1)`), and
+  the ODE solver tolerances `rtol = max(10^(-2*sigdig), 1e-12)`,
+  `atol = rtol/100` for every solver. An objective solved to relative
+  error `rtol` locates its minimum only to about `sqrt(rtol)`, so this
+  is the solve a `10^-sigdig` optimizer needs. The sensitivity
+  (`atolSens`/`rtolSens`) tolerances match the main solve; the
+  steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
 
 - sigdigTable:
 
-  Significant digits in the final output table. If not specified, then
-  it matches the significant digits in the \`sigdig\` optimization
-  algorithm. If \`sigdig\` is NULL, use 3.
+  Significant digits in the final output table. If not specified
+  (\`NULL\`), it defaults to \`sigdig\`.
+
+- shrinkEtaWarn:
+
+  Warn (in \`\$runInfo\`) when an eta's SD shrinkage is at or above this
+  percentage. Use \`NA\` or \`Inf\` to disable.
 
 - muRefCovAlg:
 
-  This controls if algebraic expressions that can be mu-referenced are
-  treated as mu-referenced covariates by:
+  When \`TRUE\` (default), algebraic expressions that can be
+  mu-referenced are internally rewritten as mu-referenced covariates and
+  restored after optimization. Mirrors
+  `saemControl(muRefCovAlg=)`/`nlmeControl(muRefCovAlg=)`; for
+  [`foceiControl()`](https://nlmixr2.github.io/nlmixr2est/reference/foceiControl.md)
+  only takes effect when `muModel != "none"`. This includes mu5: a
+  multiplicative 0/1 covariate effect \`exp(tcl + eta.cl) \* (1 +
+  clSex\*SEX)\` is fit as \`exp(tcl + eta.cl + log(1 + clSex)\*SEX)\`
+  and \`clSex\` is reported.
 
-  1\. Creating a internal data-variable \`nlmixrMuDerCov#\` for each
-  algebraic mu-referenced expression
+- eventSens:
 
-  2\. Change the algebraic expression to \`nlmixrMuDerCov# \*
-  mu_cov_theta\`
+  Controls how dosing/event-parameter (\`alag\`, \`F\`, \`rate\`,
+  \`dur\`) sensitivities are computed for THETA/ETA gradients:
+  \`"jump"\` (default) uses rxode2's analytic event sensitivities;
+  \`"fd"\` uses the legacy finite-difference behavior. Also gates the
+  analytic moving-boundary correction for a modeled \`alag()\`/\`f()\`
+  on a \`linCmt()\` compartment; set \`"fd"\` if that model infuses a
+  dose into the lagged/scaled compartment (rxode2/rxode2#1236), or if
+  the regimen also doses an \*unlagged/unscaled\* compartment alongside
+  the lagged/scaled one – a common design for estimating \`f()\` from
+  paired IV+oral data (rxode2/rxode2#1237).
 
-  3\. Use the internal mu-referenced covariate for saem
+- print:
 
-  4\. After optimization is completed, replace \`model()\` with old
-  \`model()\` expression
+  Convenience alias for the shared nlmixr \`print\` control. \`nlme\`
+  prints progress through its own \`verbose\` option, so \`print\` maps
+  to it: \`print=0\` runs quietly (\`verbose=FALSE\`) and any positive
+  value is verbose (\`verbose=TRUE\`). When \`print\` is not supplied an
+  explicit \`verbose\` is used as given.
 
-  5\. Remove \`nlmixrMuDerCov#\` from nlmix2 output
+- covMethod:
 
-  In general, these covariates should be more accurate since it changes
-  the system to a linear compartment model. Therefore, by default this
-  is \`TRUE\`.
+  Covariance method: \`"analytic"\` (default) computes the focei
+  observed-information covariance at the converged nlme estimates
+  post-fit (falling back to the finite-difference \`"r,s"\` -\>
+  \`"r"\`/\`"s"\` chain when out of analytic scope); \`"r,s"\`, \`"r"\`,
+  \`"s"\` request the finite-difference forms directly; \`"nlme"\` and
+  \`""\` skip the recompute and keep nlme's own standard errors. When
+  the recompute fails the \`"nlme"\` covariance is kept.
+
+- covNewtonWarn:
+
+  Warn (in \`\$runInfo\`) when the Newton decrement of the FOCEi
+  objective at the estimate, \`0.5 \* g' H^-1 g\` in OFV units, exceeds
+  this value: the standard errors then belong to no optimum. The value
+  is kept as \`fit\$covNewtonDecrement\`. Use \`NA\` or \`Inf\` to skip
+  it.
 
 - ...:
 
@@ -381,6 +416,24 @@ nlmeControl(
   [`nlminb`](https://rdrr.io/r/stats/nlminb.html) (apart from `trace`
   and `iter.max` mentioned above), where used (`eval.max` and those from
   `abs.tol` down).
+
+- corWarn:
+
+  warn when two estimates' correlation is at least this in absolute
+  value after the covariance step; `NA` or `Inf` turns the warning off.
+
+- thetaBoundWarn:
+
+  Warn (in \`\$runInfo\`) when an estimated theta ends within this
+  tolerance of a finite \`lower\`/\`upper\` bound, relative to the bound
+  range (or, for a one-sided bound, to the larger of the bound's size
+  and the initial estimate's distance from it). Use \`NA\` or \`0\` to
+  disable.
+
+- condWarn:
+
+  warn when the condition number of the covariance's correlation matrix
+  exceeds this; `NA` or `Inf` turns the warning off.
 
 ## Value
 
@@ -409,16 +462,16 @@ nlmeControl()
 #> [1] 0.001
 #> 
 #> $tolerance
-#> [1] 1e-05
+#> [1] 1e-04
 #> 
 #> $niterEM
 #> [1] 25
 #> 
 #> $pnlsTol
-#> [1] 0.001
+#> [1] 0.01
 #> 
 #> $msTol
-#> [1] 1e-06
+#> [1] 1e-05
 #> 
 #> $returnObject
 #> [1] FALSE
@@ -468,10 +521,10 @@ nlmeControl()
 #>        2 
 #> 
 #> $atol
-#> [1] 1e-04
+#> [1] 1e-08
 #> 
 #> $rtol
-#> [1] 1e-04
+#> [1] 1e-06
 #> 
 #> $maxsteps
 #> [1] 70000
@@ -658,8 +711,8 @@ nlmeControl()
 #> [1] 1e-07
 #> 
 #> $indLinMatExpType
-#> expokit 
-#>       2 
+#> Al-Mohy 
+#>       3 
 #> 
 #> $indLinMatExpOrder
 #> [1] 6
@@ -677,10 +730,10 @@ nlmeControl()
 #> [1] TRUE
 #> 
 #> $ssAtol
-#> [1] 1e-08
+#> [1] 1e-07
 #> 
 #> $ssRtol
-#> [1] 1e-06
+#> [1] 1e-05
 #> 
 #> $safeZero
 #> [1] 1
@@ -712,10 +765,10 @@ nlmeControl()
 #> [1] 1e-06
 #> 
 #> $ssAtolSens
-#> [1] 1e-08
+#> [1] 1e-07
 #> 
 #> $ssRtolSens
-#> [1] 1e-06
+#> [1] 1e-05
 #> 
 #> $simVariability
 #> [1] NA
@@ -847,8 +900,118 @@ nlmeControl()
 #> $autoSwitchSwitchMax
 #> [1] 5
 #> 
+#> $useLinCmt
+#> [1] FALSE
+#> 
+#> $file
+#> NULL
+#> 
+#> $chunkSize
+#> NULL
+#> 
+#> $parallel
+#> [1] 0
+#> 
 #> $.zeros
 #> NULL
+#> 
+#> $zeroVarParamHandle
+#> [1] "warn"
+#> 
+#> $indLinStepSearch
+#> [1] 1
+#> 
+#> $indLinMaxIter
+#> [1] 20
+#> 
+#> $indLinRichardson
+#> [1] 2
+#> 
+#> $indLinIteration
+#> [1] 3
+#> 
+#> $indLinJac
+#> [1] 0
+#> 
+#> $indLinForcing
+#> [1] 1
+#> 
+#> $usePrior
+#> [1] NA
+#> 
+#> $priorPdRetry
+#> [1] 10
+#> 
+#> $priorOmega
+#> NULL
+#> 
+#> $priorOmegaEl
+#> NULL
+#> 
+#> $priorSigmaEl
+#> NULL
+#> 
+#> $linCmtSensPhi
+#> [1] 2
+#> 
+#> $nonmem
+#> [1] FALSE
+#> 
+#> $tieOrder
+#> [1] "evid"
+#> 
+#> $rateAtDoseTime
+#> [1] FALSE
+#> 
+#> $durAtDoseTime
+#> [1] FALSE
+#> 
+#> $resetCancelsPending
+#> [1] TRUE
+#> 
+#> $ssMethod
+#> [1] 1
+#> 
+#> $doseAtRecord
+#> [1] FALSE
+#> 
+#> $addlCovAtTime
+#> [1] TRUE
+#> 
+#> $gpuBackend
+#> [1] "auto"
+#> 
+#> $gpuDevice
+#> NULL
+#> 
+#> $gpuPrecision
+#> [1] "double"
+#> 
+#> $gpuBatch
+#> [1] 16384
+#> 
+#> $.simNames
+#> $.simNames[[1]]
+#> NULL
+#> 
+#> $.simNames[[2]]
+#> NULL
+#> 
+#> 
+#> $ssCmt
+#> NULL
+#> 
+#> $checkModeledRateDur
+#> [1] TRUE
+#> 
+#> $addlDropPastObs
+#> [1] TRUE
+#> 
+#> $compileCores
+#> NULL
+#> 
+#> $lsodaSensBlock
+#> [1] FALSE
 #> 
 #> attr(,"class")
 #> [1] "rxControl"
@@ -871,6 +1034,15 @@ nlmeControl()
 #> $compress
 #> [1] TRUE
 #> 
+#> $corWarn
+#> [1] 0.95
+#> 
+#> $thetaBoundWarn
+#> [1] 1e-04
+#> 
+#> $condWarn
+#> [1] 1000
+#> 
 #> $random
 #> NULL
 #> 
@@ -884,13 +1056,25 @@ nlmeControl()
 #> [1] 0.95
 #> 
 #> $sigdig
-#> [1] 4
+#> [1] 3
 #> 
 #> $sigdigTable
-#> [1] 4
+#> [1] 3
+#> 
+#> $shrinkEtaWarn
+#> [1] 30
 #> 
 #> $muRefCovAlg
 #> [1] TRUE
+#> 
+#> $eventSens
+#> [1] "jump"
+#> 
+#> $covMethod
+#> [1] "nlme"
+#> 
+#> $covNewtonWarn
+#> [1] 1
 #> 
 #> $genRxControl
 #> [1] TRUE
@@ -911,16 +1095,16 @@ nlmixr2NlmeControl()
 #> [1] 0.001
 #> 
 #> $tolerance
-#> [1] 1e-05
+#> [1] 1e-04
 #> 
 #> $niterEM
 #> [1] 25
 #> 
 #> $pnlsTol
-#> [1] 0.001
+#> [1] 0.01
 #> 
 #> $msTol
-#> [1] 1e-06
+#> [1] 1e-05
 #> 
 #> $returnObject
 #> [1] FALSE
@@ -970,10 +1154,10 @@ nlmixr2NlmeControl()
 #>        2 
 #> 
 #> $atol
-#> [1] 1e-04
+#> [1] 1e-08
 #> 
 #> $rtol
-#> [1] 1e-04
+#> [1] 1e-06
 #> 
 #> $maxsteps
 #> [1] 70000
@@ -1160,8 +1344,8 @@ nlmixr2NlmeControl()
 #> [1] 1e-07
 #> 
 #> $indLinMatExpType
-#> expokit 
-#>       2 
+#> Al-Mohy 
+#>       3 
 #> 
 #> $indLinMatExpOrder
 #> [1] 6
@@ -1179,10 +1363,10 @@ nlmixr2NlmeControl()
 #> [1] TRUE
 #> 
 #> $ssAtol
-#> [1] 1e-08
+#> [1] 1e-07
 #> 
 #> $ssRtol
-#> [1] 1e-06
+#> [1] 1e-05
 #> 
 #> $safeZero
 #> [1] 1
@@ -1214,10 +1398,10 @@ nlmixr2NlmeControl()
 #> [1] 1e-06
 #> 
 #> $ssAtolSens
-#> [1] 1e-08
+#> [1] 1e-07
 #> 
 #> $ssRtolSens
-#> [1] 1e-06
+#> [1] 1e-05
 #> 
 #> $simVariability
 #> [1] NA
@@ -1349,8 +1533,118 @@ nlmixr2NlmeControl()
 #> $autoSwitchSwitchMax
 #> [1] 5
 #> 
+#> $useLinCmt
+#> [1] FALSE
+#> 
+#> $file
+#> NULL
+#> 
+#> $chunkSize
+#> NULL
+#> 
+#> $parallel
+#> [1] 0
+#> 
 #> $.zeros
 #> NULL
+#> 
+#> $zeroVarParamHandle
+#> [1] "warn"
+#> 
+#> $indLinStepSearch
+#> [1] 1
+#> 
+#> $indLinMaxIter
+#> [1] 20
+#> 
+#> $indLinRichardson
+#> [1] 2
+#> 
+#> $indLinIteration
+#> [1] 3
+#> 
+#> $indLinJac
+#> [1] 0
+#> 
+#> $indLinForcing
+#> [1] 1
+#> 
+#> $usePrior
+#> [1] NA
+#> 
+#> $priorPdRetry
+#> [1] 10
+#> 
+#> $priorOmega
+#> NULL
+#> 
+#> $priorOmegaEl
+#> NULL
+#> 
+#> $priorSigmaEl
+#> NULL
+#> 
+#> $linCmtSensPhi
+#> [1] 2
+#> 
+#> $nonmem
+#> [1] FALSE
+#> 
+#> $tieOrder
+#> [1] "evid"
+#> 
+#> $rateAtDoseTime
+#> [1] FALSE
+#> 
+#> $durAtDoseTime
+#> [1] FALSE
+#> 
+#> $resetCancelsPending
+#> [1] TRUE
+#> 
+#> $ssMethod
+#> [1] 1
+#> 
+#> $doseAtRecord
+#> [1] FALSE
+#> 
+#> $addlCovAtTime
+#> [1] TRUE
+#> 
+#> $gpuBackend
+#> [1] "auto"
+#> 
+#> $gpuDevice
+#> NULL
+#> 
+#> $gpuPrecision
+#> [1] "double"
+#> 
+#> $gpuBatch
+#> [1] 16384
+#> 
+#> $.simNames
+#> $.simNames[[1]]
+#> NULL
+#> 
+#> $.simNames[[2]]
+#> NULL
+#> 
+#> 
+#> $ssCmt
+#> NULL
+#> 
+#> $checkModeledRateDur
+#> [1] TRUE
+#> 
+#> $addlDropPastObs
+#> [1] TRUE
+#> 
+#> $compileCores
+#> NULL
+#> 
+#> $lsodaSensBlock
+#> [1] FALSE
 #> 
 #> attr(,"class")
 #> [1] "rxControl"
@@ -1373,6 +1667,15 @@ nlmixr2NlmeControl()
 #> $compress
 #> [1] TRUE
 #> 
+#> $corWarn
+#> [1] 0.95
+#> 
+#> $thetaBoundWarn
+#> [1] 1e-04
+#> 
+#> $condWarn
+#> [1] 1000
+#> 
 #> $random
 #> NULL
 #> 
@@ -1386,13 +1689,25 @@ nlmixr2NlmeControl()
 #> [1] 0.95
 #> 
 #> $sigdig
-#> [1] 4
+#> [1] 3
 #> 
 #> $sigdigTable
-#> [1] 4
+#> [1] 3
+#> 
+#> $shrinkEtaWarn
+#> [1] 30
 #> 
 #> $muRefCovAlg
 #> [1] TRUE
+#> 
+#> $eventSens
+#> [1] "jump"
+#> 
+#> $covMethod
+#> [1] "nlme"
+#> 
+#> $covNewtonWarn
+#> [1] 1
 #> 
 #> $genRxControl
 #> [1] TRUE
