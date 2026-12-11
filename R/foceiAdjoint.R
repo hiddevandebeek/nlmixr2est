@@ -33,8 +33,8 @@
 #' change here.
 #' `options(nlmixr2est.adjointDoseCaps)` (a named logical) overrides it, for tests.
 #' @return named logical: `ss2`, `lagSs`, `lagAddl`, `rateDurSs`, `etaRateDur`, `etaDoseSs`, `etaLagInf`,
-#'   `etaRateDurSs`, `etaRateDurSs2`, `etaSsInfWindow`, `ssInfusionThreads`, `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`,
-#'   `etaFRateDurTied`
+#'   `etaRateDurSs`, `etaRateDurSs2`, `etaSsInfWindow`, `ssInfusionThreads`, `etaFixedRateF`, `etaFRateDur`,
+#'   `etaLagInfRetrans`, `etaFRateDurTied`
 #' @noRd
 .foceiAdjointDoseCaps <- function() {
   .k <- c(
