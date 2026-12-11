@@ -104,7 +104,7 @@ runs:
           nlmixr2/lotri
           nlmixr2/rxode2ll
           nlmixr2/rxode2lincmt
-          nlmixr2/rxode2
+          hiddevandebeek/rxode2@ci/int
           nlmixr2/PreciseSums
           nlmixr2/RcppTrust
           qs=?ignore
