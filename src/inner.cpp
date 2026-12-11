@@ -422,19 +422,9 @@ void restoreFromEnvironment(Environment e);
 // that was harmless, but passing the mapped id straight through is clearer.)
 // (no vaeOuterOde macro: the augmented solve goes through odeSwapSolveInd(slot, rxId),
 // which is the same call for whichever augmented model the caller names.)
-#define getCholOmegaInv() (as<arma::mat>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "chol.omegaInv", R_NilValue)))
-#define getOmega() (as<NumericMatrix>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "omega", R_NilValue)))
 #define getOmegaMat() (as<arma::mat>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "omega", R_NilValue)))
-#define getOmegaInv() (as<arma::mat>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "omegaInv", R_NilValue)))
-#define getOmegaDet() (as<double>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "log.det.OMGAinv.5", R_NilValue)))
 #define getOmegaN() as<int>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "ntheta", R_NilValue))
-// Estimation-scale Omega derivatives, from the SAME _rxInv handle the inner problem
-// already uses -- d.omegaInv is the list of dOmega^-1/d(chol theta_k) and tr.28 the
-// 0.5*tr(dOmega^-1_k Omega) terms.  Reused rather than recomputed so the outer gradient
-// needs nothing from R per call.
-#define getDOmegaInvL() (as<List>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "d.omegaInv", R_NilValue)))
 #define getOmegaTheta() as<NumericVector>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", R_NilValue));
-#define setOmegaTheta(x) rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", x)
 #define tbs(x) _powerD(x,    getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsL(x) _powerL(x,   getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsDL(x) _powerDL(x, getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
@@ -2060,22 +2050,9 @@ void updateZm(focei_ind *indF){
 // never leave the caller's omega in force by accident.
 static std::vector<double> _updateThetaOmegaTail;
 
-// ---- C-side Omega rebuild (#958 follow-on) --------------------------------
-// The omega tail parameterizes chol(Omega^-1) directly (one tail entry per
-// factor entry; diagonals stored through sqrt/log/identity), but the values
-// were fetched by evaluating rxode2's precomputed R closure -- an R round
-// trip (~1 ms) in the per-evaluation hot path.  The map {tail k -> (i,j),
-// diagonal transform} is discovered EMPIRICALLY on first use by probing the
-// env one entry at a time and then VERIFIED against the env at a displaced
-// tail; any mismatch, ambiguity, or unsupported structure falls back to the
-// R path permanently for the loaded problem.  fo==1 (needs omega itself)
-// keeps the R path.
-static std::vector<int> _omFastRow, _omFastCol, _omFastXf; // xf: 0 id, 1 sqrt, 2 log, -1 offdiag
-static int _omFastNeta = 0;
-static int _omFastState = 0; // 0 untried, 1 ok, -1 unavailable
-static OmegaMap _omMap;        // closed-form Omega^-1 map of the outer gradient and covariance step
+static OmegaMap _omMap;        // closed-form Omega^-1 map: the one source of Omega^-1 and its derivatives
 static int _omGradUsed = 0;    // 1 once the outer gradient has read it
-void foceiOmegaFastReset(void) { _omFastState = 0; _omGradUsed = 0; }
+void foceiOmegaFastReset(void) { _omGradUsed = 0; }
 
 // Build the closed-form map from the omega pattern, the repeated-block map (empty: none) and the diagonal transform.
 static void foceiOmegaMapSet(const arma::mat &pattern, const arma::ivec &same, const std::string &xf) {
@@ -2092,142 +2069,35 @@ static void foceiOmegaMapSetup(const List &foceiO) {
                    foceiO.containsElementNamed("diagXform") ? as<std::string>(foceiO["diagXform"]) : "sqrt");
 }
 
-// Under the fast path updateTheta() no longer pushes the tail into the
-// _rxInv env each evaluation, so any argument-less env read (the "omega"
-// matrix, the d(omegaInv) lists, ...) must sync the env itself first.
-// One R call at OUTER-iteration frequency; a no-op-cost guard elsewhere.
-static void foceiOmegaEnvSyncFromTail(void) {
-  if (op_focei.omegan == 0) return;
-  NumericVector ot((int)op_focei.omegan);
-  std::copy(&op_focei.fullTheta[0] + op_focei.ntheta,
-            &op_focei.fullTheta[0] + op_focei.ntheta + op_focei.omegan,
-            ot.begin());
-  setOmegaTheta(ot);
-}
 void foceiOmegaTailMemoClear(void) { _updateThetaOmegaTail.clear(); }
 
-static void foceiOmegaFastCompute(const double *omBlock) {
-  const int n = _omFastNeta;
-  arma::mat U(n, n, arma::fill::zeros);
-  double ld = 0.0;
-  for (unsigned int k = 0; k < op_focei.omegan; ++k) {
-    double v = omBlock[k];
-    switch (_omFastXf[k]) {
-    case 1: v = v * v; break;
-    case 2: v = std::exp(v); break;
-    default: break;
-    }
-    U(_omFastRow[k], _omFastCol[k]) = v;
+// Omega^-1 and its theta derivatives (order 0 to 2) from the map at the omega parameters `tail`.
+static OmegaInvOut foceiOmegaMapEval(const double *tail, int order) {
+  if (_omMap.d != (int)op_focei.neta || _omMap.ntheta != (int)op_focei.omegan) {
+    stop(_("the omega map does not match the model"));
   }
-  for (int i = 0; i < n; ++i) ld += std::log(U(i, i));
-  op_focei.cholOmegaInv = U;
-  op_focei.omegaInv = U.t() * U;
-  op_focei.logDetOmegaInv5 = ld;
+  return omegaInvCompute(_omMap, arma::vec(tail, _omMap.ntheta), order);
 }
 
-// Classify the diagonal transform at (probe) tail value th, given the base
-// and displaced factor entries; -1 when no candidate matches.
-static int foceiOmegaFastXfClassify(double th, double dlt, double b0,
-                                    double b1) {
-  if (std::fabs(b1 - (th + dlt)) < 1e-9 && std::fabs(b0 - th) < 1e-9) {
-    return 0; // identity
-  }
-  if (std::fabs(b1 - (th + dlt) * (th + dlt)) < 1e-9 &&
-      std::fabs(b0 - th * th) < 1e-9) {
-    return 1; // sqrt storage: factor entry = theta^2
-  }
-  if (std::fabs(b1 - std::exp(th + dlt)) < 1e-9 &&
-      std::fabs(b0 - std::exp(th)) < 1e-9) {
-    return 2; // log storage: factor entry = exp(theta)
-  }
-  return -1;
+// Omega itself (U^-1 U^-T) at the omega parameters `tail`.
+static arma::mat foceiOmegaMatrix(const double *tail) {
+  return omegaFromU(foceiOmegaMapEval(tail, 0).U);
 }
 
-// Probe tail entry k: displace it, locate the ONE factor entry that moved,
-// and record its position + transform.  FALSE aborts the fast path (not a
-// one-entry-per-theta parameterization, or an unrecognized transform).
-static bool foceiOmegaFastProbeOne(unsigned int k, const std::vector<double> &t0,
-                                   const arma::mat &U0, double dlt) {
-  const int n = _omFastNeta;
-  NumericVector tp((int)t0.size());
-  std::copy(t0.begin(), t0.end(), tp.begin());
-  tp[(int)k] += dlt;
-  setOmegaTheta(tp);
-  arma::mat Uk = getCholOmegaInv();
-  int nz = 0, ri = -1, ci = -1;
-  for (int i = 0; i < n; ++i) {
-    for (int jj = 0; jj < n; ++jj) {
-      if (std::fabs(Uk(i, jj) - U0(i, jj)) > 1e-12) { nz++; ri = i; ci = jj; }
-    }
-  }
-  if (nz != 1) return false;
-  _omFastRow[k] = ri; _omFastCol[k] = ci;
-  if (ri != ci) {
-    // off-diagonal must be the raw theta (linear, coefficient 1)
-    if (std::fabs((Uk(ri, ci) - U0(ri, ci)) - dlt) > 1e-9) return false;
-    _omFastXf[k] = 0;
-    return true;
-  }
-  _omFastXf[k] = foceiOmegaFastXfClassify(t0[k], dlt, U0(ri, ci), Uk(ri, ci));
-  return _omFastXf[k] >= 0;
-}
-
-// Verify the mapped C-side rebuild against the env at a displaced tail:
-// omegaInv, chol and logdet must agree to numerical noise.
-static bool foceiOmegaFastVerify(const std::vector<double> &t0) {
-  std::vector<double> tv(t0);
-  for (size_t k = 0; k < tv.size(); ++k) tv[k] += 0.1 + 0.03 * (double)k;
-  NumericVector tvv((int)tv.size());
-  std::copy(tv.begin(), tv.end(), tvv.begin());
-  setOmegaTheta(tvv);
-  arma::mat oiR = getOmegaInv();
-  arma::mat chR = getCholOmegaInv();
-  double ldR = getOmegaDet();
-  foceiOmegaFastCompute(tv.data());
-  return arma::approx_equal(op_focei.omegaInv, oiR, "absdiff", 1e-10) &&
-    arma::approx_equal(op_focei.cholOmegaInv, chR, "absdiff", 1e-10) &&
-    std::fabs(op_focei.logDetOmegaInv5 - ldR) < 1e-10;
-}
-
-static void foceiOmegaFastTry(const double *omBlock) {
-  _omFastState = -1; // pessimistic until verified
-  const int n = (int)op_focei.neta;
-  const unsigned int m = op_focei.omegan;
-  if (n <= 0 || m == 0) return;
-  std::vector<double> t0(omBlock, omBlock + m);
-  NumericVector ot((int)m);
-  std::copy(t0.begin(), t0.end(), ot.begin());
-  setOmegaTheta(ot);
-  arma::mat U0 = getCholOmegaInv();
-  if ((int)U0.n_rows != n) return;
-  _omFastNeta = n;
-  _omFastRow.assign(m, -1); _omFastCol.assign(m, -1); _omFastXf.assign(m, -1);
-  for (unsigned int k = 0; k < m; ++k) {
-    if (!foceiOmegaFastProbeOne(k, t0, U0, 0.25)) return;
-  }
-  if (foceiOmegaFastVerify(t0)) _omFastState = 1;
-}
-
+// Omega^-1, its Cholesky factor and half log determinant (est = "fo": Omega) of the omega parameters `omBlock`.
 static void foceiOmegaFromTheta(const double *omBlock) {
   if (op_focei.omegan == 0) return;
-  if (getenv("NLMIXR2_NO_FAST_OMEGA") == NULL && op_focei.fo != 1) {
-    if (_omFastState == 0) foceiOmegaFastTry(omBlock);
-    if (_omFastState == 1) {
-      foceiOmegaFastCompute(omBlock);
-      return;
-    }
-  }
-  NumericVector omegaTheta(op_focei.omegan);
-  std::copy(omBlock, omBlock + op_focei.omegan, omegaTheta.begin());
-  setOmegaTheta(omegaTheta);
   if (op_focei.fo == 1) {
-    op_focei.omega = getOmegaMat();
-  } else {
-    op_focei.omegaInv = getOmegaInv();
-    op_focei.cholOmegaInv = getCholOmegaInv();
-    op_focei.logDetOmegaInv5 = getOmegaDet();
+    op_focei.omega = foceiOmegaMatrix(omBlock);
+    return;
   }
+  OmegaInvOut o = foceiOmegaMapEval(omBlock, 0);
+  op_focei.omegaInv = std::move(o.Oi);
+  op_focei.cholOmegaInv = std::move(o.U);
+  op_focei.logDetOmegaInv5 = o.ld5;
 }
+
+static const double *foceiOmegaTail() { return &op_focei.fullTheta[0] + op_focei.ntheta; }
 
 // Push op_focei.fullTheta into every subject's solve parameters (no R calls).
 static inline void foceiPushFullTheta() {
@@ -7035,7 +6905,7 @@ static void fillEtaRestartSamples(rx_solve *rx) {
     if (op_focei.etaRestartSamples.n_rows   != (arma::uword)op_focei.neta ||
         op_focei.etaRestartSamples.n_cols   != (arma::uword)nres ||
         op_focei.etaRestartSamples.n_slices != (arma::uword)nsubAll) {
-      arma::mat om = getOmegaMat();
+      arma::mat om = foceiOmegaMatrix(foceiOmegaTail());
       arma::mat L;
       bool haveL = (om.n_rows == (arma::uword)op_focei.neta &&
                     om.n_cols == (arma::uword)op_focei.neta &&
@@ -7094,19 +6964,11 @@ void innerOpt() {
   OdeSwapEsBatch esBatch(odeSlotInner);
   int cores = getOpCores(op);
   if (op_focei.neta > 0 && !op_focei.covFdDirect) {   // covFdDirect: keep the FD-perturbed Omega
-    foceiOmegaEnvSyncFromTail(); // fast omega path leaves the env theta stale
-    op_focei.omegaInv=getOmegaInv();
-    op_focei.logDetOmegaInv5 = getOmegaDet();
-    if (innerOptTrustFamily(op_focei.innerOpt)) {
-      // trust-region parscale needs Omega (not just its inverse) refreshed on
-      // the same cadence as omegaInv -- op_focei.omega is otherwise only kept
-      // current for est="fo" (foceiOmegaFromTheta only refreshes it on that
-      // branch). getOmegaMat() is a real computation, not free, so this stays
-      // gated: unconditionally refreshing it every outer iteration for EVERY
-      // fit (including the n1qn1 default) would pay that cost on the hot path
-      // for every innerOpt/est combination that never reads op_focei.omega.
-      op_focei.omega = getOmegaMat();
-    }
+    OmegaInvOut o = foceiOmegaMapEval(foceiOmegaTail(), 0);
+    // trust-region parscale needs Omega (not just its inverse), on the same cadence
+    if (innerOptTrustFamily(op_focei.innerOpt)) op_focei.omega = omegaFromU(o.U);
+    op_focei.omegaInv = std::move(o.Oi);
+    op_focei.logDetOmegaInv5 = o.ld5;
   }
   // Pre-draw per-subject ETA samples serially before the parallel for-loop so
   // workers only do memory access (no R API calls), making mceta safe under cores > 1.
@@ -7125,7 +6987,7 @@ void innerOpt() {
           op_focei.mcetaSamples.n_cols   != (arma::uword)nmc ||
           op_focei.mcetaSamples.n_slices != (arma::uword)nsubAll) {
         op_focei.mcetaSamples.set_size(op_focei.neta, nmc, nsubAll);
-        NumericMatrix omega = getOmega();
+        NumericMatrix omega = wrap(foceiOmegaMatrix(foceiOmegaTail()));
         Function loadNamespace("loadNamespace", R_BaseNamespace);
         Environment nlmixr2 = loadNamespace("nlmixr2est");
         Function fSample = as<Function>(nlmixr2[".sampleOmega"]);
@@ -12327,7 +12189,7 @@ void foceiOuterFinal(double *x, Environment e){
     e["omega"] = R_NilValue;
     e["etaObf"] = R_NilValue;
   } else {
-    e["omega"] = getOmega();
+    e["omega"] = wrap(foceiOmegaMatrix(foceiOmegaTail()));
     if (op_focei.mixIdxN != 0) {
       e["etaObfFull"] = foceiEtas(e);
       e["etaObf"] = foceiEtas(e, true);
@@ -15245,7 +15107,7 @@ static bool foceiFdFullCompute(Environment e, bool covKnobs, bool needS, FdFullR
   if (op_focei.neta <= 0) return false;
   FdFullCtx &c = res.c;
   if (!foceiFdParams(e, c, res.nm)) return false;
-  c.Om0 = as<arma::mat>(getOmega());
+  c.Om0 = foceiOmegaMatrix(foceiOmegaTail());
   int np = c.nth + c.nom;
 
   std::vector<double> &x0 = res.x0;
@@ -15336,7 +15198,7 @@ static bool foceiFdFullStoreAtPoint(FdFullResult &res, const NumericMatrix &Rs,
                                     const NumericVector &x0s) {
   FdFullCtx &c = res.c;
   int np = c.nth + c.nom;
-  c.Om0 = as<arma::mat>(getOmega());
+  c.Om0 = foceiOmegaMatrix(foceiOmegaTail());
   std::vector<double> &x0 = res.x0;
   x0.resize(np);
   for (int i = 0; i < c.nth; ++i) x0[i] = op_focei.fullTheta[c.thPos[i]];
@@ -15736,7 +15598,7 @@ void foceiFinalizeTables(Environment e){
     ////////////////////////////////////////////////////////////////////////////////
     // Eta Names
     CharacterVector etaNames=as<CharacterVector>(e["etaNames"]);
-    tmpNM = getOmega();
+    tmpNM = wrap(foceiOmegaMatrix(foceiOmegaTail()));
     tmpNM.attr("dimnames") = List::create(etaNames, etaNames);
     e["omega"] = tmpNM;
 
@@ -16519,14 +16381,7 @@ double impGetOmegaThetaVal(int m) { return op_focei.fullTheta[op_focei.ntheta + 
 void impSetOmegaThetaAll(int m, double val) {
   foceiOmegaTailMemoClear(); // omega state moves outside updateTheta
   op_focei.fullTheta[op_focei.ntheta + m] = val;
-  NumericVector omegaTheta(op_focei.omegan);
-  std::copy(&op_focei.fullTheta[0] + op_focei.ntheta,
-            &op_focei.fullTheta[0] + op_focei.ntheta + op_focei.omegan,
-            omegaTheta.begin());
-  setOmegaTheta(omegaTheta);
-  op_focei.omegaInv = getOmegaInv();
-  op_focei.cholOmegaInv = getCholOmegaInv();
-  op_focei.logDetOmegaInv5 = getOmegaDet();
+  foceiOmegaFromTheta(foceiOmegaTail());
 }
 
 // d(Omega)/d(p_m) for every Omega parameter p_m = fullTheta[ntheta + m] at the
@@ -16534,12 +16389,11 @@ void impSetOmegaThetaAll(int m, double val) {
 // on the diagonal) of the _rxInv handle the inner problem uses, which also gives
 // d(Omega^-1)/d(p_m); with A = Omega^-1, dOmega = -Omega dA Omega.
 List impOmegaParDeriv() {
-  foceiOmegaEnvSyncFromTail();
-  arma::mat Om = getOmegaMat();
-  List dA = getDOmegaInvL();
-  List ret(dA.size());
-  for (int m = 0; m < dA.size(); ++m) {
-    ret[m] = wrap(arma::mat(-Om * as<arma::mat>(dA[m]) * Om));
+  const OmegaInvOut o = foceiOmegaMapEval(foceiOmegaTail(), 1);
+  const arma::mat Om = omegaFromU(o.U);
+  List ret(o.dOi.n_slices);
+  for (arma::uword m = 0; m < o.dOi.n_slices; ++m) {
+    ret[m] = wrap(arma::mat(-Om * o.dOi.slice(m) * Om));
   }
   return ret;
 }
@@ -16554,8 +16408,7 @@ void impSetEta(int id, const arma::vec& eta) {
 
 // Current Omega matrix (its zero pattern gives the estimated-element structure).
 void impGetOmega(arma::mat& Om) {
-  foceiOmegaEnvSyncFromTail(); // fast omega path leaves the env theta stale
-  Om = getOmegaMat();
+  Om = foceiOmegaMatrix(foceiOmegaTail());
 }
 
 // est="imp": no per-iteration MAP search (the E-step proposal is centered at the
@@ -16765,21 +16618,16 @@ void impWarnOmegaFloor(Environment e, const std::vector<int>& idx) {
   Rcpp::warning(msg);
 }
 
-// Install a new Omega: rebuild the rxSymInvChol environment (reusing the rxode2
-// matrix->parameterization machinery), refresh the cached inverse/Cholesky/log-
-// determinant, and copy the new Omega thetas into fullTheta so the next MAP and
-// the output see them.  Returns the etas (0-based) whose variance it raised to
+// Install a new Omega: rebuild the omega map and its thetas, refresh the cached
+// inverse/Cholesky/log-determinant, and copy the new Omega thetas into fullTheta
+// so the next MAP and the output see them.  Returns the etas (0-based) whose variance it raised to
 // the floor.
 std::vector<int> impSetOmega(const arma::mat& Omega, const std::string& diagXform) {
-  foceiOmegaFastReset(); // the _rxInv env is replaced; the map may change
   foceiOmegaTailMemoClear();
-  Environment rxode2ns = Environment::namespace_env("rxode2");
-  Function f = rxode2ns["rxSymInvCholCreate"];
   // positive-definite guard: a support-point covariance can be numerically
   // non-PD (a collapsed/degenerate dimension -- e.g. a small BSV on well-separated
-  // mixture clusters, or a mu-expanded fixed-effect eta), which makes
-  // rxSymInvCholCreate error "initial 'omega' matrix inverse is non-positive
-  // definite".  Symmetrize and floor the diagonal so the inverse is well-defined.
+  // mixture clusters, or a mu-expanded fixed-effect eta), which has no Cholesky
+  // factor of its inverse.  Symmetrize and floor the diagonal so the inverse is well-defined.
   arma::mat Om = 0.5 * (Omega + Omega.t());
   std::vector<int> floored;
   for (unsigned int d = 0; d < Om.n_rows; ++d) {
@@ -16788,22 +16636,11 @@ std::vector<int> impSetOmega(const arma::mat& Omega, const std::string& diagXfor
       floored.push_back((int)d);
     }
   }
-  // held first: Function's argument list allocates while it is built
-  NumericMatrix omR = wrap(Om);
   foceiOmegaMapSet(Om, arma::ivec(), diagXform);
-  _rxInv = as<List>(f(Rcpp::Named("mat") = omR,
-                      Rcpp::Named("diag.xform") = diagXform));
-  if (op_focei.fo == 1) {
-    op_focei.omega = getOmegaMat();
-  } else {
-    op_focei.omegaInv = getOmegaInv();
-    op_focei.cholOmegaInv = getCholOmegaInv();
-    op_focei.logDetOmegaInv5 = getOmegaDet();
-  }
-  NumericVector omegaTheta = getOmegaTheta();
-  std::copy(omegaTheta.begin(),
-            omegaTheta.begin() + op_focei.omegan,
-            &op_focei.fullTheta[0] + op_focei.ntheta);
+  const arma::vec th = omegaThetaFromMat(_omMap, Om);
+  if (th.n_elem != op_focei.omegan) stop(_("the new omega does not match the model"));
+  std::copy(th.begin(), th.end(), &op_focei.fullTheta[0] + op_focei.ntheta);
+  foceiOmegaFromTheta(foceiOmegaTail());
   return floored;
 }
 
@@ -19283,8 +19120,7 @@ static bool fdOutlierDecide(const NumericMatrix &analyticRef, const NumericMatri
 //
 // A theta perturbation is per subject: shi21LikTheta writes par_ptr, which nothing else
 // reads.  Omega is not -- it reaches an individual likelihood only through curOmegaInv()
-// and curLogDetOmegaInv5(), and building a perturbed Omega^-1 means setOmegaTheta(), which
-// calls R and so cannot run inside a parallel region.
+// and curLogDetOmegaInv5().
 //
 // So the perturbed (Omega^-1, 0.5*log|Omega^-1|) pairs are built ONCE, serially, and then
 // installed per thread through OmegaScope while the subjects are differenced in parallel.
@@ -19305,17 +19141,12 @@ static std::vector<double> _fdOmBlock0;
 // theta itself rather than trusting what it inherits.
 static std::vector<double> _fdOmTheta0;
 
-// Omega^-1 and its half-log-determinant for a perturbed omega block, WITHOUT leaving the
-// globals moved: only the R-side _rxInv state is written, and the caller rebuilds from
-// _fdOmBlock0 when it is done.
+// Omega^-1 and its half-log-determinant for a perturbed omega block; no global moves.
 static bool fdOmegaBuild(const std::vector<double> &blk, arma::mat &oiOut, double &ldOut) {
   if (op_focei.omegan == 0) return false;
-  foceiOmegaTailMemoClear(); // _rxInv moves outside updateTheta
-  NumericVector ot((int)op_focei.omegan);
-  for (unsigned int q = 0; q < op_focei.omegan; ++q) ot[(int)q] = blk[(size_t)q];
-  setOmegaTheta(ot);
-  oiOut = getOmegaInv();
-  ldOut = getOmegaDet();
+  OmegaInvOut o = foceiOmegaMapEval(blk.data(), 0);
+  oiOut = std::move(o.Oi);
+  ldOut = o.ld5;
   return oiOut.is_finite() && R_finite(ldOut);
 }
 
@@ -19392,14 +19223,6 @@ static void fdOmegaLeg(int j, double delta, int fdCores, bool fdParallel,
     out[(size_t)k] = fdOmegaLikOne(_fdOmIds[(size_t)k], oi, ld, _fdOmRefEta[(size_t)k]);
   }
 }
-
-// Puts the R-side Omega, and every global derived from it, back on ANY exit from the omega
-// phase.  Everything else in this phase is RAII-guarded; this was the one restore still sitting
-// on the normal path only.  Always armed, because the phase's f0 leg perturbs before any
-// parameter loop runs.
-struct FdOmegaRestore {
-  ~FdOmegaRestore() { foceiOmegaFromTheta(_fdOmBlock0.data()); }
-};
 
 // Omega counterparts of fdThetaLanczos / fdThetaRichardson.  Omega uses ONE shared step (its
 // perturbation needs an R-side rebuild, so it cannot be searched per subject), so the step is
@@ -19713,7 +19536,6 @@ if (pt.doOmega && nom > 0 && op_focei.neta > 0) {
   // innerOpt1() moves each subject's eta, warm start, step caches, llikObs and lik[] --
   // none of which may reach the fit.  Held for the whole omega phase, unlike the theta
   // phase where each subject is guarded inside its own iteration.
-  FdOmegaRestore omRestore;
   std::vector< std::unique_ptr<FdInnerStateGuard> > omGuards;
   std::vector< std::unique_ptr<EtaRestoreGuard> > omEtaGuards;
   omGuards.reserve(_fdOmIds.size());
@@ -19744,7 +19566,6 @@ if (pt.doOmega && nom > 0 && op_focei.neta > 0) {
   //
   foceiFdOmegaOutlierPass(out, hOut, analyticRef, pt, omK, nid, nth, nom,
                           fdCores, fdParallel, _fdSpanOverride, _fdOutlierMz);
-  // The R-side Omega is put back by FdOmegaRestore, above, on every exit path.
   _fdOmIds.clear();
   _fdOmRefEta.clear();
 }
@@ -22483,18 +22304,11 @@ static bool gradDirectEbes(int nsub, int neta, arma::mat &ebes) {
   return true;
 }
 
-// Omega^-1 and its theta derivatives (order 1 or 2) from the closed-form map, at the omega tail of fullTheta.
-static bool foceiOmegaMapEval(int order, OmegaInvOut &o) {
-  const int no = (int)_omMap.ntheta;
-  if (_omMap.d != (int)op_focei.neta || no != (int)op_focei.omegan) return false;
-  o = omegaInvCompute(_omMap, arma::vec(&op_focei.fullTheta[0] + op_focei.ntheta, no), order);
-  return o.Oi.is_finite() && o.U.is_finite();
-}
-
 // First and second derivatives of Omega^-1 and the second derivative of -log|Omega^-1| (covariance step).
 static bool foceiHessianOmega(arma::cube &dOi, arma::cube &d2Oi, arma::mat &d2LD) {
-  OmegaInvOut o;
-  if (_gradPooled.nom != (int)_omMap.ntheta || !foceiOmegaMapEval(2, o)) return false;
+  if (_gradPooled.nom != (int)_omMap.ntheta) return false;
+  OmegaInvOut o = foceiOmegaMapEval(foceiOmegaTail(), 2);
+  if (!o.Oi.is_finite()) return false;
   dOi = std::move(o.dOi);
   d2Oi = std::move(o.d2Oi);
   d2LD = -2.0 * o.d2ld5;
@@ -22504,8 +22318,9 @@ static bool foceiHessianOmega(arma::cube &dOi, arma::cube &d2Oi, arma::mat &d2LD
 // Omega^-1, its first derivatives and tr28_k = 0.5 tr(dOmega^-1_k Omega) for the outer gradient.
 static bool gradDirectOmega(const FoceiGradPooledSetup &G, int neta, arma::mat &Oi,
                             arma::cube &dOiEst, arma::vec &tr28) {
-  OmegaInvOut o;
-  if (G.neta != neta || G.nom != (int)_omMap.ntheta || !foceiOmegaMapEval(1, o)) return declineHere(106);
+  if (G.neta != neta || G.nom != (int)_omMap.ntheta) return declineHere(106);
+  OmegaInvOut o = foceiOmegaMapEval(foceiOmegaTail(), 1);
+  if (!o.Oi.is_finite() || !o.U.is_finite()) return declineHere(106);
   Oi = std::move(o.Oi);
   tr28 = std::move(o.tr28);
   dOiEst = std::move(o.dOi);

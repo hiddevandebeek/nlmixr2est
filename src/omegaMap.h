@@ -28,4 +28,8 @@ struct OmegaInvOut {
 // diagXform: 1 sqrt, 2 log, 3 identity (rxode2's numbering is mapped by the caller).
 OmegaMap omegaMapBuild(const arma::mat &pattern, const arma::ivec &same, int xf);
 OmegaInvOut omegaInvCompute(const OmegaMap &m, const arma::vec &theta, int order);
+// Omega = U^-1 U^-T from the upper factor of Omega^-1.
+arma::mat omegaFromU(const arma::mat &U);
+// The thetas of the map (shared cells take their master's) that reproduce the matrix Om.
+arma::vec omegaThetaFromMat(const OmegaMap &m, const arma::mat &Om);
 #endif

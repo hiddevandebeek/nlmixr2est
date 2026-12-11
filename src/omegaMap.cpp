@@ -112,6 +112,22 @@ OmegaInvOut omegaInvCompute(const OmegaMap &m, const arma::vec &theta, int order
   return r;
 }
 
+arma::mat omegaFromU(const arma::mat &U) {
+  const arma::mat Ui = arma::inv(arma::trimatu(U));
+  return arma::symmatu(Ui * Ui.t());
+}
+
+arma::vec omegaThetaFromMat(const OmegaMap &m, const arma::mat &Om) {
+  arma::mat U;
+  if (!arma::chol(U, arma::inv_sympd(Om))) Rcpp::stop("the omega matrix is not positive definite");
+  arma::vec th(m.ntheta, arma::fill::zeros);
+  for (size_t e = 0; e < m.size(); ++e) {
+    const double v = U(m.i[e], m.j[e]);
+    th[m.k[e]] = m.xf[e] == OMEGA_XF_SQRT ? std::sqrt(v) : m.xf[e] == OMEGA_XF_LOG ? std::log(v) : v;
+  }
+  return th;
+}
+
 // For the tests only: the map and every quantity as R objects.  xf: 1 sqrt, 2 log, 3 identity.
 //[[Rcpp::export]]
 Rcpp::List omegaMapDerivs_(const arma::mat &pattern, const arma::ivec &same, int xf, const arma::vec &theta,
