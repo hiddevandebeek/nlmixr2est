@@ -866,9 +866,10 @@ test_that("outerTrustHessian = \"auto\" is the BFGS update, \"analytic\" the exa
   .gr <- function(x) 2 * x
   .box <- c(-Inf, -Inf)
   .hi <- c(Inf, Inf)
-  .calls <- 0L
+  .seen <- new.env(parent = emptyenv())
+  .seen$calls <- 0L
   .hess <- function(x, relStep) {
-    .calls <<- .calls + 1L
+    .seen$calls <- .seen$calls + 1L
     diag(2) * 2
   }
   for (.m in c("auto", "bfgs")) {
@@ -877,7 +878,7 @@ test_that("outerTrustHessian = \"auto\" is the BFGS update, \"analytic\" the exa
     .c$hessian(c(1, 1), .gr(c(1, 1)))
     expect_identical(.c$calls, 0L, info = .m)
   }
-  expect_identical(.calls, 0L)
+  expect_identical(.seen$calls, 0L)
   .c <- .trustOuterCurvature(
     list(outerTrustHessian = "analytic", fast = TRUE, hessian = .hess),
     .fn,
@@ -888,7 +889,7 @@ test_that("outerTrustHessian = \"auto\" is the BFGS update, \"analytic\" the exa
   )
   expect_identical(.c$method, "analytic")
   expect_equal(.c$hessian(c(1, 1), .gr(c(1, 1))), diag(2) * 2)
-  expect_identical(.calls, 1L)
+  expect_identical(.seen$calls, 1L)
   # the one-sweep exact Hessian (opt-in) is cheap: "auto" keeps it
   withr::local_options(nlmixr2est.outerHessianSweep = TRUE)
   .c <- .trustOuterCurvature(
