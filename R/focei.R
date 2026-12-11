@@ -5289,7 +5289,9 @@ attr(rxUiGet.foceiEtaNames, "rstudio") <- c("eta.ka", "eta.cl", "eta.vc")
 #' which of them are `diag`onal.  `same`: `omegaSameMap` or `NULL`.
 #' @noRd
 .foceiOmegaIni <- function(om, same, diagXform) {
-  omegaMapIni_(unname(as.matrix(om)), as.integer(same), match(diagXform, c("sqrt", "log", "identity")))
+  .r <- omegaMapIni_(unname(as.matrix(om)), as.integer(same), match(diagXform, c("sqrt", "log", "identity")))
+  .r$theta <- as.numeric(.r$theta)
+  .r
 }
 
 #' Set the omega up for the closed-form map, repairing it when it is refused
@@ -5318,15 +5320,17 @@ attr(rxUiGet.foceiEtaNames, "rstudio") <- c("eta.ka", "eta.cl", "eta.vc")
     .rep <- which(same > 0L)
     .z <- .z[!(.z[, 1L] %in% .rep & .z[, 2L] %in% .rep), , drop = FALSE]
   }
-  .rungs <- list(if (nrow(.z) > 0L) {
-    list(
-      mat = .omegaFillBlockZeros(om),
-      same = same,
-      msg = paste0("omega block zero cov is estimated: ", .omegaBlockZeroNames(om, .omegaBlockZeros(om)))
-    )
-  } else {
-    list(mat = om, same = same, msg = NULL)
-  })
+  .rungs <- list(
+    if (nrow(.z) > 0L) {
+      list(
+        mat = .omegaFillBlockZeros(om),
+        same = same,
+        msg = paste0("omega block zero cov is estimated: ", .omegaBlockZeroNames(om, .omegaBlockZeros(om)))
+      )
+    } else {
+      list(mat = om, same = same, msg = NULL)
+    }
+  )
   if (fallback) {
     # dropping the sharing changes what is ESTIMATED, so it is always said out loud
     .rungs[[2L]] <- list(
