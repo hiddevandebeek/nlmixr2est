@@ -95,6 +95,10 @@
   tolerance is kept, and a per-subject finite difference with a leg that did
   not solve is repeated at the fit's tolerance, or the gradient is declined,
   instead of using a one-sided difference.
+- `est = "saem"` general-likelihood `mix()` fits now refine their non-mu
+  thetas from each mixture component's current chain state, weighted by the
+  subject's membership.  The refinement had solved the initial chain state
+  under whichever component each subject was last solved with (#1861).
 
 - A `linCmt()` parameter with an eta and a covariate that is constant within
   every subject (e.g. `cl <- exp(tcl + eta.cl) * (WT / 70)^wt`) no longer builds
@@ -251,11 +255,13 @@
   seven benchmark models it was faster than Nelder-Mead on six, matched its
   objective, and avoided the Nelder-Mead failures seen on a lag/bioavailability
   model.  `matExp()` models keep the matrix-exponential solve, with the state
-  sensitivities as extra compartments, and censored (M2/M3/M4) general
-  likelihoods score each censored row exactly (#1861).  Models it cannot
-  differentiate (delay/lag(), mixtures, a censored `t()` whose degrees of
-  freedom is a non-mu theta) use `"nelderMead"` (bobyqa for general
-  likelihoods), as the M-step note reports.
+  sensitivities as extra compartments, censored (M2/M3/M4) general
+  likelihoods score each censored row exactly, and general-likelihood `mix()`
+  models weight each component's score by the subject's membership (#1861).
+  Models it cannot differentiate (delay/lag(), a censored `t()` whose degrees
+  of freedom is a non-mu theta) use `"nelderMead"` (bobyqa for general
+  likelihoods), as the M-step note reports.  Normal-model `mix()` fits keep
+  the stochastic update of their non-mu thetas.
 
 - `est = "npag"` and `est = "npb"` now fit their structural "regressor"
   thetas (non-mu, no eta) with one step-halved Newton step per cycle on the
