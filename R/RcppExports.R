@@ -686,6 +686,10 @@ odeSwapInfo_ <- function() {
     .Call(`_nlmixr2est_odeSwapInfo_`)
 }
 
+omegaMapIni_ <- function(Om, same, xf) {
+    .Call(`_nlmixr2est_omegaMapIni_`, Om, same, xf)
+}
+
 omegaMapDerivs_ <- function(pattern, same, xf, theta, order) {
     .Call(`_nlmixr2est_omegaMapDerivs_`, pattern, same, xf, theta, order)
 }

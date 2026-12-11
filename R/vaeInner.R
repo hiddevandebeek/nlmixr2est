@@ -76,9 +76,10 @@
   ## representable here, so it is filled and estimated instead of aborting the
   ## run with "theta has to have N elements" (#1079)
   ## the foceiOptEnv build already reported any repair
-  .sic <- .foceiSymInvCholCreate(.ui$omega, "sqrt", NULL, warn = FALSE)
+  .sic <- .foceiOmegaSetup(.ui$omega, "sqrt", NULL, warn = FALSE)
   .om <- .sic$mat
   .env$rxInv <- .sic$rxInv
+  .env$control$omegaTheta <- .sic$rxInv$theta
   .selMat <- upper.tri(.om, diag = TRUE) & .om != 0
   diag(.selMat) <- TRUE
   .env$vaeOmegaSel <- which(.selMat, arr.ind = TRUE) - 1L
@@ -128,7 +129,7 @@
 
 #' Re-set up the inner problem at new population parameters (theta + omega)
 #' without recompiling: reuses the env's compiled inner model and processed data,
-#' rebuilds rxInv from the new omega, and re-runs foceiSetup_ + updateTheta.
+#' rebuilds the omega start from the new omega, and re-runs foceiSetup_ + updateTheta.
 #' @param env the setup env from .vaeInnerSetup
 #' @param theta full theta vector (ntheta order): structural intercepts, error,
 #'   covariate betas, mixture probs
@@ -146,9 +147,10 @@
   ## Reported once at setup, and this runs every VI step -- so no message, and
   ## no fallback either: only the block-zero fill (a 1e-10 correlation) may run
   ## here, a genuinely bad omega still errors rather than silently flooring.
-  .sic <- .foceiSymInvCholCreate(.om, diagXform, NULL, warn = FALSE, fallback = FALSE)
+  .sic <- .foceiOmegaSetup(.om, diagXform, NULL, warn = FALSE, fallback = FALSE)
   .om <- .sic$mat
   env$rxInv <- .sic$rxInv
+  env$control$omegaTheta <- .sic$rxInv$theta
   .selMat <- upper.tri(.om, diag = TRUE) & .om != 0
   diag(.selMat) <- TRUE
   env$vaeOmegaSel <- which(.selMat, arr.ind = TRUE) - 1L

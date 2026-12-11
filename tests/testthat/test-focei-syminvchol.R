@@ -33,23 +33,23 @@ nmTest({
     expect_true(.rxInvPatternMismatch(.om))
   })
 
-  test_that(".foceiSymInvCholCreate fills a block-internal zero", {
+  test_that(".foceiOmegaSetup fills a block-internal zero", {
     .ui <- rxode2::rxUiDecompress(rxode2::rxode2(.blockZeroMod))
     .om <- .ui$omega
-    expect_warning(.r <- .foceiSymInvCholCreate(.om, "sqrt", NULL), "omega block zero cov is estimated")
+    expect_warning(.r <- .foceiOmegaSetup(.om, "sqrt", NULL), "omega block zero cov is estimated")
     ## the mechanism: the returned matrix is the FILLED one and the inverse
     ## carries the full dense-block parameter count (3 diag + 3 off-diag)
     expect_equal(length(.r$rxInv$theta), 6L)
     expect_equal(nrow(.omegaBlockZeros(.r$mat)), 0L)
     ## it names which random effects were involved
-    .w <- tryCatch(.foceiSymInvCholCreate(.om, "sqrt", NULL), warning = function(w) conditionMessage(w))
+    .w <- tryCatch(.foceiOmegaSetup(.om, "sqrt", NULL), warning = function(w) conditionMessage(w))
     expect_true(grepl("eta.ka", .w, fixed = TRUE))
     expect_true(grepl("eta.v", .w, fixed = TRUE))
   })
 
-  test_that(".foceiSymInvCholCreate is a no-op on an acceptable omega", {
+  test_that(".foceiOmegaSetup is a no-op on an acceptable omega", {
     .om <- matrix(c(0.1, 0.01, 0.01, 0.1), 2, 2, dimnames = list(c("eta.ka", "eta.cl"), c("eta.ka", "eta.cl")))
-    expect_warning(.r <- .foceiSymInvCholCreate(.om, "sqrt", NULL), NA)
+    expect_warning(.r <- .foceiOmegaSetup(.om, "sqrt", NULL), NA)
     expect_equal(.r$mat, .om)
     expect_equal(length(.r$rxInv$theta), 3L)
   })
@@ -110,7 +110,7 @@ nmTest({
     .nm <- c("eta.a", "eta.b", "eta.c")
     .om <- matrix(c(0.1, 0, 0.05, 0, 0.1, 0, 0.05, 0, 0.1), 3, 3, dimnames = list(.nm, .nm))
     expect_true(.rxInvPatternMismatch(.om))
-    expect_warning(.r <- .foceiSymInvCholCreate(.om, "sqrt", NULL), "omega block zero cov is estimated")
+    expect_warning(.r <- .foceiOmegaSetup(.om, "sqrt", NULL), "omega block zero cov is estimated")
     ## the covariance SURVIVED -- this is the check a floored-diagonal fallback
     ## would fail
     expect_equal(.r$mat[1, 3], 0.05)
@@ -125,7 +125,7 @@ nmTest({
     .nm <- c("eta.ka", "eta.cl")
     .om <- matrix(c(0.1, 0, 0, 0.1), 2, 2, dimnames = list(.nm, .nm))
     expect_equal(nrow(.omegaBlockZeros(.om)), 0L)
-    expect_warning(.r <- .foceiSymInvCholCreate(.om, "sqrt", NULL), NA)
+    expect_warning(.r <- .foceiOmegaSetup(.om, "sqrt", NULL), NA)
     expect_equal(.r$mat, .om)
     expect_equal(length(.r$rxInv$theta), 2L)
   })
@@ -196,17 +196,17 @@ nmTest({
     expect_true(any(eigen(.om)$values < 0))
     expect_equal(nrow(.omegaBlockZeros(.om)), 0L)
     expect_null(.omegaFillBlockZeros(.om))
-    expect_warning(.r <- .foceiSymInvCholCreate(.om, "sqrt", NULL), "floored diagonal")
+    expect_warning(.r <- .foceiOmegaSetup(.om, "sqrt", NULL), "floored diagonal")
     ## the diagonal is kept (it is already above the floor), the covariance goes
     expect_equal(diag(.r$mat), c(eta1 = 1, eta2 = 1))
     expect_equal(.r$mat[1, 2], 0)
     ## a non-finite omega floors to the minimum instead of erroring
     .nan <- matrix(NaN, 2, 2, dimnames = list(.nm, .nm))
-    expect_warning(.rn <- .foceiSymInvCholCreate(.nan, "sqrt", NULL), "floored diagonal")
+    expect_warning(.rn <- .foceiOmegaSetup(.nan, "sqrt", NULL), "floored diagonal")
     expect_equal(unname(diag(.rn$mat)), c(1e-6, 1e-6))
     ## with fallback=FALSE (the per-step vae rebuild) only the fill may run, so
     ## the same omega errors -- and the message names the random effects
-    expect_error(.foceiSymInvCholCreate(.om, "sqrt", NULL, fallback = FALSE), "eta1, eta2")
+    expect_error(.foceiOmegaSetup(.om, "sqrt", NULL, fallback = FALSE), "eta1, eta2")
   })
 
   test_that("a repeated same() block keeps its sharing through the fill", {
@@ -247,7 +247,7 @@ nmTest({
     .z[2, 4] <- .z[4, 2] <- 0
     .z[5, 7] <- .z[7, 5] <- 0
     expect_equal(nrow(.omegaBlockZeros(.z)), 2L)
-    expect_warning(.r <- .foceiSymInvCholCreate(.z, "sqrt", .sm), "omega block zero cov is estimated")
+    expect_warning(.r <- .foceiOmegaSetup(.z, "sqrt", .sm), "omega block zero cov is estimated")
     ## the sharing survived: same map kept, parameter count unchanged, and the
     ## two blocks are still identical after the fill
     expect_equal(.r$same, .sm)
@@ -257,7 +257,7 @@ nmTest({
     ## in a REPEAT alone needs no repair at all
     .one <- .om
     .one[5, 7] <- .one[7, 5] <- 0
-    expect_warning(.r2 <- .foceiSymInvCholCreate(.one, "sqrt", .sm), NA)
+    expect_warning(.r2 <- .foceiOmegaSetup(.one, "sqrt", .sm), NA)
     expect_equal(.r2$same, .sm)
     expect_equal(length(.r2$rxInv$theta), .nTheta)
   })
@@ -273,7 +273,7 @@ nmTest({
     .om[3, 4] <- .om[4, 3] <- 2
     .sm <- c(0L, 0L, 1L, 2L)
     .w <- NULL
-    withCallingHandlers(.foceiSymInvCholCreate(.om, "sqrt", .sm), warning = function(w) {
+    withCallingHandlers(.foceiOmegaSetup(.om, "sqrt", .sm), warning = function(w) {
       .w <<- c(.w, conditionMessage(w))
       invokeRestart("muffleWarning")
     })

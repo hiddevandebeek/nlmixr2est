@@ -270,17 +270,13 @@ nlmixr2ObjGrad <- function(
   }
   .k <- as.integer(sub("^om[.]chol[.]", "", names(g)[.isOm]))
   .oe <- .foceiEstOmegaDeriv(ui, omega)
-  .rxInv <- rxode2::rxSymInvCholCreate(
-    mat = omega,
-    diag.xform = rxode2::rxGetControl(ui, "diagXform", "sqrt")
-  )
   if (is.null(.oe) || max(.k) > length(.oe$dOi)) {
     stop("could not map the omega gradient to the estimation scale", call. = FALSE)
   }
   if (scale == "transformed") {
     return(list(
       gradient = g,
-      par = stats::setNames(.rxInv$theta[.k], names(g)[.isOm]),
+      par = stats::setNames(.oe$theta[.k], names(g)[.isOm]),
       individual = gInd
     ))
   }

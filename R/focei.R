@@ -5285,86 +5285,61 @@ attr(rxUiGet.foceiEtaNames, "rstudio") <- c("eta.ka", "eta.cl", "eta.vc")
   .foceiFlooredDiagOmega(.om, dimnames(om))
 }
 
-#' The omegas `.foceiSymInvCholCreate()` tries, in order, each with the note it
-#' owes the user.
+#' Starting thetas of the closed-form omega map (src/omegaMap.cpp) for `om`: `theta` and
+#' which of them are `diag`onal.  `same`: `omegaSameMap` or `NULL`.
+#' @noRd
+.foceiOmegaIni <- function(om, same, diagXform) {
+  omegaMapIni_(unname(as.matrix(om)), as.integer(same), match(diagXform, c("sqrt", "log", "identity")))
+}
+
+#' Set the omega up for the closed-form map, repairing it when it is refused
 #'
 #' A covariance of exactly 0 INSIDE a correlated block cannot be held at 0 by
 #' this parameterization, so it becomes a free parameter starting at ~0 -- the
-#' same semantics as a 0 element of a NONMEM $OMEGA BLOCK.  Then `same()`
-#' sharing, which can itself be what the call refuses.  Then the floored
-#' diagonal, which is always acceptable.
-#'
-#' @inheritParams .foceiSymInvCholCreate
-#' @return list of `list(mat, same, msg)`; a NULL `mat` is a rung that does not
-#'   apply
-#' @noRd
-.foceiSymInvCholRungs <- function(om, same, fallback) {
-  .fill <- .omegaFillBlockZeros(om)
-  .msg <- paste0("omega block zero cov is estimated: ", .omegaBlockZeroNames(om, .omegaBlockZeros(om)))
-  # dropping the sharing changes what is ESTIMATED (the repeated blocks stop
-  # mirroring their master), so it is always said out loud
-  .dropped <- if (isTRUE(any(same > 0L))) {
-    "omega same() sharing dropped to build the inverse"
-  }
-  .asIs <- list(mat = om, same = same, msg = NULL)
-  .filled <- list(mat = .fill, same = same, msg = .msg)
-  # rxode2 >= #1365 accepts the unfilled omega but still makes the zero a free
-  # cell, so fill first or the returned mat disagrees with the inverse's theta.
-  # With same(), only the master blocks are parameterized: a zero confined to a
-  # repeat block needs no fill.
-  .z <- .omegaBlockZeros(om)
-  if (isTRUE(any(same > 0L))) {
-    .rep <- which(same > 0L)
-    .z <- .z[!(.z[, 1L] %in% .rep & .z[, 2L] %in% .rep), , drop = FALSE]
-  }
-  .ret <- if (nrow(.z) > 0L) list(.filled, .asIs) else list(.asIs, .filled)
-  if (!fallback) {
-    return(.ret)
-  }
-  c(
-    .ret,
-    list(
-      list(mat = .fill, same = NULL, msg = c(.msg, .dropped)),
-      list(mat = om, same = NULL, msg = .dropped),
-      list(
-        mat = .foceiFlooredDiagOmega(om),
-        same = NULL,
-        msg = c("omega refused; used a floored diagonal instead", .dropped)
-      )
-    )
-  )
-}
-
-#' Build the sym-inv-chol env, repairing the omega when the call refuses it
-#'
-#' `rxSymInvCholCreate()` needs more than positive-definiteness: every
-#' correlated block of the omega's zero pattern has to be dense, or its
-#' parameter count disagrees with the (dense) cholesky factor it fills from and
-#' the theta setter aborts with "theta has to have N elements" (rxode2#1365).
-#' That is not something `chol()` can predict, so try the call and fall back
-#' through the repairs rather than guessing which one is needed.
+#' same semantics as a 0 element of a NONMEM $OMEGA BLOCK.  An omega that is not
+#' positive definite is replaced by its floored diagonal.
 #'
 #' @param om omega matrix
 #' @param diagXform `diagXform` control value
 #' @param same `omegaSameMap`, or `NULL`
 #' @param warn note a repair; `FALSE` for a repeat build that has already been
 #'   reported once
-#' @param fallback also try the repairs that CHANGE the omega (dropping
-#'   `same()`, the floored diagonal).  `FALSE` keeps only the block-zero fill,
-#'   which reproduces the omega to a 1e-10 correlation, and errors otherwise --
-#'   for a repeat build that must not silently swap the matrix out.
-#' @return list with `rxInv`, the `mat` it was built from, and the `same` map
-#'   that survived
+#' @param fallback also try the floored diagonal, which CHANGES the omega; `FALSE`
+#'   keeps only the block-zero fill, which reproduces the omega to a 1e-10
+#'   correlation, and errors otherwise -- for a repeat build that must not
+#'   silently swap the matrix out.
+#' @return list with `rxInv` (`theta`, `xType`, `theta.diag`: the start of the omega parameters), the `mat`
+#'   it was built from, and the `same` map that survived
 #' @noRd
-.foceiSymInvCholCreate <- function(om, diagXform, same, warn = TRUE, fallback = TRUE) {
-  .try <- function(mat, sameMap) {
-    tryCatch(rxode2::rxSymInvCholCreate(mat = mat, diag.xform = diagXform, same = sameMap), error = function(e) NULL)
+.foceiOmegaSetup <- function(om, diagXform, same, warn = TRUE, fallback = TRUE) {
+  .z <- .omegaBlockZeros(om)
+  if (isTRUE(any(same > 0L))) {
+    # a zero confined to a repeat block needs no fill: only the masters are parameterized
+    .rep <- which(same > 0L)
+    .z <- .z[!(.z[, 1L] %in% .rep & .z[, 2L] %in% .rep), , drop = FALSE]
   }
-  for (.rung in .foceiSymInvCholRungs(om, same, fallback)) {
-    if (is.null(.rung$mat)) {
-      next
-    }
-    .r <- .try(.rung$mat, .rung$same)
+  .rungs <- list(if (nrow(.z) > 0L) {
+    list(
+      mat = .omegaFillBlockZeros(om),
+      same = same,
+      msg = paste0("omega block zero cov is estimated: ", .omegaBlockZeroNames(om, .omegaBlockZeros(om)))
+    )
+  } else {
+    list(mat = om, same = same, msg = NULL)
+  })
+  if (fallback) {
+    # dropping the sharing changes what is ESTIMATED, so it is always said out loud
+    .rungs[[2L]] <- list(
+      mat = .foceiFlooredDiagOmega(om),
+      same = NULL,
+      msg = c(
+        "omega refused; used a floored diagonal instead",
+        if (isTRUE(any(same > 0L))) "omega same() sharing dropped to build the inverse"
+      )
+    )
+  }
+  for (.rung in .rungs) {
+    .r <- tryCatch(.foceiOmegaIni(.rung$mat, .rung$same, diagXform), error = function(e) NULL)
     if (is.null(.r)) {
       next
     }
@@ -5373,7 +5348,9 @@ attr(rxUiGet.foceiEtaNames, "rstudio") <- c("eta.ka", "eta.cl", "eta.vc")
         warning(.m, call. = FALSE)
       }
     }
-    return(list(rxInv = .r, mat = .rung$mat, same = .rung$same))
+    .xf <- match(diagXform, c("sqrt", "log", "identity"))
+    .inv <- list(theta = .r$theta, xType = ifelse(.r$diag, .xf + 1L, 5L), theta.diag = .r$diag)
+    return(list(rxInv = .inv, mat = .rung$mat, same = .rung$same))
   }
   .nm <- colnames(om)
   if (is.null(.nm)) {
@@ -5499,23 +5476,22 @@ attr(rxUiGet.foceiEtaNames, "rstudio") <- c("eta.ka", "eta.cl", "eta.vc")
       # the wrong ones
       .sameMap <- NULL
     }
-    .symInv <- .foceiSymInvCholCreate(.om0, .diagXform, .sameMap)
+    .symInv <- .foceiOmegaSetup(.om0, .diagXform, .sameMap)
     # the repair (if any) has to carry into the bound matrices below, or their
     # theta vectors no longer line up with `env$rxInv`'s row for row
     .om0 <- .symInv$mat
     .sameMap <- .symInv$same
     env$rxInv <- .symInv$rxInv
     env$xType <- env$rxInv$xType
-    .om0a <- .om0
-    .om0a <- .om0a / rxode2::rxGetControl(ui, "diagOmegaBoundLower", 100)
-    .om0b <- .om0
-    .om0b <- .om0b * rxode2::rxGetControl(ui, "diagOmegaBoundUpper", 5)
     # both bound matrices are `.om0` times a constant, so repeated blocks
     # stay identical and the same map still applies -- and it must, or the
     # `.omdf` columns below no longer line up row for row
-    .om0a <- rxode2::rxSymInvCholCreate(mat = .om0a, diag.xform = .diagXform, same = .sameMap)
-    .om0b <- rxode2::rxSymInvCholCreate(mat = .om0b, diag.xform = .diagXform, same = .sameMap)
-    .omdf <- data.frame(a = .om0a$theta, m = env$rxInv$theta, b = .om0b$theta, diag = .om0a$theta.diag)
+    .omdf <- data.frame(
+      a = .foceiOmegaIni(.om0 / rxode2::rxGetControl(ui, "diagOmegaBoundLower", 100), .sameMap, .diagXform)$theta,
+      m = env$rxInv$theta,
+      b = .foceiOmegaIni(.om0 * rxode2::rxGetControl(ui, "diagOmegaBoundUpper", 5), .sameMap, .diagXform)$theta,
+      diag = env$rxInv$theta.diag
+    )
     .omdf$lower <- with(.omdf, ifelse(a > b, b, a))
     .omdf$lower <- with(.omdf, ifelse(lower == m, -Inf, lower))
     .omdf$lower <- with(.omdf, ifelse(!diag, -Inf, lower))
@@ -5526,6 +5502,7 @@ attr(rxUiGet.foceiEtaNames, "rstudio") <- c("eta.ka", "eta.cl", "eta.vc")
     # the pattern and repeated-block map of the closed-form omega map (src/omegaMap.cpp)
     rxode2::rxAssignControlValue(ui, "omegaPattern", .om0)
     rxode2::rxAssignControlValue(ui, "omegaSame", as.integer(.sameMap))
+    rxode2::rxAssignControlValue(ui, "omegaTheta", env$rxInv$theta)
     # `sum(.omdf$diag)` counts diagonal omega PARAMETERS, which is no longer
     # the number of etas once a `same()` block shares its master's.
     # `op_focei.neta` is checked against the model's eta count, so take it
@@ -6507,6 +6484,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
         .nm <- names(.ret$thetaIni)
         .ret$thetaIni <- setNames(.thetaReset$thetaIni + 0.0, .nm)
         .ret$rxInv$theta <- .thetaReset$omegaTheta
+        .ret$control$omegaTheta <- .thetaReset$omegaTheta
         .ret$control$printTop <- FALSE
         .ret$etaMat <- .thetaReset$etaMat
         .ret$control$etaMat <- .thetaReset$etaMat
@@ -6649,8 +6627,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   checkmate::assertDataFrame(ret$dataSav, .var.name = "focei$dataSav")
   checkmate::assertNumeric(ret$thetaIni, any.missing = FALSE, null.ok = TRUE, .var.name = "focei$thetaIni")
   checkmate::assertLogical(ret$skipCov, null.ok = TRUE, any.missing = FALSE, .var.name = "focei$skipCov")
-  if (!inherits(ret$rxInv, "rxSymInvCholEnv")) {
-    stop("focei$rxInv needs to be of class'rxSymInvCholEnv'", call. = FALSE)
+  if (!is.list(ret$rxInv)) {
+    stop("focei$rxInv needs to be a list", call. = FALSE)
   }
   checkmate::assertNumeric(ret$lower, null.ok = TRUE, any.missing = FALSE, .var.name = "focei$lower")
   checkmate::assertNumeric(ret$upper, null.ok = TRUE, any.missing = FALSE, .var.name = "focei$upper")
@@ -6953,7 +6931,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     # fast=TRUE's analytic outer gradient has both a d/dtheta log p(theta)
     # term (foceiPriorGradAdd()) and a d/d(omega theta_k) log p(omega) term
     # (foceiPriorOmegaGradAdd(), reusing the SAME estimation-scale
-    # derivatives -- d.omegaInv/tr.28 from the model's _rxInv handle --
+    # derivatives -- d.omegaInv/tr.28 from the model's omega map --
     # FOCEi's own (non-prior) omega gradient already relies on) -- so it
     # needs no downgrade here, consistent with the rest of this package's
     # FOCEi family using symbolic/analytic derivatives throughout, not

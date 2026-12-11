@@ -10,7 +10,7 @@
   if (
     !isTRUE(control$collapseProbe) ||
       isTRUE(control$maxOuterIterations == 0) ||
-      !inherits(env$rxInv, "rxSymInvCholEnv") ||
+      !is.list(env$rxInv) ||
       length(env$mixIdx) > 0L
   ) {
     return(NULL)
@@ -123,7 +123,7 @@
     .same <- NULL
   }
   .inv <- tryCatch(
-    .foceiSymInvCholCreate(
+    .foceiOmegaSetup(
       .foceiCollapseProbeOmega(.om, .ini, .etas, .om0),
       rxode2::rxGetControl(ui, "diagXform", "sqrt"),
       .same,
@@ -142,6 +142,7 @@
   .k <- .nth + seq_along(.inv$theta)
   .inv$theta <- .foceiCollapseProbeClamp(.inv$theta, snap$lower[.k], snap$upper[.k])
   .probe$rxInv <- .inv
+  .probe$control$omegaTheta <- .inv$theta
   .minfo(paste0("probing collapsed omega: ", paste(.etas, collapse = ", ")))
   .fit2 <- try(.foceiFitInternal(.probe), silent = TRUE)
   .d <- if (is.environment(.fit2)) fit$objective - .fit2$objective else NA_real_

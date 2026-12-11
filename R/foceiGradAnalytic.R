@@ -16,12 +16,12 @@
 #' augmented model's lhs column map, the direction bookkeeping and the problem
 #' dimensions.  Computed ONCE per fit and cached in C++, so `analyticOuterGrad` can run
 #' with no R interaction at all -- the omega derivatives it also needs come from the
-#' fit's own `rxInv` handle, which C++ already holds for the inner problem.
+#' fit's own omega map, which C++ already holds for the inner problem.
 #'
 #' Deliberately returns plain atomic vectors: C++ copies them into a POD struct and keeps
 #' no R objects alive across the fit.
 #' @param ui model UI
-#' @param e fit environment (for the live omega/rxInv reuse)
+#' @param e fit environment (for the live omega reuse)
 #' @return a plain list, or NULL when the pooled gradient is out of scope
 #' @noRd
 .foceiGradPooledSetup <- function(ui, e = NULL) {
@@ -44,7 +44,7 @@
       }
       ## Omega is only used here for the SHAPE of the estimation-scale derivative block
       ## (how many free omega parameters there are); the values themselves are recomputed
-      ## in C++ from the fit's rxInv on every call.  So the initial Omega is fine, and it
+      ## in C++ from the fit's omega map on every call.  So the initial Omega is fine, and it
       ## is what is available before the fit starts.
       .Om <- tryCatch(get("omega", e), error = function(.) NULL)
       if (is.null(.Om)) {
@@ -981,7 +981,7 @@ attr(rxUiGet.foceiOuterNode, "rstudio") <- emptyenv()
 #' Estimation-scale (Cholesky) Omega-inverse derivatives for the outer gradient's
 #' Omega block, from the closed-form map (`omegaMapDerivs_()`, src/omegaMap.cpp) at `Om`.
 #' Returns `list(dOi = list(dOmega^{-1}/d theta_omega_k), tr28 = 0.5 *
-#' tr(dOmega^{-1}_k Omega), names = <omega parameter names>)`, or `NULL`.
+#' tr(dOmega^{-1}_k Omega), names = <omega parameter names>, theta = <their values>)`, or `NULL`.
 #' A zero inside a block is a free cell of the dense block; repeated (`same()`)
 #' blocks share their master's parameters.
 #' @noRd
@@ -992,17 +992,9 @@ attr(rxUiGet.foceiOuterNode, "rstudio") <- emptyenv()
       .Om <- as.matrix(Om)
       .same <- ui$omegaSameMap
       .same <- if (length(.same) == nrow(.Om)) as.integer(.same) else integer(0)
-      .map <- omegaMapDerivs_(.Om, .same, .xf, numeric(0), 0L)$map
-      # Omega^-1 is block diagonal, so chol(Omega^-1) holds each block's own factor
-      .u <- chol(solve(.Om))
-      .first <- !duplicated(.map$k)
-      .th <- numeric(max(.map$k) + 1L)
-      .th[.map$k[.first] + 1L] <- .u[cbind(.map$i[.first] + 1L, .map$j[.first] + 1L)]
-      .d <- .map$xf[.first]
-      .th[.map$k[.first][.d == 1L] + 1L] <- sqrt(.th[.map$k[.first][.d == 1L] + 1L])
-      .th[.map$k[.first][.d == 2L] + 1L] <- log(.th[.map$k[.first][.d == 2L] + 1L])
+      .th <- omegaMapIni_(.Om, .same, .xf)$theta
       .r <- omegaMapDerivs_(.Om, .same, .xf, .th, 1L)
-      list(dOi = .r$dOi, tr28 = as.numeric(.r$tr28), names = paste0("om.chol.", seq_along(.r$dOi)))
+      list(dOi = .r$dOi, tr28 = as.numeric(.r$tr28), names = paste0("om.chol.", seq_along(.r$dOi)), theta = .th)
     },
     error = function(e) NULL
   )

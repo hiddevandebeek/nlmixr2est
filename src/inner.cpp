@@ -422,10 +422,6 @@ void restoreFromEnvironment(Environment e);
 // that was harmless, but passing the mapped id straight through is clearer.)
 // (no vaeOuterOde macro: the augmented solve goes through odeSwapSolveInd(slot, rxId),
 // which is the same call for whichever augmented model the caller names.)
-#define getOmegaMat() (as<arma::mat>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "omega", R_NilValue)))
-#define getOmegaN() as<int>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "ntheta", R_NilValue))
-#define getOmegaTheta() as<NumericVector>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", R_NilValue));
-#define setOmegaTheta(x) rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", x)
 #define tbs(x) _powerD(x,    getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsL(x) _powerL(x,   getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsDL(x) _powerDL(x, getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
@@ -460,7 +456,6 @@ extern "C" {
 
 bool assignFn_ = false;
 
-List _rxInv;
 
 // These are focei inner options
 struct focei_options {
@@ -2037,7 +2032,7 @@ void updateZm(focei_ind *indF){
 
 // Install the Omega-derived globals from an omega block on the ESTIMATION scale (the
 // parameterization op_focei.fullTheta[ntheta..] carries).  The theta -> Omega map lives in
-// the R-side _rxInv handle, so this cannot run inside a parallel region -- the FD-full
+// the closed-form map; the FD-full
 // covariance's foceiFdSetOmega() is its variance-covariance-scale, pure-C++ sibling.
 // Shared by updateTheta(), the final-Omega refresh and the per-individual FD's omega phase,
 // which all used to inline the same five lines.
@@ -2060,12 +2055,13 @@ static void foceiOmegaMapSet(const arma::mat &pattern, const arma::ivec &same, c
   _omMap = omegaMapBuild(pattern, same, xf == "log" ? OMEGA_XF_LOG : xf == "identity" ? OMEGA_XF_ID : OMEGA_XF_SQRT);
 }
 
-// The map of a new problem: pattern and sharing from the control (else the omega the handle was made from).
+// The map of a new problem: pattern and sharing from the control.
 static void foceiOmegaMapSetup(const List &foceiO) {
   _omMap = OmegaMap();
   if (op_focei.neta == 0) return;
-  const bool pat = foceiO.containsElementNamed("omegaPattern"), same = foceiO.containsElementNamed("omegaSame");
-  foceiOmegaMapSet(pat ? as<arma::mat>(foceiO["omegaPattern"]) : getOmegaMat(),
+  if (!foceiO.containsElementNamed("omegaPattern")) stop(_("the control has no omega pattern"));
+  const bool same = foceiO.containsElementNamed("omegaSame");
+  foceiOmegaMapSet(as<arma::mat>(foceiO["omegaPattern"]),
                    same ? as<arma::ivec>(foceiO["omegaSame"]) : arma::ivec(),
                    foceiO.containsElementNamed("diagXform") ? as<std::string>(foceiO["diagXform"]) : "sqrt");
 }
@@ -7412,7 +7408,7 @@ static void foceiOmegaChainAdd(int npars, arma::vec &gp, const arma::mat &Abar, 
 }
 
 // -2*d(log p(theta))/d(theta_k), theta_k the k-th ESTIMATION-SCALE omega
-// parameter (fullTheta[ntheta+k], the same "chol theta" _rxInv's own
+// parameter (fullTheta[ntheta+k], the same "chol theta" the omega map's own
 // d.omegaInv/tr.28 are indexed by -- see the getDOmegaInvL()/getTr28V()
 // comment above), folded into gp the same way foceiPriorGradAdd() folds in
 // the theta portion.  Oi/dOiEst are analyticOuterGradDirect()'s own
@@ -8683,7 +8679,7 @@ void impSetInnerNeqOverride();     // defined below; re-pins the inner neqOverri
 // out of R exactly ONCE per fit.  Nothing here holds an R object alive: `cols` is
 // flattened into plain vectors, so a gradient evaluation touches no SEXP at all.  The
 // per-iteration pieces (theta, the EBEs, Omega and its derivatives) all already live in
-// C++ -- op_focei.fullTheta, the individuals, and the _rxInv handle the inner problem
+// C++ -- op_focei.fullTheta, the individuals, and the omega map the inner problem
 // uses -- which is what makes the R excursion removable.
 // One augmented model's lhs column map.  Split out of the per-fit setup because a fit
 // can have more than one augmented model registered -- the order-2 gradient model, the
@@ -9445,19 +9441,16 @@ static inline void foceiSetupTheta_(List mvi,
                                     NumericVector theta,
                                     Nullable<LogicalVector> thetaFixed,
                                     double scaleTo,
-                                    bool alloc){
+                                    bool alloc,
+                                    const NumericVector &omegaTheta){
   // Get the fixed thetas
   // fixedTrans gives the theta->full theta translation
   // initPar is the initial parameters used for parameter scaling.
   op_focei.scaleTo=scaleTo;
   int thetan = theta.size();
-  int omegan;
-  NumericVector omegaTheta;
-  if (op_focei.neta == 0) {
-    omegan=0;
-  } else {
-    omegan = getOmegaN();
-    omegaTheta = getOmegaTheta();
+  const int omegan = op_focei.omegan;
+  if (omegaTheta.size() != omegan) {
+    stop(_("%d omega starting values, expected %d"), (int)omegaTheta.size(), omegan);
   }
   int fixedn = 0;
   int j;
@@ -9527,7 +9520,6 @@ static inline void foceiSetupTheta_(List mvi,
     stop("op_focei.ntheta(%d) != thetan(%d)", op_focei.ntheta, thetan);
   }
   op_focei.ntheta = (unsigned int)thetan;
-  op_focei.omegan = (unsigned int)omegan;
   int k = 0;
   for (j = 0; j < thetan+omegan; j++){
     if (isMuGroupSkip(j)) continue;
@@ -10484,7 +10476,6 @@ NumericVector foceiSetup_(const RObject &obj,
                           IntegerVector mixIdx,
                           Nullable<LogicalVector> thetaFixed = R_NilValue,
                           Nullable<LogicalVector> skipCov    = R_NilValue,
-                          RObject rxInv                      = R_NilValue,
                           Nullable<NumericVector> lower      = R_NilValue,
                           Nullable<NumericVector> upper      = R_NilValue,
                           Nullable<NumericMatrix> etaMat     = R_NilValue,
@@ -10685,7 +10676,7 @@ NumericVector foceiSetup_(const RObject &obj,
   op_focei.impThetaSensDensity = foceiO.containsElementNamed("impThetaSensDensity") &&
     as<bool>(foceiO["impThetaSensDensity"]);
   // fresh problem: never inherit a previous fit's omega-tail memo or its
-  // fast chol(Omega^-1) map (the _rxInv env is new)
+  // fast chol(Omega^-1) map (the omega map is new)
   foceiOmegaTailMemoClear();
   foceiOmegaFastReset();
 
@@ -10775,13 +10766,6 @@ NumericVector foceiSetup_(const RObject &obj,
   op_focei.zeroGradRunReset = as<bool>(foceiO["zeroGradRunReset"]);
   op_focei.freezeFlatTheta = foceiO.containsElementNamed("freezeFlatTheta") &&
     as<bool>(foceiO["freezeFlatTheta"]);
-  if (op_focei.neta != 0) {
-    if (!rxode2::rxIs(rxInv, "rxSymInvCholEnv")){
-      stop(_("Omega isn't in the proper format"));
-    } else {
-      _rxInv = as<List>(rxInv);
-    }
-  }
   foceiOmegaMapSetup(foceiO);
   op_focei.omegan = (unsigned int)as<int>(foceiO["nomega"]);
   op_focei.ntheta = (unsigned int)as<int>(foceiO["ntheta"]);
@@ -10888,12 +10872,14 @@ NumericVector foceiSetup_(const RObject &obj,
       as<int>(foceiO["foceiMuGroupClampRetries"]) : 10;
   }
 
+  // the omega starting values come from the control (R's .foceiOmegaSetup())
+  const NumericVector omegaStart = op_focei.omegan == 0 ? NumericVector(0) : as<NumericVector>(foceiO["omegaTheta"]);
   if (op_focei.maxOuterIterations <= 0){
     // No scaling.
-    foceiSetupTheta_(mvi, theta, thetaFixed, 0.0, !Rf_isNull(obj));
+    foceiSetupTheta_(mvi, theta, thetaFixed, 0.0, !Rf_isNull(obj), omegaStart);
     op_focei.scaleObjective=0;
   } else {
-    foceiSetupTheta_(mvi, theta, thetaFixed, as<double>(foceiO["scaleTo"]), !Rf_isNull(obj));
+    foceiSetupTheta_(mvi, theta, thetaFixed, as<double>(foceiO["scaleTo"]), !Rf_isNull(obj), omegaStart);
     op_focei.scaleObjectiveTo=as<double>(foceiO["scaleObjective"]);
     if (op_focei.scaleObjectiveTo <= 0){
       op_focei.scaleObjective=0;
@@ -12191,10 +12177,6 @@ void foceiOuterFinal(double *x, Environment e){
     e["etaObf"] = R_NilValue;
   } else {
     e["omega"] = wrap(foceiOmegaMatrix(foceiOmegaTail()));
-    // the handle serves the R side (printing, a later set-up of the covariance step): give it the final thetas
-    NumericVector omegaFinal(op_focei.omegan);
-    std::copy(foceiOmegaTail(), foceiOmegaTail() + op_focei.omegan, omegaFinal.begin());
-    setOmegaTheta(omegaFinal);
     if (op_focei.mixIdxN != 0) {
       e["etaObfFull"] = foceiEtas(e);
       e["etaObf"] = foceiEtas(e, true);
@@ -14267,9 +14249,9 @@ NumericMatrix foceiCalcCov(Environment e){
       setupAq0_(e);
       // muModel is always 0 here: ordinary methods never set it, and mu-referenced
       // (lin/irls) families bail above and recompute the covariance on the full model.
-      foceiSetupTheta_(op_focei.mvi, fullT2, skipCov, 0, false);
-      // after foceiSetupTheta_, which takes the Omega parameters from the symbolic
-      // inverse's own copy
+      // the final omega parameters, from the fit's fullTheta
+      foceiSetupTheta_(op_focei.mvi, fullT2, skipCov, 0, false,
+                       NumericVector(fullT.begin() + fullT2.size(), fullT.end()));
       covHandoffInstall(e);
       op_focei.scaleType=10;
       if (op_focei.covMethod && !boundary) {
@@ -16391,7 +16373,7 @@ void impSetOmegaThetaAll(int m, double val) {
 
 // d(Omega)/d(p_m) for every Omega parameter p_m = fullTheta[ntheta + m] at the
 // current estimate.  The parameters are the entries of chol(Omega^-1) (diagXform
-// on the diagonal) of the _rxInv handle the inner problem uses, which also gives
+// on the diagonal) of the omega map the inner problem uses, which also gives
 // d(Omega^-1)/d(p_m); with A = Omega^-1, dOmega = -Omega dA Omega.
 List impOmegaParDeriv() {
   const OmegaInvOut o = foceiOmegaMapEval(foceiOmegaTail(), 1);
@@ -17328,7 +17310,6 @@ Environment foceiFitCpp_(Environment e){
       IntegerVector _mixIdx = as<IntegerVector>(e["mixIdx"]);
       Nullable<LogicalVector> _thetaFixed =  as<Nullable<LogicalVector>>(e["thetaFixed"]);
       Nullable<LogicalVector> _skipCov = as<Nullable<LogicalVector>>(e["skipCov"]);
-      RObject _rxInv = e["rxInv"];
       Nullable<NumericVector> _lower = as<Nullable<NumericVector>> (e["lower"]);
       Nullable<NumericVector> _upper = as<Nullable<NumericVector>> (e["upper"]);
       Nullable<NumericMatrix> _etaMat = as<Nullable<NumericMatrix>>(e["etaMat"]);
@@ -17377,7 +17358,7 @@ Environment foceiFitCpp_(Environment e){
       op_focei.innerNeq = (odeSwapNeq(odeSlotInner) < odeSwapPlan().poolNeq) ?
         odeSwapNeq(odeSlotInner) : 0;
       foceiSetup_(inner, _dataSav, _thetaIni, _mixIdx, _thetaFixed, _skipCov,
-                  _rxInv, _lower, _upper, _etaMat, _control);
+                  _lower, _upper, _etaMat, _control);
       if (_outerPoolOk && odeSwapLoaded(odeSlotOuter) &&
           model.containsElementNamed("outer")) {
         odeSwapRegister(odeSlotOuter, "outer", model["outer"], &rxVaeOuter);
@@ -17551,14 +17532,13 @@ Environment foceiFitCpp_(Environment e){
         IntegerVector _mixIdx = as<IntegerVector>(e["mixIdx"]);
         Nullable<LogicalVector> _thetaFixed =  as<Nullable<LogicalVector>>(e["thetaFixed"]);
         Nullable<LogicalVector> _skipCov = as<Nullable<LogicalVector>>(e["skipCov"]);
-        RObject _rxInv = e["rxInv"];
         Nullable<NumericVector> _lower = as<Nullable<NumericVector>> (e["lower"]);
         Nullable<NumericVector> _upper = as<Nullable<NumericVector>> (e["upper"]);
         Nullable<NumericMatrix> _etaMat = as<Nullable<NumericMatrix>>(e["etaMat"]);
         Nullable<List> _control = as<Nullable<List>>(e["control"]);
         setupAq0_(e);
         foceiSetup_(inner, _dataSav, _thetaIni,  _mixIdx, _thetaFixed, _skipCov,
-                    _rxInv, _lower, _upper, _etaMat, _control);
+                    _lower, _upper, _etaMat, _control);
         doPredOnly = true;
         if (op_focei.neta == 0) doPredOnly = false;
       } else {
@@ -17573,14 +17553,13 @@ Environment foceiFitCpp_(Environment e){
       IntegerVector _mixIdx = as<IntegerVector>(e["mixIdx"]);
       Nullable<LogicalVector> _thetaFixed =  as<Nullable<LogicalVector>>(e["thetaFixed"]);
       Nullable<LogicalVector> _skipCov = as<Nullable<LogicalVector>>(e["skipCov"]);
-      RObject _rxInv = e["rxInv"];
       Nullable<NumericVector> _lower = as<Nullable<NumericVector>> (e["lower"]);
       Nullable<NumericVector> _upper = as<Nullable<NumericVector>> (e["upper"]);
       Nullable<NumericMatrix> _etaMat = as<Nullable<NumericMatrix>>(e["etaMat"]);
       Nullable<List> _control = as<Nullable<List>>(e["control"]);
       setupAq0_(e);
       foceiSetup_(inner, _dataSav, _thetaIni,  _mixIdx, _thetaFixed, _skipCov,
-                  _rxInv, _lower, _upper, _etaMat, _control);
+                  _lower, _upper, _etaMat, _control);
     }
   } else {
     doPredOnly=true;
@@ -17603,9 +17582,6 @@ Environment foceiFitCpp_(Environment e){
     if (!e.exists("skipCov")) {
       stop(_("without focei inner setup, this needs a logical vector 'skipCov' in the environment"));
     }
-    if (!e.exists("rxInv")) {
-      stop(_("without focei inner setup, this needs a data frame 'rxInv' in the environment"));
-    }
     if (!e.exists("lower")) {
       stop(_("without focei inner setup, this needs a numeric vector 'lower' in the environment"));
     }
@@ -17627,14 +17603,13 @@ Environment foceiFitCpp_(Environment e){
       IntegerVector _mixIdx = as<IntegerVector>(e["mixIdx"]);
       Nullable<LogicalVector> _thetaFixed =  as<Nullable<LogicalVector>>(e["thetaFixed"]);
       Nullable<LogicalVector> _skipCov = as<Nullable<LogicalVector>>(e["skipCov"]);
-      RObject _rxInv = e["rxInv"];
       Nullable<NumericVector> _lower = as<Nullable<NumericVector>> (e["lower"]);
       Nullable<NumericVector> _upper = as<Nullable<NumericVector>> (e["upper"]);
       Nullable<NumericMatrix> _etaMat = as<Nullable<NumericMatrix>>(e["etaMat"]);
       Nullable<List> _control = as<Nullable<List>>(e["control"]);
       setupAq0_(e);
       foceiSetup_(inner, _dataSav, _thetaIni,  _mixIdx, _thetaFixed, _skipCov,
-                  _rxInv, _lower, _upper, _etaMat, _control);
+                  _lower, _upper, _etaMat, _control);
       doPredOnly = true;
       if (op_focei.neta == 0) doPredOnly = false;
     } else {
@@ -18076,7 +18051,6 @@ RObject vaeInnerSetup_(Environment e) {
   IntegerVector _mixIdx = as<IntegerVector>(e["mixIdx"]);
   Nullable<LogicalVector> _thetaFixed = as<Nullable<LogicalVector>>(e["thetaFixed"]);
   Nullable<LogicalVector> _skipCov = as<Nullable<LogicalVector>>(e["skipCov"]);
-  RObject _rxInv = e["rxInv"];
   Nullable<NumericVector> _lower = as<Nullable<NumericVector>>(e["lower"]);
   Nullable<NumericVector> _upper = as<Nullable<NumericVector>>(e["upper"]);
   Nullable<NumericMatrix> _etaMat = as<Nullable<NumericMatrix>>(e["etaMat"]);
@@ -18097,7 +18071,7 @@ RObject vaeInnerSetup_(Environment e) {
   op_focei.innerNeq = (odeSwapNeq(odeSlotInner) < odeSwapPlan().poolNeq) ?
     odeSwapNeq(odeSlotInner) : 0;
   NumericVector initPar = foceiSetup_(inner, _dataSav, _thetaIni, _mixIdx, _thetaFixed, _skipCov,
-                                      _rxInv, _lower, _upper, _etaMat, _control);
+                                      _lower, _upper, _etaMat, _control);
   // predNoLhs -> finite-difference event sensitivities
   if (model.containsElementNamed("predNoLhs")) {
     RObject noLhs = model.containsElementNamed("predNoLhsLlik") ? model["predNoLhsLlik"] : model["predNoLhs"];
@@ -18224,7 +18198,7 @@ RObject vaeInnerSetup_(Environment e) {
 // fast path.  Each non-fixed parameter goes through scaleScalePar() into the
 // reduced par vector and updateTheta() rebuilds fullTheta, the per-id solve
 // parameters and the omega inverse (exactly what focei's outer objective does
-// per evaluation).  The omega block uses the setup's "sqrt"-xform rxInv on the
+// per evaluation).  The omega block uses the setup's "sqrt"-xform omega map on the
 // model's DECLARED structure: parameters are chol(Omega^-1) entries in
 // _vaeOmSel order, sqrt-ed on the diagonal.  For a diagonal omega that is
 // omega_kk^(-1/4); that closed form is kept so diagonal models stay
@@ -18236,7 +18210,7 @@ static void vaeInnerUpdateParCore(const arma::vec& thFull, const arma::mat& Om) 
     stop("vaeInnerUpdatePar_: theta size %d != ntheta %d",
          (int)thFull.n_elem, (int)op_focei.ntheta);
   if (!_vaeOmHasOff && (int)Om.n_rows != (int)op_focei.omegan)
-    stop("vaeInnerUpdatePar_: omega size %d != omegan %d (setup needs a diagonal rxInv)",
+    stop("vaeInnerUpdatePar_: omega size %d != omegan %d (setup needs a diagonal omega)",
          (int)Om.n_rows, (int)op_focei.omegan);
   arma::mat U;
   if (_vaeOmHasOff) {
@@ -22290,8 +22264,8 @@ static bool gradPooledCore(const FoceiGradPooledSetup &G,
 // The all-C++ outer gradient, called straight from analyticOuterGrad.
 //
 // Nothing here goes through R: theta is op_focei.fullTheta, the EBEs come from the
-// individuals, and Omega and its estimation-scale derivatives come from the _rxInv
-// handle the inner problem already holds.  etaP is written directly into
+// individuals, and Omega and its estimation-scale derivatives come from the omega map
+// the inner problem already holds.  etaP is written directly into
 // op_focei.getaP -- previously it was wrapped to R, stashed on the fit env, read back
 // out and copied into that same array.
 // The EBEs the objective just settled on.  saveEta, NOT eta: saveEta is the eta at
@@ -30190,7 +30164,7 @@ static inline void foceiCheckRestoreN(size_t saved, size_t expected, const char 
 // The restart after a theta reset keeps the first attempt's scaling (initPar,
 // scaleC), step searches and per-subject warm-start state, but starts where the
 // reset left off: foceiSetup_() has just installed the reset's thetas, omega and
-// etas (thetaIni, rxInv$theta and etaMat from R) and the bounds on their own
+// etas (thetaIni, the omega start and etaMat from R) and the bounds on their own
 // scale, which foceiOuter() scales.  So fullTheta|theta, the per-subject etas and
 // the bounds are not restored.
 void restoreFromEnvironment(Environment e) {

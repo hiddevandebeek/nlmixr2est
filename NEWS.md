@@ -24,7 +24,12 @@
   derivatives from one closed-form map (`src/omegaMap.cpp`) and no longer from rxode2's `rxSymInvCholCreate()`
   handle (no probe of the handle, no fall back to it).  A zero inside an Omega block and an IOV block
   (`BLOCK SAME`) now get the analytic gradient instead of finite differences or the handle; the values are
-  identical to the previous ones.
+  identical to the previous ones.  The starting values, the bounds and the names of the omega parameters come
+  from the same map, so a full block with `diagXform = "log"` or `"identity"` and a full block of more than 12
+  etas (rxode2 stopped with "INTEGER() can only be applied to a 'integer'", after a minute of symbolic set-up
+  for 13 etas) can be fitted.  `fit$env$rxInv` is a plain list (`theta`, `xType`, `theta.diag`).  A dense block
+  of three or more etas with `diagXform = "sqrt"` now bounds its diagonal parameters (rxode2 flagged the
+  wrong ones, so the bounds fell on off-diagonal parameters).
 
 - With `outerOpt = "trust"`, an error raised by the objective, the gradient or the Hessian no longer ends the
   fit silently at its current point (possibly the starting values) with an "iteration limit reached" message.

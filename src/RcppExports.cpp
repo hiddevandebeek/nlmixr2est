@@ -1575,6 +1575,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// omegaMapIni_
+Rcpp::List omegaMapIni_(const arma::mat& Om, const arma::ivec& same, int xf);
+RcppExport SEXP _nlmixr2est_omegaMapIni_(SEXP OmSEXP, SEXP sameSEXP, SEXP xfSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type Om(OmSEXP);
+    Rcpp::traits::input_parameter< const arma::ivec& >::type same(sameSEXP);
+    Rcpp::traits::input_parameter< int >::type xf(xfSEXP);
+    rcpp_result_gen = Rcpp::wrap(omegaMapIni_(Om, same, xf));
+    return rcpp_result_gen;
+END_RCPP
+}
 // omegaMapDerivs_
 Rcpp::List omegaMapDerivs_(const arma::mat& pattern, const arma::ivec& same, int xf, const arma::vec& theta, int order);
 RcppExport SEXP _nlmixr2est_omegaMapDerivs_(SEXP patternSEXP, SEXP sameSEXP, SEXP xfSEXP, SEXP thetaSEXP, SEXP orderSEXP) {

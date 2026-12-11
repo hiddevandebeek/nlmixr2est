@@ -38,7 +38,7 @@
 ##   declares (#931): the natural-scale omega gradient is chain-ruled into
 ##   `op_focei.cholOmegaInv`'s own estimation-scale parameterization via
 ##   the SAME derivative data (`d.omegaInv`/`tr.28`, from the model's
-##   `_rxInv` handle) FOCEi's own (non-prior) omega gradient already
+##   omega map) FOCEi's own (non-prior) omega gradient already
 ##   relies on (`foceiPriorOmegaGradAdd()`, `src/inner.cpp`).
 ## - `"nwpri"` -- normal priors, and degrees of freedom on an omega
 ##   block (`invWishart(4)`), evaluated with NONMEM's own `$PRIOR NWPRI`
