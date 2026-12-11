@@ -148,6 +148,11 @@
   thetas such as `tka` and `tv` behind `linCmt()` stay on the non-mu theta
   refinement; their temporary etas had absorbed residual variability, so the
   fit matches FOCEi again (#1812).
+- A FOCEi-family `linCmt()` fit with theta-method IOV and a covariate power on
+  a volume (e.g. `v <- exp(tv + eta.v + iov.v) * (WT / 70)^b`) no longer fails
+  with "the ODE solve failed for every subject", and no longer gives an NA
+  table IPRED.  The sensitivity carry read the covariate as 0 at each
+  subject's first record (#1819).
 
 ## Changed defaults
 
