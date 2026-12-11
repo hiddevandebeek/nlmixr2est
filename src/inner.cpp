@@ -15423,11 +15423,11 @@ static bool _fdFullDone = false;
 // Whether the theta-only R and S can be read from the full stage: a covariance on the
 // finite-difference route (the caller has tried an analytic R), every estimated theta among the full
 // stage's, and the theta-only stage's own construction not needed -- a mixture's
-// analytic responsibility scores, a non-normal endpoint's settings and forward-difference
-// S legs (covDerivMethod = "forward") are its own.
+// analytic responsibility scores and forward-difference S legs (covDerivMethod =
+// "forward") are its own.
 static bool foceiFdFullMergeable(Environment e) {
   return op_focei.covFull && op_focei.neta > 0 && op_focei.muModel == 0 &&
-    op_focei.mixIdxN == 0 && !op_focei.needOptimHess && op_focei.gillKcov != 0 &&
+    op_focei.mixIdxN == 0 && op_focei.gillKcov != 0 &&
     op_focei.covDerivMethod != 0 &&                   // forward S differences are the theta stage's
     (op_focei.covMethod >= 1 && op_focei.covMethod <= 3);
 }
@@ -15478,7 +15478,11 @@ static bool foceiFdFullMerge(Environment e) {
     ScopedRestore<int> checkTheta(op_focei.checkTheta);
     op_focei.calcGrad = _covFitCalcGrad;
     bool needS = foceiFdFullNeedS(e);
-    if (!foceiFdFullFromStore(e, needS, res) && !foceiFdFullCompute(e, true, needS, res)) return false;
+    // a generalized-likelihood fit (Laplace) takes its full stage at the estimation's step
+    // settings, as its separate full stage does: the covariance is the same, and the
+    // theta-only R.0 and S0 are read from it instead of a second step search and stencil
+    const bool covKnobs = !op_focei.needOptimHess;
+    if (!foceiFdFullFromStore(e, needS, res) && !foceiFdFullCompute(e, covKnobs, needS, res)) return false;
   } catch (Rcpp::internal::InterruptedException&) {
     throw;
   } catch (Rcpp::LongjumpException&) {

@@ -11,6 +11,13 @@
 
 ## Performance
 
+- The covariance step of a generalized-likelihood fit (`est = "laplace"`) ran a
+  theta-only step search and stencil and then the full stage.  The full stage now
+  runs once and the theta-only `R` and `S` are its theta block, so the covariance
+  step takes about 40 % less time (Poisson example: 22.9 to 13.1 s).  The full
+  covariance and standard errors are unchanged; an ill-conditioned model whose
+  theta-only matrix is installed can see the sandwich decision change.
+
 - The `linCmt()` eta/direction carry (time-varying covariates) sets the kernel's
   direction stride to the number of directions, rounded up to a power of two,
   instead of the default 16, which zeroed several thousand doubles per record
