@@ -425,6 +425,7 @@ void restoreFromEnvironment(Environment e);
 #define getOmegaMat() (as<arma::mat>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "omega", R_NilValue)))
 #define getOmegaN() as<int>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "ntheta", R_NilValue))
 #define getOmegaTheta() as<NumericVector>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", R_NilValue));
+#define setOmegaTheta(x) rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", x)
 #define tbs(x) _powerD(x,    getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsL(x) _powerL(x,   getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsDL(x) _powerDL(x, getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
@@ -12190,6 +12191,10 @@ void foceiOuterFinal(double *x, Environment e){
     e["etaObf"] = R_NilValue;
   } else {
     e["omega"] = wrap(foceiOmegaMatrix(foceiOmegaTail()));
+    // the handle serves the R side (printing, a later set-up of the covariance step): give it the final thetas
+    NumericVector omegaFinal(op_focei.omegan);
+    std::copy(foceiOmegaTail(), foceiOmegaTail() + op_focei.omegan, omegaFinal.begin());
+    setOmegaTheta(omegaFinal);
     if (op_focei.mixIdxN != 0) {
       e["etaObfFull"] = foceiEtas(e);
       e["etaObf"] = foceiEtas(e, true);
