@@ -1,6 +1,6 @@
 #' Is the trust-region outer Hessian formed by one backward sweep?
 #'
-#' Internal switch `options(nlmixr2est.outerHessianSweep = TRUE)`: the third-order contractions (and
+#' Internal switch `options(nlmixr2est.outerHessianSweep)` (on unless `FALSE`): the third-order contractions (and
 #' the theta-theta second-order ones) of the exact outer Hessian come from one seeded reverse sweep
 #' of liblsoda's recorded steps with pair quadratures, over the minimal second-order model, instead of
 #' finite differences of the full second-order model along every eta.  Needs an rxode2 with the
@@ -8,9 +8,32 @@
 #' @return logical
 #' @noRd
 .foceiHessianSweep <- function() {
-  isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) &&
-    all(.rxode2Optional()[c("adjSeedKSet", "adjPairSet", "adjJacSet", "adjJac2Set", "adjLayoutSwap")]) &&
+  .foceiSweepOn() && .foceiSweepEngine()
+}
+
+#' Does the installed rxode2 have the engine of the sweep Hessian?
+#' @return logical
+#' @noRd
+.foceiSweepEngine <- function() {
+  all(.rxode2Optional()[c("adjSeedKSet", "adjPairSet", "adjJacSet", "adjJac2Set", "adjLayoutSwap")]) &&
     "jac" %in% names(formals(rxode2::.rxAdjointExpand))
+}
+
+#' Is the sweep Hessian asked for?
+#'
+#' On unless `options(nlmixr2est.outerHessianSweep = FALSE)`, and only when the installed rxode2 has the engine.
+#' @return logical
+#' @noRd
+.foceiSweepOn <- function() {
+  .o <- getOption("nlmixr2est.outerHessianSweep", NULL)
+  if (is.null(.o)) .foceiSweepEngine() else isTRUE(.o)
+}
+
+#' Was the sweep Hessian asked for by the option itself (`TRUE`)?  Only then a decline is said.
+#' @return logical
+#' @noRd
+.foceiSweepExplicit <- function() {
+  isTRUE(getOption("nlmixr2est.outerHessianSweep", NULL))
 }
 
 #' Why a trust fit asked for the sweep Hessian keeps main's exact Hessian (finite-differenced third-order
@@ -155,9 +178,9 @@
 #' @return list(ask, why)
 #' @noRd
 .foceiHessianSweepPlan <- function(ui, caller = .analyticGradCaller(ui), dirLL = NULL) {
-  .ask <- isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) &&
+  .ask <- .foceiSweepOn() &&
     .foceiHessianSweepOpt(ui) &&
-    .foceiOuterWantsHessian(ui) &&
+    .foceiOuterWantsHessian(ui, auto = TRUE) &&
     identical(caller, "focei")
   # an ll() / est = "laplace" fit: the sweep runs over the contracted model of its own (`rxUiGet.foceiOuterSweep`),
   # with the Laplace adjoint's decline table (what that model and the engine cover)
@@ -199,7 +222,7 @@
   why,
   keep = "the exact Hessian from finite-differenced third-order sensitivities"
 ) {
-  if (!isTRUE(rxode2::rxGetControl(ui, "hessianSweepSaid", FALSE))) {
+  if (.foceiSweepExplicit() && !isTRUE(rxode2::rxGetControl(ui, "hessianSweepSaid", FALSE))) {
     rxode2::rxAssignControlValue(ui, "hessianSweepSaid", TRUE)
     .minfo(sprintf("outer Hessian sweep: %s; keeping %s", why, keep))
   }
@@ -581,7 +604,7 @@
   if ((.foceiHessianSweep() && .foceiHessianSweepOpt(ui)) || (.foceiLapHOn() && .foceiLapAdjScope(ui))) {
     rxode2::rxAssignControlValue(ui, "hessianSweepFacts", .foceiHessianSweepFacts(ui, data))
     # an ll() / est = "laplace" fit: the facts the Laplace decline table reads
-    if (isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) && .foceiLapAdjScope(ui)) {
+    if (.foceiSweepOn() && .foceiLapAdjScope(ui)) {
       rxode2::rxAssignControlValue(ui, "adjointDataFacts", .foceiAdjointFacts(ui, data))
     }
   }

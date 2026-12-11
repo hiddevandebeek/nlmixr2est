@@ -384,9 +384,11 @@
 #'     \code{fast=FALSE}); pairing \code{fast=TRUE} with a derivative-free
 #'     \code{outerOpt} reverts to \code{fast=FALSE}.  The \code{*f} methods (e.g.
 #'     \code{foceif}) default this to \code{TRUE}.  With the default
-#'     \code{outerOpt="trust"} the curvature comes from the damped-BFGS update
-#'     (\code{outerTrustHessian="auto"}); the exact outer Hessian is
-#'     \code{outerTrustHessian="analytic"}.
+#'     \code{outerOpt="trust"} the curvature (\code{outerTrustHessian="auto"}) is the exact outer Hessian from one
+#'     backward sweep when the installed \pkg{rxode2} has it and the fit is one it serves, else the damped-BFGS
+#'     update; \code{options(nlmixr2est.outerHessianSweep=FALSE)} keeps the BFGS update (and the exact-gradient
+#'     covariance, \code{covGrad}).  \code{outerTrustHessian="analytic"} is the exact Hessian: the sweep when it
+#'     serves, else the forward one.
 #' @param sensPrune When \code{TRUE}, the inner and outer
 #'   sensitivity models leave out structurally zero sensitivity states (zero
 #'   initial value, no direct parameter term and depending only on other zero
@@ -701,9 +703,11 @@
 #' @param outerTrustHessian Curvature source for \code{outerOpt="trust"} or \code{"nlminb"}.
 #'   For \code{"nlminb"}, \code{"auto"} and \code{"bfgs"} leave curvature to
 #'   its BFGS approximation; \code{"analytic"} and \code{"fd"} request a Hessian.
-#'   For \code{"trust"}, \code{"auto"} (default) is \code{"bfgs"}: the damped-BFGS
+#'   For \code{"trust"}, \code{"auto"} (default) is the exact Hessian from one backward sweep
+#'   when the installed \pkg{rxode2} has it and the fit is one it serves (unless
+#'   \code{options(nlmixr2est.outerHessianSweep=FALSE)}), else \code{"bfgs"}: the damped-BFGS
 #'   update, which needs no second-order sensitivities and was 1.6 to 8 times
-#'   faster than the exact Hessian at the same objective.  \code{"analytic"}
+#'   faster than the forward exact Hessian at the same objective.  \code{"analytic"}
 #'   uses the analytical outer Hessian (it requires \code{fast=TRUE}) and falls
 #'   back to the BFGS update if the Hessian is refused mid-fit.  When the
 #'   BFGS matrix leaves the Newton decrement at the end point in doubt, one

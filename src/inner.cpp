@@ -15798,6 +15798,7 @@ static bool foceiFdFullSweepR(const FdFullCtx &c, const std::vector<int> &row, c
 // options(nlmixr2est.outerHessianSweep = TRUE): the covariance's R from the sweep when the fit has its model
 static bool foceiCovSweepAsked() {
   SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.outerHessianSweep"));
+  if (o == R_NilValue) return true;   // not set: on (the fit has the sweep model only when the engine serves it)
   return TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 1;
 }
 static bool foceiFdFullGradRS(const FdFullCtx &c, const std::vector<double> &x0,

@@ -930,7 +930,7 @@ is.latex <- function() {
 #' @return logical(1)
 #' @noRd
 .foceiOuterAutoExact <- function() {
-  isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE))
+  .foceiSweepOn()
 }
 
 #' Which curvature source `outerOpt="trust"` starts from
@@ -957,7 +957,7 @@ is.latex <- function() {
   } else if (.method == "auto") {
     # the damped-BFGS update: as good a path as the exact Hessian in 25 measured fits, and far cheaper;
     # the one-sweep exact Hessian (an opt-in option) is cheap, so it keeps serving "auto"
-    .method <- if (.foceiOuterAutoExact()) "analytic" else "bfgs"
+    .method <- if (.foceiOuterAutoExact()) "analytic" else "bfgs" # a fit the sweep cannot serve refuses it: BFGS
   }
   .method
 }
@@ -994,7 +994,9 @@ is.latex <- function() {
       .h <- tryCatch(control$hessian(x, relStep = relStep), error = function(e) {
         .state$fallback <- TRUE
         .state$method <- "bfgs"
-        warning(sprintf("%s; trust continues with BFGS for the rest of the fit", conditionMessage(e)), call. = FALSE)
+        if (!identical(control$outerTrustHessian, "auto")) {
+          warning(sprintf("%s; trust continues with BFGS for the rest of the fit", conditionMessage(e)), call. = FALSE)
+        }
         NULL
       })
     } else if (.state$method == "fd") {
@@ -7250,7 +7252,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     ) {
       .minfo("log-likelihood endpoint: the analytic 'fast' gradient does not apply -- using fast = FALSE")
       .control <- .foceiDowngradeFast(.control)
-      if (isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) && .nlmixrDataHasCens(env$data)) {
+      if (.foceiSweepExplicit() && .nlmixrDataHasCens(env$data)) {
         # (the sweep lives in the analytic kernel, which a censored ll() fit keeps with the adjoint gradient only)
         .minfo(paste0(
           "outer Hessian sweep: censored observations (CENS / LIMIT) are covered with adjointGrad = TRUE only; ",

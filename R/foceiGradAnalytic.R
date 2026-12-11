@@ -934,13 +934,22 @@
 }
 
 # Does the outer optimizer ask for the analytic outer Hessian (theta-theta second-order rows)?
-.foceiOuterWantsHessian <- function(ui) {
+# `auto`: whether "auto" (trust) reads the exact Hessian: only when the sweep serves the fit (else the BFGS update)
+.foceiOuterWantsHessian <- function(ui, auto = NULL) {
   .opt <- rxode2::rxGetControl(ui, "outerOptTxt", "")
   .cur <- rxode2::rxGetControl(ui, "outerTrustHessian", "auto")
   # nlminb leaves "auto" to its BFGS approximation (see .nlminb()), "fd" differences the
   # gradient; a custom optimizer is handed control$hessian whatever outerTrustHessian says
   # "auto" for trust is the BFGS update (no theta-theta rows) unless the one-sweep Hessian serves it
-  .auto <- identical(.cur, "auto") && .opt == "trust" && .foceiOuterAutoExact()
+  .auto <- identical(.cur, "auto") &&
+    .opt == "trust" &&
+    .foceiOuterAutoExact() &&
+    (if (is.null(auto)) {
+      .p <- .foceiHessianSweepPlan(ui)
+      .p$ask && is.null(.p$why)
+    } else {
+      auto
+    })
   isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
     (.opt == "custom" || (.opt %in% c("trust", "nlminb") && (is.null(.cur) || .cur == "analytic" || .auto)))
 }
@@ -1001,7 +1010,10 @@ rxUiGet.foceiOuter <- function(x, ...) {
     (!.foceiOuterWantsHessian(.ui) || (.plan$ask && is.null(.plan$why)))
   .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = !is.null(.dirLL), minimal = .min)
   # trust on a model the sweep does not cover: the full grid and main's exact Hessian, said once
-  if (.min && .plan$ask && !is.null(.am) && is.null(.am$hs)) {
+  # ("auto" keeps the minimal model without the sweep: the optimizer falls back to the BFGS update)
+  .autoTrust <- identical(rxode2::rxGetControl(.ui, "outerOptTxt", ""), "trust") &&
+    identical(rxode2::rxGetControl(.ui, "outerTrustHessian", "auto"), "auto")
+  if (.min && .plan$ask && !is.null(.am) && is.null(.am$hs) && !.autoTrust) {
     .plan$why <- paste0(
       "its model did not build (a dosing modifier that reads a direction together with steady-state doses, ",
       "ss = 2 doses, multiply records or equations that read time; or the model's tangent states are not closed)"
