@@ -11,6 +11,14 @@
 
 ## Performance
 
+- `fast = TRUE` fits use the exact outer Hessian from one backward sweep where it serves them, when the installed `rxode2`
+  has the engine: `outerOpt = "trust"` with `outerTrustHessian = "auto"` reads it, and the covariance takes R from it.
+  A fit it does not serve (a `linCmt()` model, steady-state doses, other solvers, a refusal at run time) keeps the damped-BFGS
+  update and then the exact-gradient covariance (`covGrad`), then the stencil, without a message.  `adjointGrad = TRUE`
+  keeps `nlminb`.  `options(nlmixr2est.outerHessianSweep = FALSE)` gives the previous behaviour; `TRUE` also says why a fit
+  was declined.  `outerTrustHessian = "analytic"` is the exact Hessian: the sweep when it serves, else the forward one.
+  The model for the sweep is extra set-up work (see the pull request for timings).
+
 - FOCEI and Laplace with an analytic gradient: a subject whose mode is past the standardized-eta bound (`resetEtaP`) also
   starts its inner optimization from the mode extrapolated with d eta-hat / d theta, when that step is itself in bound.
 
