@@ -316,6 +316,13 @@
   weights, or with weights computed from the fits (`"aic"`, `"bic"`, or the
   per-subject objective contributions with `"obji"`); non-numeric columns that differ between models are dropped with a
   message instead of erroring (#1735).
+- A power-law covariate written outside `exp()`, as in
+  `exp(tcl + eta.cl) * (WT/70)^clWt`, `exp(tcl) * exp(eta.cl) / (WT/70)^clWt`
+  or with the base computed in the model, is now fit by every mu-referenced
+  method (except with `fast = TRUE`) as the equivalent
+  `exp(tcl + eta.cl + clWt*log(WT/70))`, so `clWt` is mu-referenced ("mu6",
+  noted as `mu6 item:` in the fit).  The fit reports the model as written
+  (#1724).
 - The FOCEi and nlm-family fit setups compile their prediction, inner and
   sensitivity models in the background and join them before the fit; the fit
   is unchanged.  This is on by default with an rxode2 whose background
