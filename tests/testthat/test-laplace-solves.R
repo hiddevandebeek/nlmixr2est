@@ -30,7 +30,8 @@ nmTest({
     expect_true(!is.null(.s))
     # a fit takes dozens of evaluations: before, each cost one eta = 0 solve and one seed solve per subject
     expect_lte(.s[["eta0"]], .n)
-    expect_lte(.s[["seed"]], 3L * .n)
+    # a kept Hessian seeds only a derivative leg or a repeated evaluation (same theta), not a line search's move
+    expect_lte(.s[["seed"]], 6L * .n)
     expect_gt(.s[["inner"]], .n)
   })
 
@@ -64,7 +65,8 @@ nmTest({
     .s <- .fit$env$nInnerSolves
     # before: every leg of the covariance step computed its own seed Hessian (a start solve and a
     # finite-difference Hessian, 2 solves per eta), about 1000 start solves for these 20 subjects
-    expect_lte(.s[["seed"]], 3L * .n)
+    # a kept Hessian seeds only a derivative leg or a repeated evaluation (same theta), not a line search's move
+    expect_lte(.s[["seed"]], 6L * .n)
     # a central difference of the eta gradient costs 2 solves per eta (here 1 eta): the number of Hessians
     # is the evaluations of the covariance step (about 42 per subject), not twice that (about 76 before)
     .nHess <- .s[["hessFd"]] / 2
