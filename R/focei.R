@@ -6799,6 +6799,58 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   )
 }
 
+#' Can a `linCmt()` model take the second-order route of a default Laplace fit?
+#'
+#' Models without `linCmt()` always can.  A `linCmt()` model needs the
+#' second-order reads (`.foceiLinCmtNoSecondOrder()`), no modeled lag, rate or
+#' duration (`.foceiLinCmtModeledDoseTiming()`), no ODE state beside the
+#' `linCmt()` ones (the mixed models stay on the log-density form), and no
+#' covariate that changes within a subject: the full conditional Hessian has no
+#' sensitivity carry for it (`.foceiMaybeAddHdEta2Carry()`).
+#' @param ui rxode2 ui
+#' @param data the fit's data
+#' @return logical
+#' @noRd
+.laplaceLinCmtInScope <- function(ui, data = NULL) {
+  if (!.foceiUsesLinCmt(ui)) {
+    return(TRUE)
+  }
+  .nLin <- tryCatch(unname(rxode2::.rxLinNcmt(ui)["numLin"]), error = function(e) NA_integer_)
+  !.foceiLinCmtNoSecondOrder(ui) &&
+    !.foceiLinCmtModeledDoseTiming(ui) &&
+    !is.na(.nLin) &&
+    length(rxode2::rxModelVars(ui)$state) <= .nLin &&
+    !.laplaceCovVaries(ui, data)
+}
+
+#' Does a model covariate change within a subject of the data?
+#' @param ui rxode2 ui
+#' @param data the fit's data; `NULL` counts as "yes" when the model has covariates
+#' @return logical
+#' @noRd
+.laplaceCovVaries <- function(ui, data) {
+  .cv <- ui$allCovs
+  if (length(.cv) == 0L) {
+    return(FALSE)
+  }
+  .d <- tryCatch(as.data.frame(data), error = function(e) NULL)
+  if (is.null(.d)) {
+    return(TRUE)
+  }
+  colnames(.d) <- .nmUpcaseNonCov(names(.d), ui$covariates)
+  .cv <- .cv[.cv %in% names(.d)]
+  if (length(.cv) == 0L || !("ID" %in% names(.d))) {
+    return(length(.cv) > 0L)
+  }
+  any(vapply(
+    .cv,
+    function(.c) {
+      any(tapply(.d[[.c]], .d$ID, function(.v) length(unique(.v[!is.na(.v)])) > 1L))
+    },
+    logical(1)
+  ))
+}
+
 #' Can a default Laplace fit keep its Gaussian endpoints in (f, R) form?
 #'
 #' The fit is then FOCEi's own inner problem with the full conditional Hessian
@@ -6826,7 +6878,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     identical(as.integer(control$hessianMethod), 1L) &&
     length(ui$thetaMixIndex) == 0L &&
     any(!is.na(ui$iniDf$neta1)) &&
-    !.foceiUsesLinCmt(ui) &&
+    .laplaceLinCmtInScope(ui, data) &&
     !.foceiUsesLagVar(ui) &&
     !.foceiUsesAr(ui) &&
     !any(grepl(.doseProp, vapply(ui$lstExpr, deparse1, character(1))))
