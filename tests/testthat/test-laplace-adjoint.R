@@ -190,9 +190,10 @@ nmTest({
     expect_gt(.f$env$nAdjSeeded, 0L)
     .s <- .f$env$.foceiGradPooledSetup
     # 2 states, 2 etas: x, dx/deta, sigma = 2 * (2 + 2) = 8 base states (the full second-order block has 14);
-    # sensPrune (the default with the fast gradient) drops the 2 structurally zero ones (d depot / d eta.cl, .v);
+    # sensPrune (the default with the fast gradient) drops the 2 structurally zero ones (d depot / d eta.cl, .v),
+    # and the sigma of depot is identically zero and no state;
     # the outputs are L, a_1, a_2, kappa
-    expect_equal(.s$adjNbase, 6L)
+    expect_equal(.s$adjNbase, 5L)
     expect_equal(.s$adjNout, 4L)
     # the weights W_kl (k <= l), the model's last parameters
     expect_identical(.foceiLapWNames(2L), c("rx_lw_1_1_", "rx_lw_1_2_", "rx_lw_2_2_"))
