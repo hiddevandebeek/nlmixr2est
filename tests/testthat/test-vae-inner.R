@@ -29,6 +29,32 @@ nmTest({
     expect_lt(abs(r$obj[5] - likInner(etaMat[5, ], 5L)), 1e-6)
   })
 
+  test_that("vae inner driver sets up and re-sets up a same() omega block", {
+    ## the VAE packs every omega cell as its own parameter and ties a repeated block itself,
+    ## so the inner problem must be built on that layout (3 omega parameters here), not on
+    ## the closed-form map of the ui's same() layout (2): "the omega map does not match the model"
+    sm <- function() {
+      ini({ lka <- log(1.8); lke <- log(0.086); lV <- log(32)
+        eta.ka ~ 0.3; eta.ke ~ 0.03; eta.V ~ same(); add.err <- 0.7 })
+      model({ ka <- exp(lka + eta.ka); ke <- exp(lke + eta.ke); V <- exp(lV + eta.V)
+        d/dt(depot) = -ka * depot; d/dt(central) = ka * depot - ke * central
+        cp <- central / V; cp ~ add(add.err) })
+    }
+    ui <- rxode2::assertRxUi(sm)
+    ctl <- vaeControl()
+    N <- length(unique(nlmixr2data::theo_sd$ID))
+    .testSeed(1)
+    etaMat <- matrix(rnorm(N * 3, 0, 0.1), N, 3)
+    env <- .vaeInnerSetup(ui, nlmixr2data::theo_sd, etaMat, ctl)
+    on.exit(.vaeInnerFree(), add = TRUE)
+    expect_equal(env$control$nomega, 3L)
+    r <- .vaeInnerEval(etaMat, ctl, grad = TRUE)
+    expect_true(all(is.finite(r$obj)))
+    .vaeInnerUpdate(env, c(log(1.8), log(0.086), log(32), 0.7), diag(c(0.3, 0.03, 0.03)), etaMat)
+    r2 <- .vaeInnerEval(etaMat, ctl, grad = TRUE)
+    expect_equal(r2$obj, r$obj, tolerance = 1e-8)
+  })
+
   test_that("vae likelihood choices map to the right FOCEi inner control", {
     ## focei -> interaction; foce -> NONMEM FOCE; focep -> FOCE+ (R at live eta)
     expect_identical(formals(vaeControl)$likelihood, quote(c("focei", "foce", "focep", "laplace")))
