@@ -325,7 +325,12 @@ nmTest({
     .bOn <- .fit(TRUE, model = .blk)
     .bOff <- .fit(FALSE, model = .blk)
     expect_gt(.bOn$env$impCovReused, 0L)
-    expect_equal(.bOn$cov, .bOff$cov, tolerance = 1e-10)
+    # a reused point takes the data part as (joint - prior) kept at the centre and adds the prior at
+    # the leg's Omega; a solved point adds it inside the likelihood.  Both are the same number to
+    # rounding, which the finite-difference stencil divides by the step squared (the difference
+    # grows to 2e-8 in the small cov entries, 6e-11 on average here, 3e-10 on GitHub, and moves
+    # with the compiler flags: -march=native -ffp-contract=fast gave 1e-11)
+    expect_equal(.bOn$cov, .bOff$cov, tolerance = 1e-8)
   })
 
   test_that("covCrossLegs = 4 takes every theta-theta cross term from four corners", {
