@@ -940,7 +940,7 @@
   # nlminb leaves "auto" to its BFGS approximation (see .nlminb()), "fd" differences the
   # gradient; a custom optimizer is handed control$hessian whatever outerTrustHessian says
   # "auto" for trust is the BFGS update (no theta-theta rows) unless the one-sweep Hessian serves it
-  .auto <- .cur == "auto" && .opt == "trust" && .foceiOuterAutoExact()
+  .auto <- identical(.cur, "auto") && .opt == "trust" && .foceiOuterAutoExact()
   isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
     (.opt == "custom" || (.opt %in% c("trust", "nlminb") && (is.null(.cur) || .cur == "analytic" || .auto)))
 }
