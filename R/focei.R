@@ -862,6 +862,7 @@ is.latex <- function() {
         .ret$converged <- FALSE
       }
     }
+    .tol <- region$fterm
     if (.atInc) {
       .ret$argument <- .arg
       # `value` is rescued alongside the curvature because trust's error return
@@ -871,13 +872,16 @@ is.latex <- function() {
       .ret$gradient <- .inc$gradient
       .ret$hessian <- .inc$hessian
       .decr <- .trustOuterDecrement(list(gradient = .inc$gm, hessian = .inc$hm))
-      if ((is.na(.decr) || .decr > region$fterm) && is.function(state$verify)) {
-        # a BFGS matrix says little about the curvature at the end: one finite-difference Hessian decides
+      if ((is.na(.decr) || .decr > .tol) && is.function(state$verify)) {
+        # a BFGS matrix says little about the curvature at the end: one finite-difference Hessian decides.
+        # Trust itself stops on a step that gains less than fterm, and the full Newton step's decrement
+        # over-states what a step inside the region gains, so with the exact curvature ten fterm is stationary.
         .chk <- state$verify(.inc$x, .inc$gradient)
         if (!is.null(.chk)) {
           .m <- .trustOuterMask(.inc$gradient, .chk, state$held)
           .decr <- .trustOuterDecrement(list(gradient = .m$gradient, hessian = .m$hessian))
           .ret$hessian <- .chk
+          .tol <- 10 * region$fterm
         }
       }
     } else {
@@ -889,7 +893,7 @@ is.latex <- function() {
       state$inc <- NULL
       .decr <- NA_real_
     }
-    .under <- is.na(.decr) || .decr > region$fterm
+    .under <- is.na(.decr) || .decr > .tol
     .again <- .under &&
       isTRUE(.ret$converged) &&
       .nRestart < restarts &&
