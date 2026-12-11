@@ -227,9 +227,10 @@ NULL
   .wK <- sequence(seq_len(.q))
   .wL <- rep(seq_len(.q), seq_len(.q))
   .sg <- function(.x) paste0("rx_sg_", .x)
+  .zS <- character(0) # the states whose sigma is identically zero: no state (see below)
   .con <- function(.ex, .f2) {
     .e <- symengine::S(0)
-    for (.j in .st) {
+    for (.j in setdiff(.st, .zS)) {
       .e <- .e + .Dn(.ex, .j) * symengine::Symbol(.sg(.j))
     }
     for (.i in seq_along(.wNames)) {
@@ -323,11 +324,25 @@ NULL
     }
     .foceiAnalyticNote(NULL)
   }
-  .sgSe <- lapply(stats::setNames(.st, .st), function(.x) {
-    .f <- symengine::S(get(paste0("rx__d_dt_", .x, "__"), .s))
-    .con(.f, function(.p, .r) .g2n(.f, .p, .r))
-  })
-  .sgOde <- paste0("d/dt(", .sg(.st), ")=", vapply(.sgSe, .toRx, ""))
+  # sigma_x is identically zero when its initial value is and its equation is zero with the sigmas of the other zero
+  # states set to zero (the greatest such set): they are no states of the model, and no integration
+  .sgOf <- function() {
+    lapply(stats::setNames(.st, .st), function(.x) {
+      .f <- symengine::S(get(paste0("rx__d_dt_", .x, "__"), .s))
+      .con(.f, function(.p, .r) .g2n(.f, .p, .r))
+    })
+  }
+  .zS <- .st
+  repeat {
+    .sgSe <- .sgOf()
+    .zero <- function(.e) is.null(.e) || identical(.toRx(.e), "0")
+    .zN <- .zS[vapply(.zS, function(.x) .zero(.sgSe[[.x]]) && .zero(.icSe[[.x]]), NA)]
+    if (length(.zN) == length(.zS)) {
+      break
+    }
+    .zS <- .zN
+  }
+  .sgOde <- paste0("d/dt(", .sg(setdiff(.st, .zS)), ")=", vapply(.sgSe[setdiff(.st, .zS)], .toRx, ""))
   .baseOde <- vapply(
     .st,
     function(.x) paste0("d/dt(", .x, ")=", .toRx(get(paste0("rx__d_dt_", .x, "__"), .s))),
