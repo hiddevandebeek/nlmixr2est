@@ -53,7 +53,7 @@ test_that("the probe start stays inside narrow and infinite bounds", {
 
 test_that("no probe snapshot unless requested on an estimating mixed fit", {
   .env <- new.env(parent = emptyenv())
-  .env$rxInv <- structure(new.env(parent = emptyenv()), class = "rxSymInvCholEnv")
+  .env$rxInv <- list(theta = 1)
   .env$thetaIni <- c(`THETA[1]` = 1)
   expect_null(.foceiCollapseProbeSnapshot(.env, list(collapseProbe = FALSE, maxOuterIterations = 10L)))
   expect_null(.foceiCollapseProbeSnapshot(.env, list(collapseProbe = TRUE, maxOuterIterations = 0L)))

@@ -117,15 +117,31 @@ arma::mat omegaFromU(const arma::mat &U) {
   return arma::symmatu(Ui * Ui.t());
 }
 
+// chol(Omega^-1) of each block, so the starting values reproduce rxode2's (bit for bit)
 arma::vec omegaThetaFromMat(const OmegaMap &m, const arma::mat &Om) {
-  arma::mat U;
-  if (!arma::chol(U, arma::inv_sympd(Om))) Rcpp::stop("the omega matrix is not positive definite");
+  arma::mat U(m.d, m.d, arma::fill::zeros);
+  const std::vector<int> en = omegaBlockEnds(Om);
+  for (size_t b = 0, st = 0; b < en.size(); st = en[b++] + 1) {
+    const arma::span w(st, en[b]);
+    arma::mat Ub;
+    if (!arma::chol(Ub, arma::symmatu(arma::inv(Om(w, w))))) Rcpp::stop("the omega matrix is not positive definite");
+    U(w, w) = Ub;
+  }
   arma::vec th(m.ntheta, arma::fill::zeros);
   for (size_t e = 0; e < m.size(); ++e) {
     const double v = U(m.i[e], m.j[e]);
     th[m.k[e]] = m.xf[e] == OMEGA_XF_SQRT ? std::sqrt(v) : m.xf[e] == OMEGA_XF_LOG ? std::log(v) : v;
   }
   return th;
+}
+
+// The starting thetas of the matrix Om and which of them are diagonal.  xf: 1 sqrt, 2 log, 3 identity.
+//[[Rcpp::export]]
+Rcpp::List omegaMapIni_(const arma::mat &Om, const arma::ivec &same, int xf) {
+  const OmegaMap m = omegaMapBuild(Om, same, xf == 3 ? 0 : xf);
+  Rcpp::LogicalVector dg(m.ntheta);
+  for (size_t e = 0; e < m.size(); ++e) dg[m.k[e]] = m.i[e] == m.j[e];
+  return Rcpp::List::create(Rcpp::_["theta"] = omegaThetaFromMat(m, Om), Rcpp::_["diag"] = dg);
 }
 
 // For the tests only: the map and every quantity as R objects.  xf: 1 sqrt, 2 log, 3 identity.

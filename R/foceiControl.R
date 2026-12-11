@@ -62,6 +62,7 @@
   "nomega",
   "omegaPattern",
   "omegaSame",
+  "omegaTheta",
   "neta",
   "ntheta",
   "nF",

@@ -52,7 +52,7 @@ nmTest({
     .env$dataSav <- data.frame(ID = 1L, TIME = 0, DV = 1)
     .env$thetaIni <- c(1, 2)
     .env$skipCov <- NULL
-    .env$rxInv <- structure(list(), class = "rxSymInvCholEnv")
+    .env$rxInv <- list(theta = 1)
     .env$lower <- c(-Inf, -Inf)
     .env$upper <- c(Inf, Inf)
     .env$etaMat <- NA
