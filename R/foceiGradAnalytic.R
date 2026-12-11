@@ -931,7 +931,7 @@
   # gradient; a custom optimizer is handed control$hessian whatever outerTrustHessian says
   isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
     (.opt == "custom" ||
-      (.opt %in% c("trust", "nlminb") && (is.null(.cur) || .cur == "analytic" || (.cur == "auto" && .opt == "trust"))))
+      (.opt %in% c("trust", "nlminb") && (is.null(.cur) || .cur == "analytic" || (.cur == "auto" && .opt == "trust" && .foceiOuterAutoExact()))))
 }
 
 # Build the augmented outer-gradient sensitivity model (compiled model + `dirs` +

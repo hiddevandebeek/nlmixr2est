@@ -23,6 +23,16 @@
   chain rule.  Values equal the former ones to round-off; set-up time and the size of the outer
   model's C file drop.  A `linCmt()` carry, or a log-density that does not split, keeps the former
   lines.
+
+- `foceiControl(fast = TRUE)` with `outerOpt = "trust"`: `outerTrustHessian = "auto"`
+  now uses the damped-BFGS update instead of the analytic outer Hessian at every
+  iteration (5-state model 583 to 71 s, warfarin 47 to 14 s, small models about
+  1.6 times faster; the same objective).  `outerTrustHessian = "analytic"` is
+  unchanged.  The end-point check of the Newton decrement uses one
+  finite-difference Hessian when the BFGS matrix leaves it in doubt, so a
+  fit is not reported as stopped short of a stationary point because of the
+  approximation.
+
 - The `linCmt()` eta/direction carry (time-varying covariates) sets the kernel's
   direction stride to the number of directions, rounded up to a power of two,
   instead of the default 16, which zeroed several thousand doubles per record
