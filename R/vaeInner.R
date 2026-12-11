@@ -51,6 +51,20 @@
   )
 }
 
+#' The VAE's own omega layout in the inner problem's control: the full matrix `om` with
+#' every cell its own parameter (a `same()` block is tied by the VAE's own update, not by
+#' the closed-form map), so the pattern, the number of omega parameters and the start
+#' values are the ones `vaeOmegaSel` packs.
+#' @noRd
+.vaeOmegaControl <- function(control, sic, diagXform) {
+  control$omegaPattern <- sic$mat
+  control$omegaSame <- NULL
+  control$diagXform <- diagXform
+  control$omegaTheta <- sic$rxInv$theta
+  control$nomega <- length(sic$rxInv$theta)
+  control
+}
+
 #' Set up the FOCEi inner problem for `ui` at its current ini() estimates
 #' (`.foceiInnerEnv()`), plus the VAE's own omega packing and, for
 #' nonMuTheta="grad", the augmented outer model; then the C++ vaeInnerSetup_
@@ -79,7 +93,7 @@
   .sic <- .foceiOmegaSetup(.ui$omega, "sqrt", NULL, warn = FALSE)
   .om <- .sic$mat
   .env$rxInv <- .sic$rxInv
-  .env$control$omegaTheta <- .sic$rxInv$theta
+  .env$control <- .vaeOmegaControl(.env$control, .sic, "sqrt")
   .selMat <- upper.tri(.om, diag = TRUE) & .om != 0
   diag(.selMat) <- TRUE
   .env$vaeOmegaSel <- which(.selMat, arr.ind = TRUE) - 1L
@@ -150,7 +164,7 @@
   .sic <- .foceiOmegaSetup(.om, diagXform, NULL, warn = FALSE, fallback = FALSE)
   .om <- .sic$mat
   env$rxInv <- .sic$rxInv
-  env$control$omegaTheta <- .sic$rxInv$theta
+  env$control <- .vaeOmegaControl(env$control, .sic, diagXform)
   .selMat <- upper.tri(.om, diag = TRUE) & .om != 0
   diag(.selMat) <- TRUE
   env$vaeOmegaSel <- which(.selMat, arr.ind = TRUE) - 1L
