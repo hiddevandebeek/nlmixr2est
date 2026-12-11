@@ -142,6 +142,17 @@
   rxode2::rxGetControl(ui, "outerOptTxt", "") %in% c("trust", "custom")
 }
 
+#' Is the outer optimizer `"nlminb"` on the analytic gradient: its covariance step takes R from the sweep
+#'
+#' The optimizer itself keeps its BFGS approximation (`outerTrustHessian = "auto"`); only the covariance reads the
+#' sweep model.
+#' @param ui model UI holding the fit's control
+#' @return logical
+#' @noRd
+.foceiCovSweepOpt <- function(ui) {
+  identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "nlminb") && isTRUE(rxode2::rxGetControl(ui, "fast", FALSE))
+}
+
 #' Does the engine form the second-order event terms of this model's dosing modifiers for these doses?
 #'
 #' A dosing modifier that reads a direction has second-order event terms.  The engine forms them for
@@ -179,8 +190,7 @@
 #' @noRd
 .foceiHessianSweepPlan <- function(ui, caller = .analyticGradCaller(ui), dirLL = NULL) {
   .ask <- .foceiSweepOn() &&
-    .foceiHessianSweepOpt(ui) &&
-    .foceiOuterWantsHessian(ui, auto = TRUE) &&
+    ((.foceiHessianSweepOpt(ui) && .foceiOuterWantsHessian(ui, auto = TRUE)) || .foceiCovSweepOpt(ui)) &&
     identical(caller, "focei")
   # an ll() / est = "laplace" fit: the sweep runs over the contracted model of its own (`rxUiGet.foceiOuterSweep`),
   # with the Laplace adjoint's decline table (what that model and the engine cover)
@@ -613,7 +623,10 @@
 #' @return invisibly NULL
 #' @noRd
 .foceiHessianSweepPrepare <- function(ui, data) {
-  if ((.foceiHessianSweep() && .foceiHessianSweepOpt(ui)) || (.foceiLapHOn() && .foceiLapAdjScope(ui))) {
+  if (
+    (.foceiHessianSweep() && (.foceiHessianSweepOpt(ui) || .foceiCovSweepOpt(ui))) ||
+      (.foceiLapHOn() && .foceiLapAdjScope(ui))
+  ) {
     rxode2::rxAssignControlValue(ui, "hessianSweepFacts", .foceiHessianSweepFacts(ui, data))
     # an ll() / est = "laplace" fit: the facts the Laplace decline table reads
     if (.foceiSweepOn() && .foceiLapAdjScope(ui)) {
