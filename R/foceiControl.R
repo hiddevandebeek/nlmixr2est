@@ -116,6 +116,8 @@
   "relTolDefault",
   # TRUE when sensPrune was defaulted, so it follows fast
   "sensPruneDefault",
+  # TRUE when covGrad was defaulted, so it follows fast
+  "covGradDefault",
   # the built rx_prior_spec_t* external pointer
   # (.nlmixr2BuildPriorSpec(), R/priors.R); not a formal
   # argument, not deparseable/comparable, and rebuilt fresh
@@ -238,9 +240,9 @@
 #'     says "accepted"); otherwise they are measured as usual ("fell back").
 #'     \code{FALSE} (default) always measures them.
 #'
-#' @param covGrad opt-in (default \code{FALSE}: the covariance of every fit,
-#'     \code{fast = TRUE} included, is unchanged).  When \code{TRUE} on a
-#'     \code{fast = TRUE} fit, the full
+#' @param covGrad follows \code{fast} (default: \code{TRUE} for
+#'     \code{fast = TRUE}, \code{FALSE} otherwise); \code{TRUE} or \code{FALSE} given
+#'     explicitly is kept.  On a \code{fast = TRUE} fit, the full
 #'     covariance (\code{covFull = TRUE}) takes \code{S} from the exact
 #'     per-subject scores of the analytic gradient and \code{R} (half the Hessian
 #'     of the objective) from central differences (relative step \code{1e-4}) of
@@ -257,8 +259,18 @@
 #'     \code{fit$env$covRGrad} is \code{TRUE} when it served.  A fit it does not
 #'     cover (\code{fast = FALSE}, \code{covFull = FALSE}, a mixture, a prior or
 #'     a penalty, a subject on the finite-difference gradient, or an asymmetric
-#'     differenced Hessian) says so in one message and takes the usual
-#'     finite-difference covariance.
+#'     differenced Hessian) takes the usual finite-difference covariance; that is
+#'     silent when \code{covGrad} was not given, and one message when
+#'     \code{covGrad = TRUE} was.
+#'
+#'     Singular or non-identifiable models: the exact \code{R} and \code{S} can
+#'     differ from the stencil's where the objective is flat, so the covariance
+#'     method that is installed (\code{covMethod = "r,s"} falls back to
+#'     \code{"r"}, \code{"|r|"} and so on) or the standard errors can change.  A model
+#'     with collinear parameters can get no standard errors at all, with a
+#'     message that names the parameters.  The stencil can be the better route
+#'     there: a Poisson Laplace fit gave standard errors of 0.18 / 0.23 / 0.04 with
+#'     the stencil and 5.3 / 5.3 / 1.05 with the exact gradient.  \code{covGrad = FALSE} gives the previous covariance.
 #'
 #' @param covFull shape of \code{fit$cov}.  \code{TRUE} (default) installs the
 #'     full theta + residual sigma + Omega covariance (assembled analytically for
@@ -1580,7 +1592,7 @@ foceiControl <- function(
   covFallback = list("r,s" = c("r", "s"), r = "s", s = character(0), analytic = c("r,s", "r", "s")),
   covPrecursor = c("fd", "analytic"),
   covShortcut = FALSE,
-  covGrad = FALSE, #
+  covGrad = fast, #
   corWarn = 0.95,
   covFull = TRUE, #
   fast = FALSE, #
@@ -1830,6 +1842,8 @@ foceiControl <- function(
   checkmate::assertLogical(sensPrune, any.missing = FALSE, len = 1)
   # a defaulted sensPrune follows the final fast (a rebuilt control, the derivative-free downgrade)
   .sensPruneDefault <- missing(sensPrune) || isTRUE(list(...)$sensPruneDefault)
+  # a defaulted covGrad follows the final fast (a rebuilt control, the derivative-free downgrade)
+  .covGradDefault <- missing(covGrad) || isTRUE(list(...)$covGradDefault)
   # a defaulted rel.tol is recomputed when a built control is rebuilt (e.g. under fast=TRUE)
   .relTolDefault <- is.null(rel.tol) || isTRUE(list(...)$relTolDefault)
   if (.relTolDefault) {
@@ -2246,6 +2260,9 @@ foceiControl <- function(
   if (.sensPruneDefault) {
     sensPrune <- getOption("nlmixr2est.sensPrune", isTRUE(fast))
     checkmate::assertLogical(sensPrune, any.missing = FALSE, len = 1)
+  }
+  if (.covGradDefault) {
+    covGrad <- isTRUE(fast)
   }
   if (checkmate::testIntegerish(innerOpt, lower = 1, upper = 6, len = 1)) {
     innerOpt <- as.integer(innerOpt)
@@ -2710,6 +2727,7 @@ foceiControl <- function(
     outerOptDefault = .outerOptDefault,
     relTolDefault = .relTolDefault,
     sensPruneDefault = .sensPruneDefault,
+    covGradDefault = .covGradDefault,
     rmatNorm = rmatNorm,
     rmatNormLlik = rmatNormLlik,
     smatNorm = smatNorm,
@@ -2928,6 +2946,10 @@ foceiControl <- function(
   }
   if (isTRUE(object$sensPruneDefault)) {
     .w <- setdiff(.w, which(names(.ret) == "sensPrune"))
+  }
+  # a defaulted covGrad follows fast
+  if (isTRUE(object$covGradDefault)) {
+    .w <- setdiff(.w, which(names(.ret) == "covGrad"))
   }
   # print is kept only as iterPrintControl, which is otherwise internal
   if (!identical(object$iterPrintControl, .ret$iterPrintControl)) {
