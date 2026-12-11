@@ -588,6 +588,7 @@ struct focei_options {
   bool hess2LinCmt = false;
   bool conditionalHessianRequested = false;
   bool conditionalDetRequested = false;   // detHessian="conditional": full curvature in log|H|
+  bool detHessFd = false;   // default Laplace: that curvature by finite differences where hess2 cannot give it
   double outerThirdStep = 1e-3;           // relative eta step of its 3rd-order probes
   std::atomic<int> nConditionalInnerHessian{0};
   int varianceHess2Offset = -1;
@@ -4277,12 +4278,16 @@ static int calcEtaHessianModel(double *eta, int id, focei_ind *fInd,
                                rx_solving_options_ind *ind, mat &H, bool conditional,
                                FoceiInnerResult *evaluation) {
   // known not finite for this subject: the finite difference
-  if (!conditional && fInd->hess2Fail && op_focei.needOptimHess) return 0;
+  if (fInd->hess2Fail && (op_focei.detHessFd || (!conditional && op_focei.needOptimHess))) return 0;
   if (op_focei.predHess2Offset < 0 && !conditional) return 0;
   FoceiInnerResult result;
   if (calcModelEtaHessian(eta,id,fInd,ind,H,conditional,result)) {
     if (evaluation) *evaluation = std::move(result);
     return 1;
+  }
+  if (op_focei.detHessFd) {
+    fInd->hess2Fail = 1;
+    return 0;
   }
   if (conditional || !op_focei.needOptimHess || !op_focei.hess2LinCmt) return -1;
   // The exact Hessian is not finite for this subject (a linCmt() second-order
@@ -4471,6 +4476,34 @@ static inline bool etaHessConditional(bool forOptimization) {
     op_focei.conditionalDetRequested;
 }
 
+// Whether the finite-difference Hessian stands in when the second-order model gave none (modelHess == 0).
+static bool etaHessFdRoute(int modelHess, bool forOptimization) {
+  return op_focei.needOptimHess || (modelHess == 0 && op_focei.detHessFd && !forOptimization);
+}
+
+static void detHessFdRead(List &foceiO) {
+  op_focei.detHessFd = op_focei.conditionalDetRequested && foceiO.containsElementNamed("detHessFd") &&
+    as<bool>(foceiO["detHessFd"]);
+}
+
+// The conditional Hessian was asked for, so it has no finite-difference stand-in.
+static bool conditionalNeedsHess2() {
+  return op_focei.conditionalHessianRequested || (op_focei.conditionalDetRequested && !op_focei.detHessFd);
+}
+
+// innerOpt = "auto" for Gaussian endpoints: trust, but n1qn1 for the default Laplace fit (from three sets of
+// starting values of a warfarin PK/PD fit, trust ended about 2 units above n1qn1's best).
+static int innerOptAutoGauss() { return op_focei.detHessFd ? 1 : 3; }
+
+// Default Laplace (detHessFd): the second-order model sees the observations only and needs analytic eta
+// sensitivities; with a likelihood contributor or a differenced eta the Hessian is the finite difference.
+static void detHessFdSetup() {
+  if (!op_focei.detHessFd) return;
+  bool off = nlmixrHasLikContrib();
+  for (int j = 0; j < op_focei.neta; ++j) off = off || op_focei.etaFD[j] != 0;
+  if (off) op_focei.conditionalHess2Offset = -1;
+}
+
 bool calcEtaHessian(double *eta, int likId, int id,
                     focei_ind *fInd,
                     rx_solving_options_ind *ind,
@@ -4484,14 +4517,15 @@ bool calcEtaHessian(double *eta, int likId, int id,
   if (modelHess < 0) return false;
   // modelHess > 0: H is already the exact model Hessian, and none of the branches
   // below may run -- the Gauss-Newton ones ASSIGN H and would replace it.
-  if (modelHess == 0 && op_focei.needOptimHess) {
+  bool fd = etaHessFdRoute(modelHess, forOptimization);
+  if (modelHess == 0 && fd) {
     calcEtaHessianFd(eta, id, fInd, ind, H);
   } else if (modelHess == 0 && !calcEtaHessianGN(fInd, ind, H)) {
     return false;
   }
   // the Gauss-Newton and model Hessians cover the observations only; a FD
   // (needOptimHess) Hessian already differentiates the penalized gradient
-  if (!op_focei.needOptimHess) penEtaHessAdd(H, id, eta, fInd);
+  if (!fd) penEtaHessAdd(H, id, eta, fInd);
   hessEigNote(id, H, conditional, forOptimization);
   if (conditional && forOptimization && innerOptTrustFamily(op_focei.innerOpt)) return H.is_finite();
   etaHessNearPd(H);
@@ -11713,6 +11747,7 @@ NumericVector foceiSetup_(const RObject &obj,
     as<std::string>(foceiO["detHessian"]) == "conditional";
   op_focei.outerThirdStep = foceiO.containsElementNamed("outerTrustRelStep") ?
     as<double>(foceiO["outerTrustRelStep"]) : 1e-3;
+  detHessFdRead(foceiO);
   if ((op_focei.conditionalHessianRequested || op_focei.conditionalDetRequested) &&
       op_focei.needOptimHess) {
     stop("Conditional inner Hessian requires Gaussian endpoints");
@@ -11721,7 +11756,7 @@ NumericVector foceiSetup_(const RObject &obj,
   // builds the Gaussian density -- a registered contributor's LL and its eta
   // derivatives would be dropped, so inner trust would optimize a different
   // objective than the one the fit reports.
-  if ((op_focei.conditionalHessianRequested || op_focei.conditionalDetRequested) &&
+  if (conditionalNeedsHess2() &&
       (nlmixrHasLikContrib() || nlmixrPenNSubject() > 0)) {
     stop("Conditional inner Hessian does not support likelihood contributions");
   }
@@ -11730,7 +11765,7 @@ NumericVector foceiSetup_(const RObject &obj,
   // Hessian, so trust pays 2*neta inner solves to rebuild it at every trial
   // point while n1qn1 builds it once as a warmZm seed; elsewhere trust wins.
   if (op_focei.innerOpt == 4) {
-    op_focei.innerOpt = op_focei.needOptimHess ? 1 : 3;
+    op_focei.innerOpt = op_focei.needOptimHess ? 1 : innerOptAutoGauss();
   }
   // hessianMethod= (foceiControl()): only meaningful when needOptimHess is
   // TRUE (non-normal-endpoint models); tolerate an older control missing the
@@ -17767,7 +17802,8 @@ Environment foceiFitCpp_(Environment e){
         IntegerVector eventEta = model["eventEta"];
         std::copy(eventEta.begin(), eventEta.end(),&op_focei.etaFD[0]);
       }
-      if (op_focei.conditionalHessianRequested || op_focei.conditionalDetRequested) {
+      detHessFdSetup();
+      if (conditionalNeedsHess2()) {
         if (op_focei.conditionalHess2Offset < 0) stop("Conditional inner Hessian model is unavailable");
         for (int j = 0; j < op_focei.neta; ++j) {
           if (op_focei.etaFD[j]) stop("Conditional inner Hessian requires analytical ETA sensitivities");

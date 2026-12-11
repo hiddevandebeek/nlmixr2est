@@ -110,4 +110,68 @@ nmTest({
     # (an eigenvalue of R of about 2000 at the other end); the polished legs leave about 2e-5
     expect_lt(abs(drop(crossprod(.v, .R %*% .v))), 1e-4)
   })
+
+  # two etas, one compartment with an ODE, additive + proportional error
+  .pkData <- function() {
+    set.seed(11)
+    .t <- c(0.5, 1, 2, 4, 8, 12)
+    do.call(
+      rbind,
+      lapply(1:8, function(i) {
+        .f <- 10 * exp(rnorm(1, 0, 0.3)) * exp(-0.2 * exp(rnorm(1, 0, 0.3)) * .t)
+        rbind(
+          data.frame(ID = i, TIME = 0, DV = NA, AMT = 100, EVID = 1),
+          data.frame(ID = i, TIME = .t, DV = .f * (1 + 0.1 * rnorm(6)) + 0.1 * rnorm(6), AMT = 0, EVID = 0)
+        )
+      })
+    )
+  }
+  .pkMod <- function() {
+    ini({
+      tv <- log(10)
+      tk <- log(0.2)
+      eta.v ~ 0.1
+      eta.k ~ 0.1
+      add.sd <- 0.2
+      prop.sd <- 0.15
+    })
+    model({
+      v <- exp(tv + eta.v)
+      k <- exp(tk + eta.k)
+      d / dt(center) <- -k * center
+      cp <- center / v
+      cp ~ add(add.sd) + prop(prop.sd)
+    })
+  }
+
+  test_that("Gaussian endpoints: one second-order solve per Hessian, the same objective as + dnorm()", {
+    skip_on_cran()
+    .d <- .pkData()
+    .ctl <- laplaceControl(print = 0L, covMethod = "", calcTables = FALSE, maxOuterIterations = 0L, sigdig = 7)
+    .dnorm <- rxode2::model(.pkMod, cp ~ add(add.sd) + prop(prop.sd) + dnorm())
+    .fit <- .nlmixr(.pkMod, .d, "laplace", .ctl)
+    .ref <- .nlmixr(.dnorm, .d, "laplace", .ctl)
+    expect_equal(.fit$objf, .ref$objf, tolerance = 1e-6)
+    expect_equal(.fit$eta, .ref$eta, tolerance = 1e-4)
+    expect_equal(.fit$env$ofvType, "laplace")
+    expect_gt(.fit$env$nInnerSolves[["hess2"]], 0L)
+    expect_equal(.fit$env$nInnerSolves[["hessFd"]], 0L)
+    expect_gt(.ref$env$nInnerSolves[["hessFd"]], 0L)
+    # what the user asked for is what the fit reports
+    expect_identical(.fit$laplaceControl$detHessian, "focei")
+  })
+
+  test_that("an endpoint without an additive part keeps the log-density form (zero predictions)", {
+    skip_on_cran()
+    .mod <- rxode2::model(.pkMod, cp ~ prop(prop.sd))
+    .d <- .pkData()
+    .fit <- .nlmixr(
+      .mod,
+      .d,
+      "laplace",
+      laplaceControl(print = 0L, covMethod = "", calcTables = FALSE, maxOuterIterations = 0L)
+    )
+    expect_equal(.fit$env$nInnerSolves[["hess2"]], 0L)
+    expect_gt(.fit$env$nInnerSolves[["hessFd"]], 0L)
+  })
 })
