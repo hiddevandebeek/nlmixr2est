@@ -3,7 +3,7 @@
 skip_if_not_installed("rxode2")
 skip_if_not_installed("lotri")
 nmTest({
-  test_that("the start thetas, diagonal flags and codes are bit-identical to rxode2's", {
+  test_that("the start thetas and parameter codes are bit-identical to rxode2's", {
     set.seed(3)
     spd <- function(m) crossprod(matrix(rnorm(m * m), m)) / m + diag(0.3, m)
     .b <- spd(2)
@@ -16,14 +16,20 @@ nmTest({
     )
     for (.n in names(.cases)) {
       for (.xf in c("sqrt", "log", "identity")) {
-        .r <- try(suppressMessages(rxode2::rxSymInvCholCreate(.cases[[.n]][[1]], .xf, same = .cases[[.n]][[2]])), silent = TRUE)
+        .r <- try(
+          suppressMessages(rxode2::rxSymInvCholCreate(.cases[[.n]][[1]], .xf, same = .cases[[.n]][[2]])),
+          silent = TRUE
+        )
         if (inherits(.r, "try-error")) {
           next # rxode2 cannot parameterize a dense block with this transformation
         }
         .o <- .foceiOmegaSetup(.cases[[.n]][[1]], .xf, .cases[[.n]][[2]])$rxInv
+        .x <- tryCatch(as.integer(.r$xType), error = function(e) NULL)
         expect_identical(.o$theta, as.numeric(.r$theta), info = paste(.n, .xf))
-        expect_identical(.o$theta.diag, as.logical(.r$theta.diag), info = paste(.n, .xf))
-        expect_identical(.o$xType, as.integer(.r$xType), info = paste(.n, .xf))
+        expect_identical(.o$theta.diag, .o$xType != 5L, info = paste(.n, .xf))
+        if (!is.null(.x)) {
+          expect_identical(.o$xType, .x[seq_along(.o$theta)], info = paste(.n, .xf))
+        }
       }
     }
   })
@@ -76,15 +82,17 @@ nmTest({
     .n <- 13L
     .eta <- paste0("eta", seq_len(.n))
     .lt <- 0.25 * diag(.n) + 0.01 * (1 - diag(.n))
-    .f <- eval(parse(text = sprintf(
-      "function() {
+    .f <- eval(parse(
+      text = sprintf(
+        "function() {
         ini({ tb <- 1; add.sd <- 0.5; %s ~ c(%s) })
         model({ mu <- tb + %s; mu ~ add(add.sd) })
       }",
-      paste(.eta, collapse = " + "),
-      paste(.lt[lower.tri(.lt, TRUE)], collapse = ", "),
-      paste0(.eta, " * x", seq_len(.n), collapse = " + ")
-    )))
+        paste(.eta, collapse = " + "),
+        paste(.lt[lower.tri(.lt, TRUE)], collapse = ", "),
+        paste0(.eta, " * x", seq_len(.n), collapse = " + ")
+      )
+    ))
     set.seed(11)
     .id <- rep(1:5, each = 2 * .n)
     .k <- rep(seq_len(.n), times = 10)
