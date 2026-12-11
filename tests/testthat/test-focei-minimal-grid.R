@@ -147,13 +147,18 @@ nmTest({
   test_that("trust's \"auto\" asks for the Hessian only when the one-sweep exact Hessian is on", {
     .ui <- rxode2::rxUiDecompress(nlmixr2(.mgModel))
     assign("control", foceiControl(fast = TRUE, outerOpt = "trust"), envir = .ui)
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     expect_false(.foceiOuterWantsHessian(.ui))
+    # the plan reads the data's facts (a fit takes them at set-up)
+    rxode2::rxAssignControlValue(.ui, "hessianSweepFacts", .foceiHessianSweepFacts(.ui, nlmixr2data::theo_sd))
     withr::local_options(nlmixr2est.outerHessianSweep = TRUE)
     expect_true(.foceiOuterWantsHessian(.ui))
   })
 
   test_that("a Hessian fit and a gradient-only fit do not share a cached model", {
     skip_if_not_installed("symengine")
+    # the sweep Hessian (on by default) makes the default trust fit a Hessian fit: this is the route without it
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     .dg <- function(.ctl) {
       .ui <- nlmixr2(.mgModel)
       .ui <- rxode2::rxUiDecompress(.ui)
@@ -161,7 +166,7 @@ nmTest({
       rxUiGet.foceiModelDigest(list(.ui))
     }
     .trust <- .dg(foceiControl(fast = TRUE, outerOpt = "trust", outerTrustHessian = "analytic"))
-    # the default trust fit is a gradient-only fit
+    # without the sweep, the default trust fit is a gradient-only fit
     expect_identical(
       .dg(foceiControl(fast = TRUE, outerOpt = "trust")),
       .dg(foceiControl(fast = TRUE, outerOpt = "lbfgsb3c"))

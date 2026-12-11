@@ -2348,7 +2348,7 @@
       if (isTRUE(third) && order >= 2L) "|f3",
       if (isTRUE(llik)) "|llk",
       if (minimal) "|min",
-      if (minimal && .foceiHessianSweepPlan(ui)$ask) paste0("|hs", .foceiHessianSweepDoses(ui)),
+      if (minimal && .foceiHessianSweepServes(ui)) paste0("|hs", .foceiHessianSweepDoses(ui)),
       if (!is.null(adj)) {
         paste(c("|adj", adj$adjTheta, adj$type, adj$scale, unlist(adj$facts), adj$focei), collapse = ",")
       }
@@ -2882,7 +2882,7 @@
       )
       # the sweep Hessian's companion of the minimal model
       # (a modeled dosing modifier keeps the full grid; the sweep then runs on it: its z is the leading block there too)
-      .hs <- if ((minimal || (.minAsked && .dosed)) && .foceiHessianSweepPlan(ui)$ask) {
+      .hs <- if ((minimal || (.minAsked && .dosed)) && .foceiHessianSweepServes(ui)) {
         tryCatch(
           .foceiHessianSweepBody(.modTxt, .st, .mfDirs, .fDirs, .covMap, .sigTh, .foceiHessianSweepDoses(ui)),
           error = function(e) NULL
