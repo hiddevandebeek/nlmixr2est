@@ -349,7 +349,7 @@
   } else {
     "finite-difference"
   }
-  if (!isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE))) {
+  if (!.foceiSweepOn()) {
     return(invisible(.src))
   }
   if (isTRUE(.ret$covRSweep)) {
@@ -380,7 +380,9 @@
     if (is.null(.why)) {
       .why <- "the fit is outside its scope"
     }
-    message("covariance R from the sweep: not used, ", .why, "; using the ", .src, " covariance")
+    if (.foceiSweepExplicit()) {
+      message("covariance R from the sweep: not used, ", .why, "; using the ", .src, " covariance")
+    }
   }
   assign("covRSource", .src, envir = .ret)
   invisible(.src)

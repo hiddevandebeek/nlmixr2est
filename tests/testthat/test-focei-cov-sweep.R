@@ -67,7 +67,7 @@ nmTest({
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
     .a <- .covSweepFit(FALSE, covMethod = "r,s", covGrad = TRUE)
-    .b <- withr::with_options(list(nlmixr2est.outerHessianSweep = NULL), {
+    .b <- withr::with_options(list(nlmixr2est.outerHessianSweep = FALSE), {
       suppressWarnings(nlmixr(
         .covSweepModel,
         nlmixr2data::theo_sd,

@@ -148,7 +148,7 @@ nmTest({
     skip_if_not_installed("nlmixr2data")
     .d <- nlmixr2data::theo_sd
     .d <- .d[.d$ID %in% unique(.d$ID)[1:6], ]
-    .off <- withr::with_options(list(nlmixr2est.outerHessianSweep = NULL), {
+    .off <- withr::with_options(list(nlmixr2est.outerHessianSweep = FALSE), {
       suppressMessages(suppressWarnings(nlmixr2(
         .lapCovModel,
         .d,
