@@ -303,6 +303,7 @@ nmTest({
         etaFRateDur = FALSE,
         etaRateDurSs = FALSE,
         etaRateDurSs2 = FALSE,
+        etaSsInfWindow = FALSE,
         ssInfusionThreads = FALSE,
         etaLagInfRetrans = FALSE,
         etaFRateDurTied = FALSE
@@ -316,6 +317,7 @@ nmTest({
         etaFRateDur = TRUE,
         etaRateDurSs = TRUE,
         etaRateDurSs2 = TRUE,
+        etaSsInfWindow = TRUE,
         ssInfusionThreads = TRUE,
         etaLagInfRetrans = TRUE,
         etaFRateDurTied = TRUE
@@ -348,6 +350,17 @@ nmTest({
     expect_match(.k(c(.fF, "rate(center) <- exp(a + ETA[4])"), .mod1), "bioavailability and another")
     testthat::local_mocked_bindings(.foceiAdjointDoseCaps = .all)
     expect_match(.k(.fF, .fix, ss = TRUE), "steady-state dose with an eta")
+    # a modeled rate or duration infusion with an eta in f(): served with etaSsInfWindow; a lag and a fixed rate stay declined
+    expect_identical(.k(c(.fF, "rate(center) <- exp(a)"), .mod1, ss = TRUE), "infusion")
+    expect_identical(.k(c(.fF, "rate(center) <- exp(a + ETA[4])"), .mod1, ss = TRUE), "infusion")
+    expect_match(.k(.lg, .mod1, ss = TRUE), "steady-state dose with an eta")
+    testthat::local_mocked_bindings(.foceiAdjointDoseCaps = function() {
+      .a <- .all()
+      .a[["etaSsInfWindow"]] <- FALSE
+      .a
+    })
+    expect_match(.k(c(.fF, "rate(center) <- exp(a)"), .mod1, ss = TRUE), "steady-state dose with an eta")
+    testthat::local_mocked_bindings(.foceiAdjointDoseCaps = .all)
     expect_identical(.k("rate(center) <- exp(a + ETA[3])", .mod1, ss = TRUE), "infusion")
     testthat::local_mocked_bindings(.foceiAdjointDoseCaps = .none)
     expect_match(

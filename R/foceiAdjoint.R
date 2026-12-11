@@ -28,12 +28,12 @@
 #' doses, a lag with additional doses, and an eta in a modeled rate or duration of an infusion; the decline rows
 #' below keep those fits on the forward gradient.  An rxode2 that fixes one of them reports it as `TRUE` in
 #' `rxode2::.rxAdjointDoseFixes()` (a named logical with any of `ss2`, `lagSs`, `lagAddl`, `rateDurSs`,
-#' `etaRateDur`, `etaDoseSs`, `etaLagInf`, `etaRateDurSs`, `etaRateDurSs2`, `ssInfusionThreads`,
+#' `etaRateDur`, `etaDoseSs`, `etaLagInf`, `etaRateDurSs`, `etaRateDurSs2`, `etaSsInfWindow`, `ssInfusionThreads`,
 #' `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`, `etaFRateDurTied`), and that row stops declining without any
 #' change here.
 #' `options(nlmixr2est.adjointDoseCaps)` (a named logical) overrides it, for tests.
 #' @return named logical: `ss2`, `lagSs`, `lagAddl`, `rateDurSs`, `etaRateDur`, `etaDoseSs`, `etaLagInf`,
-#'   `etaRateDurSs`, `etaRateDurSs2`, `ssInfusionThreads`, `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`,
+#'   `etaRateDurSs`, `etaRateDurSs2`, `etaSsInfWindow`, `ssInfusionThreads`, `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`,
 #'   `etaFRateDurTied`
 #' @noRd
 .foceiAdjointDoseCaps <- function() {
@@ -47,6 +47,7 @@
     "etaLagInf",
     "etaRateDurSs",
     "etaRateDurSs2",
+    "etaSsInfWindow",
     "ssInfusionThreads",
     "etaFixedRateF",
     "etaFRateDur",
@@ -168,9 +169,16 @@
   .modelRate <- isTRUE(.k$infModel) || (is.null(.k$infModel) && isTRUE(.k$infRate))
   .both <- "both bolus and infusion records with an eta in a bioavailability or lag are not covered"
   if (.etaF || .etaLag) {
-    if (.ss) {
-      # (rxode2 doses the copies of a split ss BOLUS in the same ss cycle; an ss infusion with such an eta is
-      # not served)
+    # (rxode2 doses the copies of a split ss BOLUS in the same ss cycle; an ss infusion with such an eta is served
+    # only as a modeled rate or duration without a lag: the copies over the source's window, etaSsInfWindow)
+    .win <- .ss &&
+      .inf &&
+      !.etaLag &&
+      .modelRate &&
+      !.fixedRate &&
+      .caps[["etaSsInfWindow"]] &&
+      .foceiAdjointServesEtaRateDurSs(.caps, facts)
+    if (.ss && !.win) {
       if (!.caps[["etaDoseSs"]] || .inf) {
         return("a steady-state dose with an eta in a bioavailability or lag is not covered")
       }

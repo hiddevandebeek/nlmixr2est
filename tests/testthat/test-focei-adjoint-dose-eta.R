@@ -170,6 +170,37 @@ nmTest({
     expect_equal(.f$env$nAdjSeeded, 0L)
   })
 
+  test_that("a steady-state modeled-rate or modeled-duration infusion with an eta in the bioavailability is served with etaSsInfWindow", {
+    .skipDisc()
+    skip_if_not(.foceiAdjointDoseCaps()[["etaSsInfWindow"]], "this rxode2 does not transpose the ss window copies")
+    .mi <- function(rate) {
+      eval(parse(
+        text = c(
+          "function() {",
+          "ini({ tcl <- -1; tv <- 1.5; tf <- -0.2; tr <- 1.5; eta.cl ~ 0.1; eta.v ~ 0.08; eta.f ~ 0.1; add.sd <- 0.2; prop.sd <- 0.1 })",
+          "model({ cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)",
+          "  d/dt(center) <- -cl / v * center",
+          "  f(center) <- exp(tf + eta.f)",
+          sprintf("  %s", rate),
+          "  cp <- center / v; cp ~ add(add.sd) + prop(prop.sd) })",
+          "}"
+        )
+      ))
+    }
+    for (.r in c("rate(center) <- exp(tr + 2.2)", "dur(center) <- exp(tr - 1)")) {
+      .m <- .mi(.r)
+      .d <- .sim(
+        .m,
+        dcmt = "center",
+        dose = rxode2::et(amt = 100, cmt = "center", rate = if (grepl("^rate", .r)) -1 else -2),
+        tobs = c(0.5, 1, 2, 4, 6, 8, 11, 13, 20)
+      )
+      .d$SS <- ifelse(.d$EVID == 1L, 1L, 0L)
+      .d$II <- ifelse(.d$EVID == 1L, 12, 0)
+      .check(.m, .d)
+    }
+  })
+
   test_that("a steady-state bolus with an eta in the bioavailability is covered with rxode2's etaDoseSs, declined and named without", {
     .skipDisc()
     .mF <- .pk("f(depot) <- 1 / (1 + exp(-(tf + eta.f)))", "tf <- 0.4", "eta.cl ~ 0.1; eta.v ~ 0.08; eta.f ~ 0.1")
