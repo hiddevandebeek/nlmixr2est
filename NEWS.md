@@ -55,6 +55,7 @@
   first iteration: the transform hid the theta from the mu-referenced
   regression.  The closed-form M-step now holds the typical value inside its
   bounds, as it does for a covariate coefficient (#1797).
+- `est = "nlme"` keeps a fixed residual parameter fixed: `add(add.sd)`, `prop()`, `pow()` and combined errors with `fix()` pass it to nlme (`nlmeControl(sigma=)`, `fixed=` of the variance function) instead of estimating it.  With `addProp = "combined1"`, fixing `add.sd` alone cannot be expressed in nlme and stops with an error (#1579).
 
 - With `outerOpt = "trust"`, an error raised by the objective, the gradient or the Hessian no longer ends the
   fit silently at its current point (possibly the starting values) with an "iteration limit reached" message.
