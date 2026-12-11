@@ -727,9 +727,12 @@ nmTest({
     .nm <- c("tka", "tcl", "tv", "add.sd")
     .Rfull <- solve(.f$env$.fdFullCov)
     expect_equal(unname(.f$env$R.0), unname(.Rfull[.nm, .nm]), tolerance = 1e-8)
-    # and it is the observed information: the theta-only "r" SEs are the analytic ones
+    # and it is the observed information: the theta-only "r" SEs are the analytic ones.  At the
+    # default solver tolerances the finite-difference Hessian carries the solver's noise, so the
+    # SEs agree to a few percent only: refitting from starts 1e-9 apart (main and this branch
+    # alike) gave a largest deviation of 0.3 to 2.1 %, once 5 %; a wrong matrix is off by far more
     .r <- .f$env$covList[["r"]]
-    expect_lt(max(abs(sqrt(diag(.r))[.nm] / sqrt(diag(.an$cov))[.nm] - 1)), 0.01)
+    expect_lt(max(abs(sqrt(diag(.r))[.nm] / sqrt(diag(.an$cov))[.nm] - 1)), 0.1)
     # forward-difference S legs are the theta-only stage's own, so it runs separately
     .fw <- .nlmixr(
       .quietOneCmt,
