@@ -326,6 +326,9 @@
   `exp(tcl + eta.cl + clWt*log(WT/70))`, so `clWt` is mu-referenced ("mu6",
   noted as `mu6 item:` in the fit).  The fit reports the model as written
   (#1724).
+- `nlmixr2ModelAverageModel()` combines candidate fits into one rxode2
+  simulation model that switches between them with the `nlmixr2Model`
+  parameter (#1735).
 - The FOCEi and nlm-family fit setups compile their prediction, inner and
   sensitivity models in the background and join them before the fit; the fit
   is unchanged.  This is on by default with an rxode2 whose background
