@@ -920,6 +920,15 @@ is.latex <- function() {
   .ret
 }
 
+#' Does `outerTrustHessian = "auto"` read the exact outer Hessian?
+#'
+#' Only when `options(nlmixr2est.outerHessianSweep = TRUE)` makes the exact Hessian cheap (one reverse sweep).
+#' @return logical(1)
+#' @noRd
+.foceiOuterAutoExact <- function() {
+  isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE))
+}
+
 #' Which curvature source `outerOpt="trust"` starts from
 #'
 #' `"auto"` is the damped-BFGS update; the exact Hessian is `"analytic"`.
@@ -942,8 +951,9 @@ is.latex <- function() {
     }
     if (.method %in% c("analytic", "auto")) .method <- "bfgs"
   } else if (.method == "auto") {
-    # the damped-BFGS update: as good a path as the exact Hessian in 25 measured fits, and far cheaper
-    .method <- "bfgs"
+    # the damped-BFGS update: as good a path as the exact Hessian in 25 measured fits, and far cheaper;
+    # the one-sweep exact Hessian (an opt-in option) is cheap, so it keeps serving "auto"
+    .method <- if (.foceiOuterAutoExact()) "analytic" else "bfgs"
   }
   .method
 }
