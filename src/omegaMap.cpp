@@ -119,6 +119,8 @@ arma::mat omegaFromU(const arma::mat &U) {
 
 // chol(Omega^-1) of each block, so the starting values reproduce rxode2's (bit for bit)
 arma::vec omegaThetaFromMat(const OmegaMap &m, const arma::mat &Om) {
+  // LAPACK's factorization of a NaN matrix reports no failure, so refuse it here (main's rxode2 call errored)
+  if (!Om.is_finite()) Rcpp::stop("the omega matrix is not finite");
   arma::mat U(m.d, m.d, arma::fill::zeros);
   const std::vector<int> en = omegaBlockEnds(Om);
   for (size_t b = 0, st = 0; b < en.size(); st = en[b++] + 1) {
