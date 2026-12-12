@@ -17,8 +17,11 @@ nmTest({
     if (est == "focei") {
       .ui <- rxode2::.copyUi(rxode2::rxode2(model))
       assign("control", ctl, envir = .ui)
-      # the fit's model bundle is cached on disk; drop it so every model is built
+      # the fit's model bundle is cached on disk; drop it so every model is built.  The digest of a
+      # model that has not met its data differs from the fit's (the sweep's data facts), so drop every
+      # bundle, not just this ui's
       unlink(.ui$foceiModelCache)
+      unlink(Sys.glob(file.path(rxode2::rxTempDir(), "focei-*.rds")))
     }
     .caps <- list()
     .orig <- .nlmixr2estRxode2
