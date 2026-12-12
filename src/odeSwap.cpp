@@ -1152,7 +1152,20 @@ OdeSwapScope::OdeSwapScope(int slot, rx_solving_options_ind *ind, rx_solving_opt
 }
 
 OdeSwapScope::~OdeSwapScope() {
+  if (linked_ && ind_ != NULL) ind_->lhs = savedLhs_;
   if (armed_ && ind_ != NULL) setIndNeqOverride(ind_, saved_);
+}
+
+void OdeSwapScope::linkLhs() {
+  if (!wide_ || ind_ == NULL) return;
+  double *buf = lhs();
+  int n = odeSwapNlhs(slot_);
+  int opN = (op_ != NULL) ? getOpNlhs(op_) : 0;
+  if (opN > n) n = opN;
+  std::fill(buf, buf + n, NA_REAL);
+  if (!linked_) savedLhs_ = ind_->lhs;
+  ind_->lhs = buf;
+  linked_ = true;
 }
 
 double *OdeSwapScope::lhs() const {

@@ -4223,6 +4223,7 @@ static bool calcModelEtaHessian(double *eta, int id, focei_ind *fInd,
   iniSubjectE(_rxId, 1, ind, op, rx, rxHess2.update_inis);
   OdeSwapCmtScope _h2Cmt(odeSlotHess2, op, ind);   // pooled table -> hess2's basis
   double *lhs = _h2Guard.lhs();   // private buffer; never rxode2's inner-sized slice
+  _h2Guard.linkLhs();             // lag() of an lhs reads this walk's previous record
   LhsWalk lhsWalk;
   for (int jj = 0; jj < getIndNallTimes(ind); ++jj) {
     setIndIdx(ind, jj);
@@ -20491,6 +20492,7 @@ static void outerSolveFill(int slot, rxSolveF *fns,
     auto fillFromSolve = [&]() -> bool {
     // pooled table -> THIS model's CMT basis (no-op when it is itself the pool)
     OdeSwapCmtScope _cmtScope(slot, op, ind);
+    neqGuard.linkLhs();
     iniSubjectE(_rxId, 1, ind, op, rx, fns->update_inis);
     int ko = 0;
     LhsWalk lhsWalk;
@@ -21577,6 +21579,7 @@ static bool llHblockFill(bool useHess2, const FoceiGradPooledSetup &G,
     if (getOpNeq(op) > 0 && ISNA(solve0[0])) return;     // okv stays 0 -> decline
     arma::mat H(neta, neta, arma::fill::zeros);
     double *lhs = neqGuard.lhs();   // private buffer, this model's width
+    neqGuard.linkLhs();
     // pooled table -> hess2's own CMT basis (no-op when it is itself the pool)
     OdeSwapCmtScope _h2Cmt(odeSlotHess2, op, ind);
     iniSubjectE(_rxId, 1, ind, op, rx, rxHess2.update_inis);

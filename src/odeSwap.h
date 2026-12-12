@@ -291,6 +291,12 @@ struct OdeSwapScope {
   OdeSwapScope(int slot, rx_solving_options_ind *ind, rx_solving_options *op);
   ~OdeSwapScope();
   double *lhs() const;
+  // A scratch lhs buffer (a model wider than the pool) is not ind->lhs, which
+  // generated code reads as _PL, the previous record's lhs: lag() of an lhs
+  // variable then reads stale values.  Call this before a record walk to make
+  // the scratch the subject's ind->lhs (NA-filled, as at a subject's start)
+  // until the scope ends; no-op when lhs() is ind->lhs itself.
+  void linkLhs();
   int neq() const { return neq_; }
   int slot() const { return slot_; }
   bool usesScratch() const { return wide_; }
@@ -302,6 +308,8 @@ private:
   rx_solving_options *op_;
   int slot_, saved_, neq_;
   bool wide_, armed_;
+  double *savedLhs_ = NULL;
+  bool linked_ = false;
 };
 
 // ---- override-aware solve-buffer scanning -------------------------------
