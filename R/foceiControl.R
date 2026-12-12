@@ -104,6 +104,9 @@
   "foceiConstCovs",
   # what the data say the adjoint gradient needs (.foceiAdjointFacts())
   "adjointDataFacts",
+  # what the data say the sweep Hessian needs (.foceiHessianSweepFacts()), and whether its decline was said
+  "hessianSweepFacts",
+  "hessianSweepSaid",
   # the arguments of an adjointGrad = TRUE call as passed: a decline of the route rebuilds the control without the flag
   "adjointPassed",
   # the inner model's linCmt() carry states, declared by the
