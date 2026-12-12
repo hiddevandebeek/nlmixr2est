@@ -113,6 +113,7 @@ nmTest({
     .a <- .swdFit(.swdOde, adjointGrad = TRUE)
     expect_identical(.a$fit$env$optReturn$hessianEvaluations, 0L)
     expect_match(paste(.a$fit$message, collapse = " "), "convergence")
-    expect_false(isTRUE(.a$fit$env$covRSweep))
+    # the optimizer keeps nlminb; the covariance step still takes R from the sweep (27ad459a7)
+    expect_true(isTRUE(.a$fit$env$covRSweep))
   })
 })
