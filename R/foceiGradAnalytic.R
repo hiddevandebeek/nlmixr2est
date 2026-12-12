@@ -1010,8 +1010,9 @@ rxUiGet.foceiOuter <- function(x, ...) {
     (!.foceiOuterWantsHessian(.ui) || (.plan$ask && is.null(.plan$why)))
   .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = !is.null(.dirLL), minimal = .min)
   # trust on a model the sweep does not cover: the full grid and main's exact Hessian, said once
-  # ("auto" keeps the minimal model without the sweep: the optimizer falls back to the BFGS update)
-  .autoTrust <- identical(rxode2::rxGetControl(.ui, "outerOptTxt", ""), "trust") &&
+  # ("auto" keeps the minimal model without the sweep: trust falls back to the BFGS update, nlminb keeps its own)
+  .autoTrust <- rxode2::rxGetControl(.ui, "outerOptTxt", "") %in%
+    c("trust", "nlminb") &&
     identical(rxode2::rxGetControl(.ui, "outerTrustHessian", "auto"), "auto")
   if (.min && .plan$ask && !is.null(.am) && is.null(.am$hs) && !.autoTrust) {
     .plan$why <- paste0(
