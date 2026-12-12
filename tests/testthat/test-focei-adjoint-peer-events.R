@@ -91,7 +91,10 @@ nmTest({
     .i <- .check(.mF, .sim(.mF))
     # the adjoint model (slot 4) is not the model that sized the pool, and is read through the private lhs buffer
     expect_false(.i$poolSlot == 4L)
-    expect_gt(.i$scratchNlhs, 0L)
+    # (the adjoint model is read through the private lhs buffer when the pool model's lhs slice is narrower; with the
+    # Hessian sweep on, the sweep model sizes the pool and is the widest in lhs too, so its own slice is enough)
+    .nlA <- .i$models$nlhs[.i$models$slot == 4L]
+    expect_true(.i$scratchNlhs > 0L || .i$poolNlhs >= .nlA)
     .check(.mL, .sim(.mL))
     # and the same with the adjoint model sizing the pool
     .check(.mF, .sim(.mF), "focei")
