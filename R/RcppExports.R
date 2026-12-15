@@ -250,6 +250,10 @@ foceiLapHLoad_ <- function(stN) {
     .Call(`_nlmixr2est_foceiLapHLoad_`, stN)
 }
 
+foceiGradShareSweep <- function(on) {
+    invisible(.Call(`_nlmixr2est_foceiGradShareSweep`, on))
+}
+
 #' Analytic outer gradient at a caller-supplied theta / eta / omega
 #'
 #' The same C++ core the fit's own gradient uses (`gradPooledCore`), but with the point
