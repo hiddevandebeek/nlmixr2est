@@ -3708,6 +3708,10 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   if (.foceiLinCmtKeepsFdHessian(x[[1]], .conditional)) {
     return(.s)
   }
+  # (the sweep Hessian model takes the second-order model's place: see `.foceiLapHDefersHess2()`)
+  if (isTRUE(nlmixr2global$foceiDeferHess2) && !.conditional) {
+    return(.s)
+  }
   if (!is.null(.s$..linCmtCarryPairs)) {
     return(.foceiMaybeAddHdEta2Carry(x[[1]], .s, .conditional))
   }
@@ -5149,6 +5153,33 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   invisible()
 }
 
+#' Does the sweep Hessian model take the place of the second-order inner model?
+#'
+#' An adjoint Laplace fit with `options(nlmixr2est.laplaceAdjointH = TRUE)` keeps no second-order model when the sweep
+#' model (`.foceiLapHBuild()`) builds, so its symbolic expansion and compile are left out; when the sweep model does
+#' not build, the bundle is built again with the second-order model (`.foceiModelListBuild()`).
+#' @param ui rxode2 ui
+#' @param kind `"focei"`, `"foce"` or `"ebe"`
+#' @return logical
+#' @noRd
+.foceiLapHDefersHess2 <- function(ui, kind) {
+  kind != "ebe" &&
+    .foceiLapHOn() &&
+    isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) &&
+    .foceiLapAdjScope(ui)
+}
+
+#' The model environment of a bundle, with the second-order expansion left out when `.foceiLapHDefersHess2()`
+#' @noRd
+.foceiEnvDeferHess2 <- function(defer, envFun, x, ...) {
+  if (!defer) {
+    return(envFun(x, ...))
+  }
+  nlmixr2global$foceiDeferHess2 <- TRUE
+  on.exit(nlmixr2global$foceiDeferHess2 <- FALSE)
+  envFun(x, ...)
+}
+
 #' The closed-form log-density (Llik) set of a focei bundle
 #'
 #' @param x rxode2 ui wrapped as `rxUiGet` receives it
@@ -5190,7 +5221,8 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   # llik-forced endpoint otherwise hides inside its scalar log-density
   # (.fixCensRNuLine, #992)
   nlmixr2global$rxCensNuFix <- TRUE
-  .s <- envFun(x, ...)
+  .defer <- !any(c("outer", "lapH") %in% skip) && .foceiLapHDefersHess2(.ui, "focei")
+  .s <- .foceiEnvDeferHess2(.defer, envFun, x, ...)
   .plain <- if (plainOuter) {
     function() {
       .n <- c("rxPredLlik", "rxLlikExplicit", "rxArNorm", "rxCensNuFix", "toRxParam", "toRxDvidCmt")
@@ -5204,6 +5236,11 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     }
   }
   .s2 <- .innerInternal(.ui, .s, skip = skip, plainOuter = .plain, innerModel = innerModel)
+  if (.defer && is.null(.subset2(.s2, "lapH"))) {
+    # (the sweep Hessian model did not build: the fit needs the second-order model after all)
+    .s <- envFun(x, ...)
+    .s2 <- .innerInternal(.ui, .s, skip = skip, plainOuter = .plain, innerModel = innerModel)
+  }
   if (plainOuter) {
     return(.s2)
   }
@@ -5293,7 +5330,8 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   }
   .s2 <- if (.tablesLlik) .llikSet(...)
   .tablesLlik <- .tablesLlik && !is.null(.s2$innerLlik)
-  .s <- envFun(x, ...)
+  .defer <- !.llik && .foceiLapHDefersHess2(.ui, kind)
+  .s <- .foceiEnvDeferHess2(.defer, envFun, x, ...)
   # (the table / EBE model and the events FD model wait until asked for: the core solves neither)
   # (a fit that makes its tables solves predOnly after the fit: it compiles beside the others instead)
   .skipPred <- if (.tablesLlik || isFALSE(rxode2::rxGetControl(.ui, "calcTables", TRUE))) "predOnly"
@@ -5303,6 +5341,16 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     skip = c(.skipPred, if (.llik) "predNoLhs" else "predNoLhsLazy"),
     innerModel = if (.tablesLlik) .s2$innerLlik
   )
+  if (.defer && is.null(.subset2(.ret, "lapH"))) {
+    # (the sweep Hessian model did not build: the fit needs the second-order model after all)
+    .s <- envFun(x, ...)
+    .ret <- .innerInternal(
+      .ui,
+      .s,
+      skip = c(.skipPred, if (.llik) "predNoLhs" else "predNoLhsLazy"),
+      innerModel = if (.tablesLlik) .s2$innerLlik
+    )
+  }
   .fdLazy <- FALSE
   if (.llik) {
     if (is.null(.s2)) {
