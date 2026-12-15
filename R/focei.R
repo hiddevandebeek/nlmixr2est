@@ -4950,6 +4950,14 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     .foceiEvalSet(spec, .envFun, name)
   } else if (name %in% .foceiLazyPlainNames) {
     .foceiPlainSet(spec$x, .envFun, hess2 = name %in% c("innerHess2", "innerHess2Jet"))
+  } else if (name %in% c("innerHess2Llik", "innerHess2JetLlik") && !is.null(spec$innerLlik)) {
+    # the second-order inner model and its jets only: not the whole closed-form set again
+    .foceiLlikSet(
+      spec$x,
+      .envFun,
+      skip = c("predOnly", "outer", "lapH", "predNoLhs"),
+      innerModel = spec$innerLlik
+    )
   } else {
     .foceiLlikSet(spec$x, .envFun, skip = character())
   }
@@ -7018,7 +7026,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
       !is.null(.ret$model$innerHess2Llik)
   ) {
     .ret$model$innerHess2 <- .ret$model$innerHess2Llik
-    .ret$model$innerHess2Jet <- .ret$model$innerHess2JetLlik
+    # (the jets are built with the model or not at all: a plain `$` would build the closed-form set to find none)
+    .ret$model$innerHess2Jet <- .subset2(.ret$model, "innerHess2JetLlik")
   }
   ## the model the C++ core registers as the inner slot: innerLlik when present
   ## (an ll() fit), else inner.  Installing another model's shape under the inner
