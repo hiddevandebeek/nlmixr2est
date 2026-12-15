@@ -281,6 +281,7 @@ extern "C" {
   nmAdjJacSet_t nmAdjJacSet = NULL;
   nmAdjJac2Set_t nmAdjJac2Set = NULL;
   nmAdjPairSet_t nmAdjPairSet = NULL;
+  nmAdjXComb_t nmAdjXComb = NULL;
   nmAdjSeedKSet_t nmAdjSeedKSet = NULL;
   nmAdjCheckSet_t nmAdjCheckSet = NULL;
   nmAdjCheckStat_t nmAdjCheckStat = NULL;
@@ -320,6 +321,7 @@ extern "C" {
     {"adjJac2Set", 136, "rxode2AdjJac2Set", (DL_FUNC *) &nmAdjJac2Set},
     {"adjCheckSet", 138, "rxode2AdjCheckSet", (DL_FUNC *) &nmAdjCheckSet},
     {"adjCheckStat", 139, "rxode2AdjCheckStat", (DL_FUNC *) &nmAdjCheckStat},
+    {"adjXComb", nmSlotAdjXComb, "rxode2AdjXComb", (DL_FUNC *) &nmAdjXComb},
   };
   static const int rxode2OptionalN =
     (int)(sizeof(rxode2OptionalSlots) / sizeof(rxode2OptionalSlots[0]));
@@ -9167,6 +9169,9 @@ struct FoceiGradPooledSetup : OuterCols {
   bool adjOn = false;
   std::vector<int> adjType, adjSrc, adjScale, adjJacRow, adjJacCol, adjJacVal, adjH2, adjH2Dim;
   std::vector<int> adjChkTan, adjChkPar;   // rxode2's reversal check: the tangent map (empty: not given)
+  std::vector<int> hsBlk;    // the one-sweep Hessian's base states: the same blocks
+  // the base states' blocks with the model states' layout (nBlk x adjNbase; the sweep on adjoints of the states alone)
+  std::vector<int> adjBlk;
   int adjNbase = 0, adjNout = 0, adjNp = 0, adjMethod = 0, adjJacN = 0;
   bool adjRefuseAll = false;   // a refused subject sends the fit to the forward gradient (no finite difference)
   t_dydt adjJacFn = nullptr;   // the Jacobian companion
@@ -9294,6 +9299,7 @@ static void loadGradPooledSetupSweep(List st, FoceiGradPooledSetup &G) {
   G.hsN = as<int>(st["hsN"]); G.hsNz = as<int>(st["hsNz"]); G.hsNeq = as<int>(st["hsNeq"]);
   G.hsRow = _ivFrom(st["hsRow"]); G.hsCol = _ivFrom(st["hsCol"]); G.hsVal = _ivFrom(st["hsVal"]);
   G.hsH2 = _ivFrom(st["hsH2"]); G.hsDim = _ivFrom(st["hsDim"]); G.hsTan = _ivFrom(st["hsTan"]);
+  if (st.containsElementNamed("hsBlk")) G.hsBlk = _ivFrom(st["hsBlk"]);
   G.hsDirSrc = _ivFrom(st["hsDirSrc"]);
   // a dosing modifier reads a direction: main's route, but for a bioavailability (2) or lag time (3) on boluses
   // (rxode2 forms their terms)
@@ -9331,6 +9337,10 @@ static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
   G.adjJacVal = _ivFrom(st["adjJacVal"]);
   G.adjH2 = _ivFrom(st["adjH2"]); G.adjH2Dim = _ivFrom(st["adjH2Dim"]);
   loadGradPooledSetupAdjChk(st, G);
+  if (st.containsElementNamed("adjBlk")) {
+    G.adjBlk = _ivFrom(st["adjBlk"]);
+    if (G.adjNbase <= 0 || G.adjBlk.size() % (size_t)G.adjNbase != 0) G.adjBlk.clear();
+  }
   G.adjOn = G.adjJacFn != nullptr && !G.adjJacRow.empty() && !G.adjH2.empty() && G.adjH2Dim.size() == 3;
   loadGradPooledSetupAdjLap(st, G);
 }
@@ -22547,6 +22557,21 @@ static bool lapLlikIsObjective(int cSub, int nobs, const VaeOuterE &E, const std
   }
   return true;
 }
+// option nlmixr2est.adjointLaplaceRho (default TRUE; a test switch, read once per gradient by lapAdjGrad)
+static bool _adjLapRho = true;
+static inline bool adjLapRho() { return _adjLapRho; }
+static void lapAdjRhoRead() {
+  Rcpp::Environment base = Rcpp::Environment::base_env();
+  Rcpp::Function getOpt = base["getOption"];
+  _adjLapRho = Rcpp::as<bool>(getOpt("nlmixr2est.adjointLaplaceRho", true));
+}
+// lapCb0's Hessian-row adjoints: the combination Hn of the last set's log-determinant adjoints
+static void lapAdjXComb(const arma::mat &Hn, int neta) {
+  if (nmAdjXComb == NULL || (int)Hn.n_rows != neta || !adjLapRho()) return;
+  std::vector<double> cf((size_t)neta * neta);
+  for (int k = 0; k < neta; ++k) for (int l = 0; l < neta; ++l) cf[(size_t)k * neta + l] = Hn(k, l);
+  nmAdjXComb(neta, neta, neta, cf.data());
+}
 // The observations of subject cSub that are constants of the objective (lapFlatObs): they get no seed
 static const std::vector<char> &lapFlatOf(int cSub) {
   static const std::vector<char> none;
@@ -22658,6 +22683,10 @@ static int lapCb0Seed(int cSub, int nobs, int nBase, int np, double *outSeed, co
   const std::vector<char> &flat = lapFlatOf(cSub);
   if (!lapObsSeedable(cSub, nobs, E, S, flat, dbg)) return -1;
   lapSeedAll(S, flat, neta, nRow, nSet, sets, nobs, G.adjNout, outSeed);
+  // the Laplace gradient itself: the weights of the model are Hn^-1 / 2, so the Hessian-row adjoints on the model
+  // states are the combination Hn of the log-determinant adjoints the last set carries on the tangent blocks
+  // (w_k = sum_l Hn_kl rho_l): the engine does not sweep them (nlmixr2est.adjointLaplaceRho = FALSE: it does)
+  if (plain) lapAdjXComb(S.C, neta);
   return nSet;
 }
 // The sweep's rows of sum A (eta quadratures of the a_l sets) must be the objective's: they are not at an
@@ -23013,6 +23042,7 @@ static int lapAdjSolve(const FoceiGradPooledSetup &G, const std::vector<double> 
                        const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                        std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S) {
   std::vector<char> miss;
+  lapAdjRhoRead();
   int site = lapSolveRound(G, thVals, ebes, Oi, cores, op, nsub, neta, miss, Es, S);
   std::vector<std::vector<char> > flat;
   if (site == 0) lapFlatObs(G, op, nsub, Es, S, flat);
@@ -23936,6 +23966,16 @@ static int adjCb(int cSub, int pass, int nPrev, const double *grad, const double
     return adjCb0(cSub, pass, nPrev, grad, nobs, nBase, np, outSeed, X);
   });
 }
+// output seeds, no pair rows; with the blocks of the base states (hess = 3) the engine sweeps adjoints of the states
+// alone (an engine with the sweep on the model states' adjoints has rxode2AdjXComb; an older one takes the seeds alone)
+static void adjSeedPairSet(const FoceiGradPooledSetup &G) {
+  if (G.adjBlk.empty() || nmAdjXComb == NULL) {
+    nmAdjPairSet(NULL, NULL, NULL, 0, G.adjNbase, G.adjNbase, 0, G.adjNout, 2);
+    return;
+  }
+  nmAdjPairSet(G.adjBlk.data(), NULL, NULL, (int)(G.adjBlk.size() / (size_t)G.adjNbase), G.adjNbase, G.adjNbase, 0,
+               G.adjNout, 3);
+}
 // THE engine call of the adjoint route (the seeded sweep): the subjects' forward solves of the adjoint model at
 // (theta, ebes) with the user's solver, and between each forward solve and its backward sweep adjCb, which reads
 // the outputs, hands the engine its seed sets and takes the quadratures of every set.
@@ -23962,7 +24002,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   nmAdjJacSet(G.adjJacFn, G.adjJacN, (int)G.adjJacRow.size(), G.adjJacRow.data(), G.adjJacCol.data());
   nmAdjJac2Set(G.adjJacVal.data(), (int)G.adjH2.size() / 4, G.adjH2.data(), G.adjH2Dim[0], G.adjH2Dim[1],
                G.adjH2Dim[2], 0);
-  nmAdjPairSet(NULL, NULL, NULL, 0, G.adjNbase, G.adjNbase, 0, G.adjNout, 2);   // output seeds, no pair rows
+  adjSeedPairSet(G);
   OdeSwapAdjScope lay(odeSlotOuter, op, G.adjMethod);
   if (!lay.on()) return 34;
   // rxode2's check of the reversal: with the tangent map a subject that needs it is verified (else it comes back
@@ -32938,6 +32978,11 @@ static bool hsCorrectionPop(const FoceiGradPooledSetup &g, int id, const std::ve
   hsCorrection(corr0, hsDirScale(g, p0.a, (int)src.size()), Q0, src, p0.nobs, nullptr, nullptr, &del, &p0.AR);
   return true;
 }
+// the base states' blocks: the engine sweeps adjoints of the model states alone, pair rows included
+static void hsBlkPairSet(const FoceiGradPooledSetup &g, int nz) {
+  if (nmAdjXComb == NULL || nz <= 0 || g.hsBlk.empty() || g.hsBlk.size() % (size_t)nz != 0) return;
+  nmAdjPairSet(g.hsBlk.data(), NULL, NULL, (int)(g.hsBlk.size() / (size_t)nz), nz, nz, 0, g.hsDim[2], 3);
+}
 // The solve and the sweep: base (expanded, as FoceiHessianModel::solve leaves it) and per subject the correction
 // the arrays lack, over the nd + nsg directions of the expanded layout
 static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vector<double> &theta,
@@ -32971,6 +33016,7 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
     nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
     nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
     nmAdjPairSet(g.hsTan.data(), par.data(), NULL, nDir, nz, g.hsNeq, g.hsDim[1], g.hsDim[2], 2);
+    hsBlkPairSet(g, nz);
     nmAdjLayoutSwap(op, reg.lay);   // liblsoda with its steps recorded; every state of the solve is a base state
     outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, eta, g, cores, op, ns, ne, base, -1, &pre);
     if (pop != nullptr && std::find(ok.begin(), ok.end(), 0) == ok.end()) {
@@ -33030,6 +33076,7 @@ static bool foceiHessianSweepSubject(const FoceiGradPooledSetup &g, const std::v
     nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
     nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
     nmAdjPairSet(g.hsTan.data(), par.data(), NULL, nDir, nz, g.hsNeq, g.hsDim[1], g.hsDim[2], 2);
+    hsBlkPairSet(g, nz);
     nmAdjLayoutSwap(op, reg.lay);
     outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, eta, g, 1, op, ns, ne, Es, id, &pre);
   }

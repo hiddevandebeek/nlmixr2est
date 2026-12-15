@@ -258,6 +258,10 @@
   once per fit (`fit$env$nAdjCheck`).  Without the check slots such a subject
   is declined as before.
 
+- With an rxode2 that has the one-pass adjoint sweep, the adjoint gradients and the one-sweep outer Hessian declare which
+  states of their models repeat the layout of the model's own states, so rxode2 sweeps adjoints of the model states only.
+  On five models the adjoint solve needs 17 to 45 percent fewer instructions.  An older rxode2 works as before.
+
 - `foceiControl(adjointGrad = TRUE)` also forms the exact Laplace gradient of `est = "laplace"` fits and of explicit `ll()`
   endpoints from the discrete adjoint.  The log-density is the model output; the adjoint model is
   the FOCEi one plus one contracted second-order state per state (`sum W d2x/deta2`, with `W = -H^-1/2` from the inner
@@ -302,7 +306,6 @@
 - `saemControl(nmcCov = )` runs the `covMethod = "sa"` covariance phase with
   more Markov chains than the `nmc` estimation chains; the extra chains start
   from the estimation chains and the estimate is unchanged.
-- The fast FOCEI/FOCE gradient (`foceiControl(fast = TRUE)`) now integrates only the second-order sensitivity rows it reads (eta x direction, each pair once) instead of the full ordered grid, which cuts the states of its augmented model by about half (warf3: 219 to 90) and the gradient time by 1.5 to 3 times, with the same gradient to solver tolerance.  It needs rxode2 with `.rxSens(symmetric = TRUE)` over a `vars2` subset (nlmixr2/rxode2#2167) and otherwise keeps the full grid; a model with a modeled `f()`/`alag()`/`rate()`/`dur()` keeps the full grid too. The analytic outer Hessian of `outerOpt = "trust"` (`outerTrustHessian = "auto"`/`"analytic"`, the default for fast FOCEI) or `"nlminb"` (`outerTrustHessian = "analytic"` only; its default curvature is BFGS) reads the theta-theta rows, so a fit that uses it keeps the full grid (for FOCEI/FOCE and AGQ); the smaller grid serves the gradient-only optimizers (e.g. `outerOpt = "lbfgsb3c"`, `"nlminb"` with its default curvature, or `outerTrustHessian = "bfgs"`/`"fd"`; a custom `outerOpt` function always keeps the full grid) and `ll()`, which has no analytic outer Hessian.
 - The same smaller sensitivity grid now serves the fast `ll()` gradient (second order, and the third-order eta x eta x direction block stored once per unordered triple: warf3 ll() 516 to 240 states, about 2.5 times faster gradient) and the fast adaptive Gaussian quadrature gradient (`nAGQ > 1`), with the same gradient to solver tolerance.  The `ll()` case needs the rxode2 change in nlmixr2/rxode2 that stores third-order triples once; without it that model keeps the full grid.
 - The analytic covariance (`covMethod = "analytic"`), conditional-Hessian and AGQ Hessian
   sensitivity models now store each second-order pair once, which is the half the

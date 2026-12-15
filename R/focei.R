@@ -4837,7 +4837,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 15: the fast gradient's augmented model integrates only the eta x direction second-order rows.
   ## Version 16: the augmented models declare the inner linCmt() carry states (#1583).
   ## Version 17: the ll() outer model integrates the third-order eta x eta x dir states once per unordered triple.
-  ## Version 18: the adjoint set-up carries the tangent states' dosing modifiers for the translation of the event table.
+  ## Version 18: the adjoint and one-sweep Hessian set-ups carry the blocks of their base states, and the
+  ## tangent states' dosing modifiers for the translation of the event table.
   .cacheFormat <- 18L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
