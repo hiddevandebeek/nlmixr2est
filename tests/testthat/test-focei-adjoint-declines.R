@@ -79,7 +79,20 @@ nmTest({
     .skipDisc()
     .d <- .theo()
     .decline(.base, .d, "the adjoint gradient needs fast = TRUE", fast = FALSE)
-    .decline(.base, .d, "outerTrustHessian = \"analytic\" without the sweep Hessian is not covered", outerTrustHessian = "analytic")
+    .decline(
+      .base,
+      .d,
+      "outerTrustHessian = \"analytic\" without the sweep Hessian is not covered",
+      outerTrustHessian = "analytic"
+    )
+    # trust with the sweep Hessian serving: the adjoint gradient is no longer declined for it
+    .decline(
+      .base,
+      .d,
+      "outerTrustHessian = \"analytic\" without the sweep Hessian is not covered",
+      outerOpt = "trust",
+      outerTrustHessian = "analytic"
+    )
     .decline(.base, .d, "AGQ or Laplace (nAGQ > 0) is not covered", nAGQ = 3L)
     .decline(.base, .d, "detHessian = \"conditional\" is not covered", detHessian = "conditional")
   })
