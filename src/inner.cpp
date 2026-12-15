@@ -23502,6 +23502,8 @@ static int lapHSweepRun(const arma::mat &ebes, const std::vector<double> &thVals
   nmAdjJacSet(S.fn, S.n, (int)S.row.size(), S.row.data(), S.col.data());
   nmAdjJac2Set(S.val.data(), (int)S.h2.size() / 4, S.h2.data(), S.dim[0], S.dim[1], S.dim[2], S.dim[3]);
   nmAdjPairSet(S.tan.data(), par.data(), NULL, neta, S.nz, S.neq, S.dim[1], S.dim[2], 2);
+  // the tangent rows are the blocks of the states' layout: the sweep runs on n-vectors per block (n x n inverse per step)
+  if (nmAdjXComb != NULL) nmAdjPairSet(S.tan.data(), NULL, NULL, neta, S.nz, S.nz, 0, 0, 3);
   nmAdjLayoutSwap(op, reg.lay);   // liblsoda with its steps recorded; every state of the solve is a base state
   const bool chkOn = nmAdjCheckSet != NULL && nmAdjCheckStat != NULL;
   if (chkOn) nmAdjCheckSet(S.chk.data(), S.chkPar.data(), neta, S.nz);
