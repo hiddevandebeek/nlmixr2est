@@ -173,7 +173,7 @@
       .adjList <- if (!is.null(am$adj)) {
         .a <- .foceiAdjointSetup(am, ui)
         if (!is.null(.a) && !is.null(am$adj$lap)) {
-          c(.a, list(lapKap = am$adj$lap$kap, lapCens = am$adj$lap$cens))
+          c(.a, list(lapKap = am$adj$lap$kap, lapCens = am$adj$lap$cens, lapHand = isTRUE(am$adj$lap$hand)))
         } else {
           .a
         }
@@ -986,17 +986,18 @@ rxUiGet.foceiOuter <- function(x, ...) {
     .why <- if (is.null(.am)) .foceiAnalyticWhy$detail else "the adjoint companion did not build"
     if (is.null(.why)) .why <- "the adjoint model build declined"
   }
-  # the gradient reads only S_eta,dir: build the minimal second-order grid unless a consumer reads
-  # theta-theta curvature (conditional Hessians, the VAE, or the analytic outer Hessian of outerOpt =
-  # "trust"/"nlminb"/a custom function; ll() has no analytic outer Hessian).  A Hessian consumer may
-  # keep the minimal grid only when the sweep Hessian serves it (.foceiHessianSweepPlan).
+  # the grid is decided once, here, from facts known at model-build time: the gradient reads only
+  # S_eta,dir, so the minimal second-order grid is built unless a consumer reads theta-theta curvature
+  # (conditional Hessians, the VAE, or the analytic outer Hessian of outerOpt = "trust"/"nlminb"/a
+  # custom function; ll() reads none from this model).  A trust fit may keep the minimal grid only when
+  # the sweep Hessian serves it (.foceiHessianSweepPlan); otherwise main's Hessian needs the full grid.
   .plan <- .foceiHessianSweepPlan(.ui, .caller, .dirLL)
-  .sweepOk <- .plan$ask && is.null(.plan$why)
+  .planOk <- .plan$ask && is.null(.plan$why)
   .min <- identical(.caller, "focei") &&
     !identical(rxode2::rxGetControl(.ui, "detHessian", "focei"), "conditional") &&
-    (!identical(rxode2::rxGetControl(.ui, "innerHessian", "focei"), "conditional") || .sweepOk) &&
-    (!.foceiOuterWantsHessian(.ui) || .third || .sweepOk)
-  .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = .min)
+    (!identical(rxode2::rxGetControl(.ui, "innerHessian", "focei"), "conditional") || .planOk) &&
+    (!.foceiOuterWantsHessian(.ui) || !is.null(.dirLL) || .planOk)
+  .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = !is.null(.dirLL), minimal = .min)
   # trust on a model the sweep does not cover: the full grid and main's exact Hessian, said once
   if (.min && is.null(.dirLL) && .plan$ask && !is.null(.am) && is.null(.am$hs)) {
     .plan$why <- paste0(

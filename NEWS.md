@@ -11,6 +11,33 @@
 
 ## Performance
 
+- FOCEI and Laplace with an analytic gradient: a subject whose mode is past the standardized-eta bound (`resetEtaP`) also
+  starts its inner optimization from the mode extrapolated with d eta-hat / d theta, when that step is itself in bound.
+
+- Laplace / `ll()` fits with `fast = TRUE` (and the conditional inner Hessian): the second-order inner model integrates each
+  pair of etas once instead of in both orders (5 states and 4 etas: 75 states instead of 105), so the inner Hessian at the
+  mode takes fewer operations; the Hessian is the same.
+
+- Laplace objective (`est = "laplace"`): fewer solves per evaluation.  With `adjointGrad = TRUE` the inner optimization
+  starts from the mode extrapolated with the gradient's d eta-hat / d theta and from the subject's exact inner Hessian of
+  the last evaluation, so the second-order inner model is solved once per subject, at the mode, instead of twice.  An
+  `ll()` fit no longer solves the model at eta = 0 for a residual variance it does not use.
+  `fit$env$nInnerSolves` counts the subject solves.
+
+- Laplace adjoint (`adjointGrad = TRUE`, `est = "laplace"`): the set-up no longer writes out, optimizes and compiles the
+  log-density's derivatives that the forward model and the second-order inner model only output.  The forward model
+  leaves L, its eta derivatives and kappa, and the second-order inner model its Hessian columns, to the engine, which
+  evaluates the log-density on jets at each observation from the solved states and their sensitivities (the Jacobian
+  companion already did).  A model the jets do not cover (an `if` block, a variable exponent, `sin()`, censored
+  observations) keeps the written-out lines, decided at set-up.
+- The Laplace adjoint gradient (`adjointGrad = TRUE` with `est = "laplace"`) no longer compiles the Jacobian companion of
+  its backward sweep.  A C function now forms the companion's entries at run time from one list of first derivatives of
+  the model, evaluated on forward jets along the Cholesky directions of the inner Hessian weights, so the model build
+  skips the symbolic expansion and its compile (theophylline with combined error: 41 s to 39 s; warfarin PK/PD: 118-127 s
+  to 81-83 s) and the gradient agrees with the compiled companion to 1e-10 or better in the whole vector (single small
+  elements to 1e-9 at solver tolerance 1e-10).  `options(nlmixr2est.laplaceJet = FALSE)` and the constructs the list does
+  not cover (more than 8 etas, an initial value that reads another state) keep the compiled companion.
+
 - FOCE/FOCEI objective as the Lagrangian at the computed mode (`options(nlmixr2est.objLagrangian)`; on by default where a gradient
   without the exact-Hessian eta polish is used, i.e. `adjointGrad = TRUE` and `fast = TRUE` with `etaPolish = "none"`).  A
   computed inner mode eta* + delta leaves the log-determinant term a first-order error (d pi / d eta) delta, the start-dependent
@@ -505,7 +532,7 @@
   `impmapControl(covCrossLegs = 4)` (or `impCovControl(covCrossLegs = 4)` for
   `setCov(fit, "imp")`) restores the four-point form (#1696).
 - `foceiControl(sensPrune = TRUE)` (default `getOption("nlmixr2est.sensPrune",
-  FALSE)`) leaves structurally zero sensitivity states, such as the depot's
+  fast)`, so on for `fast = TRUE`) leaves structurally zero sensitivity states, such as the depot's
   sensitivity to clearance, out of the inner and outer sensitivity models of a
   FOCEi-family fit.  The objective and gradients are unchanged to solver
   tolerance.  It needs an rxode2 whose `.rxSens()` has `prune=` and has no

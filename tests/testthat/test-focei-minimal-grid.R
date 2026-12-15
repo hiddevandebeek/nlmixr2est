@@ -277,6 +277,7 @@ nmTest({
 
   test_that("the analytic outer Hessian keeps the full grid, gradient-only optimizers the minimal one", {
     skip_if_not_installed("symengine")
+    skip_if_no_sens_subset()
     .n <- function(.ctl) {
       .ui <- nlmixr2(.mgModel)
       .ui <- rxode2::rxUiDecompress(.ui)

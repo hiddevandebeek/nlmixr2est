@@ -2361,6 +2361,8 @@
     (!isTRUE(third) ||
       is.function(get0(".rxSensSymGrid3", asNamespace("rxode2"))))
   .minAsked <- minimal
+  # (an ll() model's sweep runs over its own contracted model, not this one)
+  .hsAsk <- !isTRUE(third) && isTRUE(tryCatch(.foceiHessianSweepPlan(ui)$ask, error = function(e) FALSE))
   .key <- tryCatch(
     paste0(
       rxUiGet.foceiModelDigest(list(ui)),
@@ -2380,7 +2382,7 @@
       if (isTRUE(third) && order >= 2L) "|f3",
       if (isTRUE(llik)) "|llk",
       if (minimal) "|min",
-      if (minimal && .foceiHessianSweepPlan(ui)$ask) paste0("|hs", .foceiHessianSweepDoses(ui)),
+      if (minimal && .hsAsk) paste0("|hs", .foceiHessianSweepDoses(ui)),
       if (!is.null(adj)) {
         paste(c("|adj", adj$adjTheta, adj$type, adj$scale, unlist(adj$facts), adj$focei), collapse = ",")
       }
@@ -2459,14 +2461,17 @@
       # right.  Bailing on the empty expansion made every such model fall back to finite
       # differences.
       .s1 <- .nmRxSens(.s, .mfDirs)
-      if (length(.st) > 0L && length(.s1) == 0L) {
+      # (sensPrune leaves every state out when none of them depends on the directions: that expansion is
+      # empty by design, and the symbolic derivatives below are then exact)
+      if (length(.st) > 0L && length(.s1) == 0L && !(isTRUE(.s$..nmSensPrune) && length(.s$..sensZero) > 0L)) {
         return(.foceiAnalyticNote("no state sensitivities"))
       }
       # 2nd order (model f-directions only): the expensive expansion.  order = 1 skips it
       # entirely -- no 2nd-order state-sensitivity compartments, no f2/rvar2 chains.
       # modeled f()/alag()/rate()/dur(): the dose jumps need rxode2 to know the pair layout
       .dosed <- length(.foceiAnalyticDoseVars(.s)) > 0L
-      if (.dosed && minimal && !.foceiSymDoseOk()) {
+      # (the sweep Hessian runs a dosed model on the full grid)
+      if (.dosed && minimal && (!.foceiSymDoseOk() || .hsAsk)) {
         minimal <- FALSE
       }
       .etaM <- .mfDirs[startsWith(.mfDirs, "ETA_")]
@@ -2648,9 +2653,9 @@
       ) {
         .k3 <- c(.e3, setdiff(.mfDirs, .e3))
         .s3 <- if (minimal) {
-          rxode2::.rxSens(.s, .k3, .e3, .e3, symmetric = TRUE)
+          .nmRxSens(.s, .k3, .e3, .e3, prune = FALSE, symmetric = TRUE)
         } else {
-          rxode2::.rxSens(.s, .e3, .e3, .k3)
+          .nmRxSens(.s, .e3, .e3, .k3, prune = FALSE)
         }
         .P3 <- expand.grid(i = .e3, j = .e3, k = .k3, stringsAsFactors = FALSE)
         .o3 <- function(.v) match(.v, .k3)
@@ -2923,7 +2928,7 @@
       )
       # the sweep Hessian's companion of the minimal model
       # (a modeled dosing modifier keeps the full grid; the sweep then runs on it: its z is the leading block there too)
-      .hs <- if (!isTRUE(third) && (minimal || (.minAsked && .dosed)) && .foceiHessianSweepPlan(ui)$ask) {
+      .hs <- if ((minimal || (.minAsked && .dosed)) && .hsAsk) {
         tryCatch(
           .foceiHessianSweepBody(.modTxt, .st, .mfDirs, .fDirs, .covMap, .sigTh, .foceiHessianSweepDoses(ui)),
           error = function(e) NULL
