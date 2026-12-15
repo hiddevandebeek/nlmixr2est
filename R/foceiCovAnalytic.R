@@ -2353,8 +2353,7 @@
   llik = .foceiOuterLlik(ui),
   minimal = FALSE,
   adj = NULL,
-  unify = NULL,
-  sweepJumps = FALSE
+  unify = NULL
 ) {
   order <- as.integer(order)
   minimal <- isTRUE(minimal) &&
@@ -2385,7 +2384,6 @@
       if (isTRUE(llik)) "|llk",
       if (minimal) "|min",
       if (minimal && .hsAsk && .foceiHessianSweepServes(ui)) paste0("|hs", .foceiHessianSweepDoses(ui)),
-      if (isTRUE(sweepJumps)) "|sj",
       if (!is.null(adj)) {
         paste(c("|adj", adj$adjTheta, adj$type, adj$scale, unlist(adj$facts), adj$focei), collapse = ",")
       },
@@ -2958,15 +2956,10 @@
             .fDirs,
             .covMap,
             .sigTh,
-            .foceiHessianSweepDoses(ui),
-            facts = if (isTRUE(sweepJumps)) rxode2::rxGetControl(ui, "adjointDataFacts", NULL)
+            .foceiHessianSweepDoses(ui)
           ),
           error = function(e) NULL
         )
-        # a dosing modifier that reads a direction: the sweep model doses the tangent states of that direction too
-        if (isTRUE(sweepJumps) && length(.hs$doseLines)) {
-          .modTxt <- paste(c(.modTxt, .hs$doseLines), collapse = "\n")
-        }
       }
       # adjointGrad: the first-order model becomes its adjoint expansion
       .adj <- NULL

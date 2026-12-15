@@ -33707,6 +33707,9 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
   std::vector<int> ok2((size_t)ns, 0);
   std::vector<arma::mat> Q0((size_t)ns);
   HsCtx X2{&g, op, &pop2, &pre2, &ok2, &gam, &del, &Q0, pop, true};
+  // the sweep model's own event-sensitivity shape (the dose jumps of its tangent states): a sweep model in a slot of
+  // its own (an adjointGrad fit) is not the one the gradient's batch installed
+  OdeSwapEsBatch esBatch(hsSlotOf(g));
   {
     struct Reg {
       rx_solving_options *op; int lay[16];

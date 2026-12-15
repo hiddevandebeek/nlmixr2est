@@ -145,81 +145,68 @@ nmTest({
     .expectSame(.both(.m, .w))
   })
 
+  # a PK model whose dosing modifier line(s) `dose` read thetas / etas (`ini` declares them first): the gradient and the whole
+  # sweep Hessian (every row and column, the dosing modifiers' too) against the forward route's gradient and the central
+  # difference of the gradient
+  .dosed <- function(dose, ini, dat = .theo()) {
+    .m <- eval(parse(
+      text = sprintf(
+        "function() {
+          ini({ tka <- 0.45; tcl <- 1; tv <- 3.45; %s; eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7 })
+          model({ ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)
+            %s
+            d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center
+            cp <- center / v; cp ~ add(add.sd) })
+        }",
+        ini,
+        dose
+      )
+    ))
+    .r <- .both(.m, dat)
+    expect_true(is.matrix(.r$adj$h))
+    .expectSame(.r)
+    invisible(.r)
+  }
+  .infused <- function(rate) {
+    .d <- .theo()
+    .d$RATE <- ifelse(.d$EVID == 1, rate, 0)
+    .d
+  }
+
   test_that("an eta in a dosing modifier (the adjoint runs)", {
     .skipAdj()
-    .m <- eval(parse(
-      text = "function() {
-        ini({ tka <- 0.45; tcl <- 1; tv <- 3.45; tf <- 0.4; eta.cl ~ 0.3; eta.f ~ 0.1; add.sd <- 0.7 })
-        model({ ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv)
-          f(depot) <- 1 / (1 + exp(-(tf + eta.f)))
-          d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center
-          cp <- center / v; cp ~ add(add.sd) })
-      }"
-    ))
-    .r <- .both(.m, .theo())
-    expect_gt(attr(.r$adj$g, "nAdjSeeded"), 0L)
-    expect_equal(.r$adj$g$gradient, .r$fwd$g$gradient[names(.r$adj$g$gradient)], tolerance = 1e-6)
+    # (the mu-referenced theta of the bioavailability: its row and column carry the second-order jumps)
+    .dosed("f(depot) <- 1 / (1 + exp(-(tf + eta.f)))", "tf <- 0.4; eta.f ~ 0.1")
+    .dosed("f(depot) <- 1 / (1 + exp(-(tf + eta.f)))", "tf <- 0.4; eta.f ~ 0.1", .infused(160))
   })
 
   test_that("a bioavailability and a lag of thetas alone", {
     .skipAdj()
-    .m <- eval(parse(
-      text = "function() {
-        ini({ tka <- 0.45; tcl <- 1; tv <- 3.45; tf <- 0.4; tlag <- -1; eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7 })
-        model({ ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)
-          f(depot) <- 1 / (1 + exp(-tf)); alag(depot) <- exp(tlag)
-          d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center
-          cp <- center / v; cp ~ add(add.sd) })
-      }"
-    ))
-    # a lag time that reads a theta: the sweep declines (it would leave the row of tlag at zero); the gradient holds
-    .r <- .both(.m, .theo())
-    expect_gt(attr(.r$adj$g, "nAdjSeeded"), 0L)
-    expect_equal(.r$adj$g$gradient, .r$fwd$g$gradient[names(.r$adj$g$gradient)], tolerance = 1e-6)
-    expect_type(.r$adj$h, "character")
+    .dosed("f(depot) <- 1 / (1 + exp(-tf)); alag(depot) <- exp(tlag)", "tf <- 0.4; tlag <- -1")
+    .dosed("f(depot) <- 1 / (1 + exp(-tf)); alag(depot) <- exp(tlag)", "tf <- 0.4; tlag <- -1", .infused(160))
   })
 
   test_that("a bioavailability of a theta alone: the sweep Hessian has its row and column", {
     .skipAdj()
-    .m <- eval(parse(
-      text = "function() {
-        ini({ tka <- 0.45; tcl <- 1; tv <- 3.45; tf <- 0.4; eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7 })
-        model({ ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)
-          f(depot) <- 1 / (1 + exp(-tf))
-          d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center
-          cp <- center / v; cp ~ add(add.sd) })
-      }"
-    ))
-    .r <- .both(.m, .theo())
-    expect_true(is.matrix(.r$adj$h))
+    .r <- .dosed("f(depot) <- 1 / (1 + exp(-tf))", "tf <- 0.4")
     expect_gt(max(abs(.r$adj$h[4, ])), 0)
-    .expectSame(.r)
   })
 
-  test_that("a modeled duration and a modeled rate of thetas: the sweep declines, the gradient holds", {
+  test_that("a lag time of a theta, of an eta: bolus and infusion", {
     .skipAdj()
-    .mk <- function(mod) {
-      eval(parse(
-        text = sprintf(
-          "function() {
-            ini({ tka <- 0.45; tcl <- 1; tv <- 3.45; tm <- -0.5; eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7 })
-            model({ ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)
-              %s
-              d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center
-              cp <- center / v; cp ~ add(add.sd) })
-          }",
-          mod
-        )
-      ))
-    }
+    .dosed("alag(depot) <- exp(tlag)", "tlag <- -1")
+    .dosed("alag(depot) <- exp(tlag + eta.l)", "tlag <- -1; eta.l ~ 0.1")
+    .dosed("alag(depot) <- exp(tlag + eta.l)", "tlag <- -1; eta.l ~ 0.1", .infused(160))
+  })
+
+  test_that("a modeled duration and a modeled rate of a theta, of an eta", {
+    .skipAdj()
     .d <- .theo()
     .d$RATE <- ifelse(.d$EVID == 1, -2, 0)
-    .r <- .both(.mk("dur(depot) <- exp(tm)"), .d)
-    expect_equal(.r$adj$g$gradient, .r$fwd$g$gradient[names(.r$adj$g$gradient)], tolerance = 1e-6)
-    expect_type(.r$adj$h, "character")
+    .dosed("dur(depot) <- exp(tm)", "tm <- -0.5", .d)
+    .dosed("dur(depot) <- exp(tm + eta.m)", "tm <- -0.5; eta.m ~ 0.1", .d)
     .d$RATE <- ifelse(.d$EVID == 1, -1, 0)
-    .r <- .both(.mk("rate(depot) <- 100 * exp(tm)"), .d)
-    expect_equal(.r$adj$g$gradient, .r$fwd$g$gradient[names(.r$adj$g$gradient)], tolerance = 1e-6)
-    expect_type(.r$adj$h, "character")
+    .dosed("rate(depot) <- 100 * exp(tm)", "tm <- -0.5", .d)
+    .dosed("rate(depot) <- 100 * exp(tm + eta.m)", "tm <- -0.5; eta.m ~ 0.1", .d)
   })
 })

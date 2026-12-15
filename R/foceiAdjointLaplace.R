@@ -681,12 +681,9 @@ attr(rxUiGet.foceiOuterSweep, "rstudio") <- emptyenv()
   if (is.null(.why) && (.covScaled || as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) > 1L)) {
     .why <- "a covariate coefficient in closed form or adaptive quadrature is not covered with adjointGrad"
   }
-  if (is.null(.why)) {
-    .why <- .foceiHessianSweepAdjDoseWhy(ui)
-  }
   .am <- NULL
   if (is.null(.why)) {
-    .am <- .foceiAnalyticAugModelDirs(ui, .dir$dirs, minimal = TRUE, sweepJumps = TRUE)
+    .am <- .foceiAnalyticAugModelDirs(ui, .dir$dirs, minimal = TRUE)
     .why <- if (is.null(.am) || is.null(.am$hs)) {
       "the sweep model did not build"
     } else if (is.null(.foceiHessianSweepSetup(.am))) {
