@@ -23305,13 +23305,13 @@ struct LapHSweepSetup {
   std::vector<int> row, col, val, h2, dim, tan, blk, chk, chkPar;
 };
 static LapHSweepSetup _lapHS;
-// the reversal check's tangent map: [l + neta * c], the state holding d x_c / d eta_l
 // the blocks of the base states: a tangent along eta of a tangent state is a second-order state past the base states
 // (an eta in a dosing modifier): such an entry is no block's copy of a base state
 static void lapHBlkMap(LapHSweepSetup &S) {
   S.blk = S.tan;
   for (int &t : S.blk) if (t >= S.nz) t = -1;
 }
+// the reversal check's tangent map: [l + neta * c], the state holding d x_c / d eta_l
 static void lapHChkMap(LapHSweepSetup &S) {
   S.chk.assign((size_t)S.neta * S.nz, -1);
   S.chkPar.resize((size_t)S.neta);
