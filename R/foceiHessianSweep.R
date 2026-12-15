@@ -535,6 +535,28 @@
   txt
 }
 
+#' The parameters of a model text: the names it reads and never assigns
+#'
+#' What `rxode2::rxModelVars(txt)$params` gives for the plain texts of the generated models (assignments,
+#' `d/dt()`, `(0)` initial values, dosing modifiers, `param()`), without translating the whole text.
+#' @param txt model text, `THETA_n_` form
+#' @return character vector
+#' @noRd
+.foceiTextParams <- function(txt) {
+  .ex <- tryCatch(parse(text = txt, keep.source = FALSE), error = function(e) NULL)
+  if (is.null(.ex)) {
+    return(rxode2::rxModelVars(txt)$params)
+  }
+  .lhs <- character(0)
+  for (.e in .ex) {
+    if (is.call(.e) && length(.e) == 3L && as.character(.e[[1L]])[1L] %in% c("=", "<-", "~")) {
+      .l <- .e[[2L]]
+      .lhs <- c(.lhs, if (is.call(.l)) c(as.character(.l[[1L]]), all.vars(.l)) else as.character(.l))
+    }
+  }
+  setdiff(all.vars(.ex), .lhs)
+}
+
 # compiled companions, kept for the session
 .foceiHessianSweepCompCache <- new.env(parent = emptyenv())
 
