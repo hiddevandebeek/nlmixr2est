@@ -18370,6 +18370,36 @@ static void outerSweepRegister(const List &model) {
     odeSwapRegister(odeSlotOuterCov, "outerSweep", model["outerSweep"], &rxOuterCov);
   }
 }
+// a bundle carries its events FD model (a lazy one is a NULL entry)
+static inline bool predNoLhsPresent_(List &model) {
+  return model.containsElementNamed("predNoLhs") && !Rf_isNull(model["predNoLhs"]);
+}
+
+// register the events FD model of the bundle for the finite-difference fallback;
+// a bundle that builds it on request (eventsFdLazy) leaves it out when no fit reads it
+static void foceiRegisterPredNoLhs_(List &model) {
+  if (!predNoLhsPresent_(model)) {
+    if (model.containsElementNamed("eventsFdLazy")) {
+      op_focei.canDoFD = false;
+      return;
+    }
+    stop(_("focei cannot be run without 'predNoLhs'"));
+  }
+  RObject noLhs;
+  if (model.containsElementNamed("predNoLhsLlik")) {
+    noLhs = model["predNoLhsLlik"];
+  } else {
+    noLhs = model["predNoLhs"];
+  }
+  if (!odeSwapRegister(odeSlotPred, "pred", noLhs, &rxPred)) {
+    stop(_("focei cannot be run without rxode2 'predNoLhs'"));
+  }
+  op_focei.canDoFD = true;
+  // Locate rx_pred_ in the predNoLhs lhs (AR(1) lag defs may precede it).
+  int _ip = odeSwapLhsIndex(odeSlotPred, "rx_pred_");
+  op_focei.predNoLhsOffset = (_ip < 0) ? 0 : _ip;
+}
+
 //' Fit/Evaluate FOCEi
 //'
 //' This shouldn't be called directly.
@@ -18520,28 +18550,7 @@ Environment foceiFitCpp_(Environment e){
         }
         outerSweepRegister(model);
       }
-      if (model.containsElementNamed("eventsFdLazy") && (!model.containsElementNamed("predNoLhs") ||
-                                                        Rf_isNull(model["predNoLhs"]))) {
-        // the events FD model is built on request and nothing in this fit reads it
-        op_focei.canDoFD = false;
-      } else if (model.containsElementNamed("predNoLhs")) {
-        RObject noLhs;
-        if (model.containsElementNamed("predNoLhsLlik")) {
-          noLhs = model["predNoLhsLlik"];
-        } else {
-          noLhs = model["predNoLhs"];
-        }
-        if (odeSwapRegister(odeSlotPred, "pred", noLhs, &rxPred)) {
-          op_focei.canDoFD = true;
-          // Locate rx_pred_ in the predNoLhs lhs (AR(1) lag defs may precede it).
-          int _ip = odeSwapLhsIndex(odeSlotPred, "rx_pred_");
-          op_focei.predNoLhsOffset = (_ip < 0) ? 0 : _ip;
-        } else {
-          stop(_("focei cannot be run without rxode2 'predNoLhs'"));
-        }
-      } else {
-        stop(_("focei cannot be run without 'predNoLhs'"));
-      }
+      foceiRegisterPredNoLhs_(model);
       // est="impmap": load the theta-sensitivity model (peer of rxInner/rxPred)
       // and record its ODE state count + the lhs offset of the first
       // d(f)/d(theta) output rx__sens_rx_pred__BY_THETA_1___.
@@ -19242,7 +19251,7 @@ RObject vaeInnerSetup_(Environment e) {
   NumericVector initPar = foceiSetup_(inner, _dataSav, _thetaIni, _mixIdx, _thetaFixed, _skipCov,
                                       _rxInv, _lower, _upper, _etaMat, _control);
   // predNoLhs -> finite-difference event sensitivities
-  if (model.containsElementNamed("predNoLhs") && !Rf_isNull(model["predNoLhs"])) {
+  if (predNoLhsPresent_(model)) {
     RObject noLhs = model.containsElementNamed("predNoLhsLlik") ? model["predNoLhsLlik"] : model["predNoLhs"];
     if (odeSwapRegister(odeSlotPred, "pred", noLhs, &rxPred)) {
       op_focei.canDoFD = true;
