@@ -3271,11 +3271,12 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
       unlist(lapply(seq_len(.neta), function(.j) paste0("rx__d2pred_", seq_len(.j), "_", .j, "__=0")))
     )
   } else {
-    for (.j in seq_len(.neta)) {
-      for (.i in seq_len(.j)) {
-        .lines <- c(.lines, paste0("rx__d2pred_", .i, "_", .j, "__=", .toRx(.g2(.pred, .etaVars[.i], .etaVars[.j]))))
-      }
-    }
+    # upper triangle i<=j; the text of the second derivatives is written once for all of them, their common
+    # sub-expressions (the residual SD's zero guard repeats in every term) as temporaries
+    .ij <- do.call(rbind, lapply(seq_len(.neta), function(.j) cbind(i = seq_len(.j), j = .j)))
+    .ex <- lapply(seq_len(nrow(.ij)), function(.k) .g2(.pred, .etaVars[.ij[.k, 1L]], .etaVars[.ij[.k, 2L]]))
+    .sh <- rxode2:::.rxSeShare(.ex, "rx_expr_h")
+    .lines <- c(.lines, .sh$defs, paste0("rx__d2pred_", .ij[, 1L], "_", .ij[, 2L], "__=", .sh$text))
   }
   .s$..HdEta2 <- .lines
   if (conditional) {

@@ -2532,6 +2532,15 @@
         force(.l)
         rxode2::rxFromSE(.l)
       }
+      # the large second-order expressions: their text is written once all are known, with their common sub-expressions
+      # shared (the expanded text of each repeats the residual SD's zero guard); until then a token.  (Not the
+      # first-order columns: the adjoint expansion reads those as text.)
+      .later <- list()
+      .toRxL <- function(.l) {
+        force(.l)
+        .later[[length(.later) + 1L]] <<- .l
+        sprintf("@@SE%d@@", length(.later))
+      }
       # state-sensitivity chains only for model directions .mfDirs (a sigma or covariate-reuse
       # direction contributes no integrated state chain -- sigma has d(state)/dsigma=0, and a
       # covariate direction's columns are emitted by scaling below, not via .g1/.g2).
@@ -2630,7 +2639,7 @@
       .fL2 <- c(
         vapply(
           which(.p2mod),
-          function(.r) .emitPair("rx_f2_", .P2$i[.r], .P2$j[.r], function(.a, .b) .toRx(.g2(.pred, .a, .b)), .fDirs),
+          function(.r) .emitPair("rx_f2_", .P2$i[.r], .P2$j[.r], function(.a, .b) .toRxL(.g2(.pred, .a, .b)), .fDirs),
           character(1)
         ),
         vapply(which(!.p2mod), function(.r) .emitPair("rx_f2_", .P2$i[.r], .P2$j[.r], NULL, .fDirs), character(1))
@@ -2683,7 +2692,7 @@
               .P3$i[.r],
               .P3$j[.r],
               .P3$k[.r],
-              .toRx(.g3(.pred, .P3$i[.r], .P3$j[.r], .P3$k[.r]))
+              .toRxL(.g3(.pred, .P3$i[.r], .P3$j[.r], .P3$k[.r]))
             )
           },
           character(1)
@@ -2740,7 +2749,7 @@
           vapply(
             which(.pr2mod),
             function(.r) {
-              .emitPair("rx_rvar2_", .P2r$i[.r], .P2r$j[.r], function(.a, .b) .toRx(.g2(.rvar, .a, .b)), dirs)
+              .emitPair("rx_rvar2_", .P2r$i[.r], .P2r$j[.r], function(.a, .b) .toRxL(.g2(.rvar, .a, .b)), dirs)
             },
             character(1)
           ),
@@ -2791,17 +2800,17 @@
           }
           .sigL <- c(
             .sigL,
-            paste0("rx_rsig_", .n, "_=", .toRx(.dRs)),
+            paste0("rx_rsig_", .n, "_=", .toRxL(.dRs)),
             vapply(
               dirs[!(dirs %in% .covDirs)],
-              function(.p) paste0("rx_rsig1_", .n, "_", .p, "=", .toRx(.g1(.dRs, .p))),
+              function(.p) paste0("rx_rsig1_", .n, "_", .p, "=", .toRxL(.g1(.dRs, .p))),
               character(1)
             ),
             vapply(.covDirs, function(.cd) .emitScaled1(paste0("rx_rsig1_", .n, "_"), "", .cd), character(1)),
             vapply(
               .sigTh[.sigTh >= .n],
               function(.n2) {
-                paste0("rx_rsig2_", .n, "_", .n2, "=", .toRx(.Dn(.dRs, paste0("THETA_", .n2, "_"))))
+                paste0("rx_rsig2_", .n, "_", .n2, "=", .toRxL(.Dn(.dRs, paste0("THETA_", .n2, "_"))))
               },
               character(1)
             )
@@ -2904,6 +2913,8 @@
       if (is.null(.pastLines)) {
         .pastLines <- character(0)
       }
+      # (the temporaries of the shared text follow the lines they read: after the prediction)
+      .shared <- rxode2:::.rxSeShare(.later)
       .modTxt <- paste(
         c(
           .baseOde,
@@ -2916,6 +2927,7 @@
           .lcc$lines,
           .foceiLinCmtCarryPad(ui, .s),
           paste0("rx_predf_=", .toRx(.pred)),
+          .shared$defs,
           .fL1,
           .fL2,
           .f3L,
@@ -2926,6 +2938,9 @@
         ),
         collapse = "\n"
       )
+      for (.k in rev(seq_along(.later))) {
+        .modTxt <- sub(sprintf("@@SE%d@@", .k), .shared$text[.k], .modTxt, fixed = TRUE)
+      }
       # the sweep Hessian's companion of the minimal model
       # (a modeled dosing modifier keeps the full grid; the sweep then runs on it: its z is the leading block there too)
       .hs <- if ((minimal || (.minAsked && .dosed)) && .hsAsk && .foceiHessianSweepServes(ui)) {
