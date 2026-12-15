@@ -4228,16 +4228,6 @@ static void conditionalInnerScore(FoceiInnerResult &result, double value,
   }
 }
 
-// The second-order model's output row at a record: its Hessian columns come from the jets when the model leaves
-// them to the engine (the columns of the model are zeros then)
-bool hessJetLoad(const List &l);   // foceiJet.cpp
-void hessJetObs(int id, double t, const double *y, double *d2);
-static bool _hessJetOn = false;
-static inline void hess2Lhs(int id, double t, double *y, double *lhs) {
-  odeLhs(rxHess2, id, t, y, lhs);
-  if (_hessJetOn) hessJetObs(id, t, y, lhs + op_focei.predHess2Offset);
-}
-
 // One observation's terms of the exact eta Hessian H, from the second-order
 // model's lhs at that row (and, for the conditional model, its score in
 // result).  False when the conditional partials are not finite.
@@ -4310,7 +4300,7 @@ static bool calcModelEtaHessian(double *eta, int id, focei_ind *fInd,
     if (!obs2 && !op_focei.hess2AllRows) continue;        // observations only
     double curT2 = getTime(kk2, ind);
     lhsWalkRecord(ind, jj, lhsWalk);
-    hess2Lhs(_rxId, curT2, getOpIndSolve(op, ind, jj), lhs);
+    odeLhs(rxHess2, _rxId, curT2, getOpIndSolve(op, ind, jj), lhs);
     // a dose row: the eta-space carry advanced through the record
     if (obs2 && !hess2ObsAdd(ind, kk2, ne, lhs, H, conditional, result)) return false;
   }
@@ -9333,7 +9323,6 @@ struct FoceiGradPooledSetup : OuterCols {
   int lsCens = -1, lsCt = -1;
   std::vector<int> lsType, lsSrc, lsScale;
   int lapKap = -1, lapCens = -1;
-  bool lapHand = false;   // an endpoint is a hand-written ll() density
 
   // Sibling augmented model: the order-2 gradient model is `*this`, the order-1 AGQ node
   // model is colsNode.  (ll() differences through `innerHess2`, whose rx__d2pred_ block is
@@ -9441,10 +9430,6 @@ static void gradPooledHsViewBuild(const FoceiGradPooledSetup &G) {
 // -- can install a setup without a fit env to hang it on.
 // A compiled companion's dydt, resolved by name from its `trans` vector and bound to the solve
 // (its assignFuns); nullptr when it is not there
-t_dydt lapJetLoad(const List &l, bool hess);   // foceiJet.cpp: the companion on jets (hess: the sweep Hessian's)
-int lapJetNVal(t_dydt companion);    // its value outputs (0: none; the companion in use must be the jets')
-void lapJetObs(int id, double t, const double *y, double *out, bool kappa);
-bool lapJetLastFlat();   // the observation lapJetObs read last is a constant of the objective (protected arithmetic)
 static t_dydt companionDydt(const CharacterVector &tr) {
   if (tr.size() < 20) return nullptr;
   const char *lib = CHAR(STRING_ELT(tr, 0));
@@ -9485,8 +9470,7 @@ static void loadGradPooledSetupHsCols(List st, FoceiGradPooledSetup &G) {
 // The sweep Hessian's companion model (hsTrans), when rxode2 has the engine entry points
 static void loadGradPooledSetupSweep(List st, FoceiGradPooledSetup &G) {
   if (!st.containsElementNamed("hsTrans") || !nmAdjSweepEngineOk()) return;
-  const bool hsJet = st.containsElementNamed("hsJet") && !Rf_isNull((SEXP) st["hsJet"]);
-  G.hsFn = hsJet ? lapJetLoad(as<List>(st["hsJet"]), true) : companionDydt(as<CharacterVector>(st["hsTrans"]));
+  G.hsFn = companionDydt(as<CharacterVector>(st["hsTrans"]));
   G.hsN = as<int>(st["hsN"]); G.hsNz = as<int>(st["hsNz"]); G.hsNeq = as<int>(st["hsNeq"]);
   G.hsRow = _ivFrom(st["hsRow"]); G.hsCol = _ivFrom(st["hsCol"]); G.hsVal = _ivFrom(st["hsVal"]);
   G.hsH2 = _ivFrom(st["hsH2"]); G.hsDim = _ivFrom(st["hsDim"]); G.hsTan = _ivFrom(st["hsTan"]);
@@ -9511,7 +9495,6 @@ static void loadGradPooledSetupAdjLap(List st, FoceiGradPooledSetup &G) {
   if (!st.containsElementNamed("lapKap") || Rf_length(st["lapKap"]) != 1) return;
   G.lapKap = as<int>(st["lapKap"]);
   if (st.containsElementNamed("lapCens") && Rf_length(st["lapCens"]) == 1) G.lapCens = as<int>(st["lapCens"]);
-  G.lapHand = st.containsElementNamed("lapHand") && as<bool>(st["lapHand"]);
   G.lapOn = G.lapKap >= 0 && G.adjNout == (G.lapCens >= 0 ? 3 * G.neta + 6 : G.neta + 2);
 }
 // The adjoint gradient's layout (adjType), when rxode2 has the engine entry points
@@ -9521,8 +9504,7 @@ static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
   G.adjNbase = as<int>(st["adjNbase"]); G.adjNout = as<int>(st["adjNout"]); G.adjNp = as<int>(st["adjNp"]);
   G.adjMethod = as<int>(st["adjMethod"]);
   G.adjRefuseAll = st.containsElementNamed("adjRefuseAll") && as<int>(st["adjRefuseAll"]) != 0;
-  G.adjJacFn = Rf_isNull((SEXP) st["adjJet"]) ? companionDydt(as<CharacterVector>(st["adjTrans"])) :
-    lapJetLoad(as<List>(st["adjJet"]), false);
+  G.adjJacFn = companionDydt(as<CharacterVector>(st["adjTrans"]));
   G.adjJacN = as<int>(st["adjN"]);
   G.adjJacRow = _ivFrom(st["adjJacRow"]); G.adjJacCol = _ivFrom(st["adjJacCol"]);
   G.adjJacVal = _ivFrom(st["adjJacVal"]);
@@ -18635,7 +18617,6 @@ Environment foceiFitCpp_(Environment e){
       op_focei.hess2LinCmt = false;
       op_focei.hess2Neq = 0;
       op_focei.hess2Nlhs = 0;
-      _hessJetOn = false;
       lapHRegister(model);
       if (model.containsElementNamed("innerHess2")) {
         RObject h2 = model["innerHess2"];
@@ -18662,8 +18643,6 @@ Environment foceiFitCpp_(Environment e){
               (hasRxCens(getRxSolve_()) || hasRxLimit(getRxSolve_()))) {
             op_focei.predHess2Offset = -1;
           }
-          _hessJetOn = op_focei.predHess2Offset >= 0 && model.containsElementNamed("innerHess2Jet") &&
-            !Rf_isNull((SEXP) model["innerHess2Jet"]) && hessJetLoad(as<List>(model["innerHess2Jet"]));
           // inner-loop hess2 solves swap in their own event-sensitivity shape
           nmForceSerial = odeSwapHasEs(odeSlotHess2) &&
             (op_focei.predHess2Offset >= 0 || op_focei.conditionalHess2Offset >= 0);
@@ -19212,7 +19191,6 @@ RObject vaeInnerSetup_(Environment e) {
   // into the exact-Hessian branch against a model that is not loaded here.
   // foceiFitCpp_ resets this for the same reason; do it on this entry too.
   op_focei.predHess2Offset = -1;
-  _hessJetOn = false;
   op_focei.conditionalHess2Offset = -1;
   op_focei.varianceHess2Offset = -1;
   op_focei.hess2AllRows = false;
@@ -21343,8 +21321,7 @@ static bool outerETransClamped(const VaeOuterE &E, int nobs) {
 // outerSolveFill and the adjoint seed callback.
 static bool outerReadE(int slot, rx_solve *rx, rx_solving_options *op, rx_solving_options_ind *ind,
                        int _rxId, rxSolveF *fns, const OuterCols &C, int neta, int nobs, double *lhs,
-                       VaeOuterE &E, const std::function<void(int, const double *)> *extra = NULL,
-                       const std::function<void(double, const double *, double *)> *fill = NULL) {
+                       VaeOuterE &E, const std::function<void(int, const double *)> *extra = NULL) {
   // pooled table -> THIS model's CMT basis (no-op when it is itself the pool)
   OdeSwapCmtScope _cmtScope(slot, op, ind);
   iniSubjectE(_rxId, 1, ind, op, rx, fns->update_inis);
@@ -21361,7 +21338,6 @@ static bool outerReadE(int slot, rx_solve *rx, rx_solving_options *op, rx_solvin
       E.cs.set_size(C.cs.size());
       for (size_t c = 0; c < C.cs.size(); ++c) E.cs[c] = lhs[C.cs[c]];
     }
-    if (fill) (*fill)(curT, getOpIndSolve(op, ind, q), lhs);
     outerReadRow(C, neta, ko, lhs, E);
     if (extra) (*extra)(ko, lhs);
     ko++;
@@ -21935,7 +21911,6 @@ struct AdjSub {
   // censored fit: (f, r, df/deta, dr/deta, kappa_f, kappa_r) per observation; the censored density's partials
   arma::mat cz, rho;
   std::vector<char> isCens; // observations scored by the censored density
-  std::vector<char> flatJ;  // Laplace on jets: the constant observations the read-back found (as lapFlatObs does)
   std::shared_ptr<OdeSwapCmtScope> cmtHold;
 };
 // What a seeded solve is for: eta-hat's gradient (q Hessian-row sets and the gradient set in one backward pass),
@@ -22716,7 +22691,7 @@ static bool llHblockFill(bool useHess2, const FoceiGradPooledSetup &G,
       int kk = getIndIx(ind, q);
       double curT = getTime(kk, ind);
       lhsWalkRecord(ind, q, lhsWalk);
-      hess2Lhs(_rxId, curT, getOpIndSolve(op, ind, q), lhs);
+      odeLhs(rxHess2, _rxId, curT, getOpIndSolve(op, ind, q), lhs);
       if (getIndEvid(ind, kk) != 0) continue;            // dose rows: solve advanced only
       int r = 0;                                         // rx__d2pred_ order: j outer, i<=j
       for (int jc = 0; jc < neta; ++jc)
@@ -22822,33 +22797,6 @@ static void lapCensObs(const FoceiGradPooledSetup &G, rx_solving_options_ind *in
     ko++;
   }
 }
-// The Laplace model's outputs L, a_k, kappa are not computed by the
-// forward model when the companion is on jets: the jets of the observation give them (lapJetObs()).  The function
-// writes them into the model's lhs row where the read-back finds them; empty without them.
-static std::function<void(double, const double *, double *)> lapObsFill(const FoceiGradPooledSetup &G, int id, bool kappa = true) {
-  if (!G.lapOn || lapJetNVal(G.adjJacFn) == 0) return nullptr;
-  return [&G, id, kappa](double t, const double *y, double *lhs) {
-    const int ne = G.neta;
-    double jo[10];
-    lapJetObs(id, t, y, jo, kappa);
-    lhs[G.predf] = jo[0];
-    for (size_t d = 0; d < G.f1.size(); ++d) lhs[G.f1[d]] = jo[1 + G.fDirIdx[d]];
-    lhs[G.lapKap] = jo[1 + ne];
-  };
-}
-// The constant observations of a subject read on jets, as lapFlatObs finds them with the protections off: the jets'
-// own flat test, or a value that is not finite (a censored observation is never one)
-static void lapFlatJetsCens(AdjSub &S) {
-  for (size_t o = 0; o < S.flatJ.size() && o < S.isCens.size(); ++o) if (S.isCens[o]) S.flatJ[o] = 0;
-}
-static void lapFlatJetsFinish(const OuterCols &G, const VaeOuterE &E, AdjSub &S) {
-  if (S.flatJ.size() != (size_t)E.f.n_elem) return;
-  for (size_t o = 0; o < S.flatJ.size(); ++o) {
-    bool fin = R_FINITE(E.f[o]);
-    for (size_t d = 0; fin && d < G.f1.size(); ++d) fin = R_FINITE(E.a(o, G.fDirIdx[d]));
-    S.flatJ[o] = S.flatJ[o] || !fin;
-  }
-}
 static bool lapReadBack(int cSub, int nobs, const AdjCtx &X, AdjSub &S) {
   const FoceiGradPooledSetup &G = *X.G;
   (*X.pre)[(size_t)cSub] = 0;
@@ -22860,26 +22808,14 @@ static bool lapReadBack(int cSub, int nobs, const AdjCtx &X, AdjSub &S) {
   S.kap.zeros(nobs);
   if (G.lapCens >= 0) S.cz.zeros(nobs, 4 + 2 * G.neta);
   std::vector<double> lhs((size_t)std::max(op_focei.vaeOuterNlhs, odeSwapNlhs(odeSlotOuter)));
-  bool jFlat = false;   // (the jets' own flat test of the observation just filled)
-  const std::function<void(double, const double *, double *)> fill0 = lapObsFill(G, cSub);
-  S.flatJ.assign(fill0 ? (size_t)nobs : 0, 0);
   std::function<void(int, const double *)> grab = [&](int ko, const double *l) {
     S.kap[ko] = l[G.lapKap];
-    if ((size_t)ko < S.flatJ.size()) S.flatJ[ko] = jFlat;
     for (arma::uword c = 0; c < S.cz.n_cols; ++c) S.cz(ko, c) = l[G.lapCens + (int)c];
     if (ko == 0)
       for (size_t p = 0; p < G.adjScale.size(); ++p) if (G.adjType[p] == 2) S.csVal[p] = l[G.adjScale[p]];
   };
-  const std::function<void(double, const double *, double *)> fill = [&](double t, const double *y, double *l) {
-    fill0(t, y, l);
-    jFlat = lapJetLastFlat();
-  };
-  const bool read = outerReadE(odeSlotOuter, rx, X.op, ind, cSub, &rxVaeOuter, G, G.neta, nobs, lhs.data(), E, &grab,
-                               fill0 ? &fill : NULL);
-  lapFlatJetsFinish(G, E, S);
-  if (!read) return false;
+  if (!outerReadE(odeSlotOuter, rx, X.op, ind, cSub, &rxVaeOuter, G, G.neta, nobs, lhs.data(), E, &grab)) return false;
   if (G.lapCens >= 0) lapCensObs(G, ind, nobs, E, S);
-  lapFlatJetsCens(S);
   (*X.pre)[(size_t)cSub] = 1;
   // the endpoint (CMT) basis of this model while the engine sweeps: a model that shares the pool with a larger
   // one reads its endpoint switch (rxEq(CMT, n)) in its own numbering, which the companion's output gradients
@@ -22937,21 +22873,16 @@ static const std::vector<char> &lapFlatOf(int cSub) {
 static inline bool lapIsFlat(const std::vector<char> &flat, int o) {
   return (size_t)o < flat.size() && flat[(size_t)o];
 }
-// a hand-written ll() endpoint whose outputs the jets read
-static bool lapHandOnJets(const FoceiGradPooledSetup &G) { return G.lapHand && lapJetNVal(G.adjJacFn) > 0; }
 // Can every observation of the subject be seeded?  A refusal is a kink (lapKink): a constant of the objective whose
 // generated derivatives are not zero, or a log-density or derivative that is not finite or beyond 1e10.
-// (hand: lapHandOnJets.)
 static bool lapObsSeedable(int cSub, int nobs, const VaeOuterE &E, const AdjSub &S, const std::vector<char> &flat,
-                           bool dbg, bool hand) {
+                           bool dbg) {
   for (int o = 0; o < nobs; ++o) {
     if (lapIsFlat(flat, o)) {
       // a constant of the objective has no derivatives; where the generated ones are not zero under the protected
       // arithmetic (a 0 / 0 a symbolic cancellation left in one term only), the objective as computed is not the
       // density's and has no gradient to give
-      // (the run-time outputs read the written density's derivatives as zero there, the objective's generated
-      // ones are not: a hand-written ll() constant observation is declined as the compiled outputs decline it)
-      if (!hand && arma::abs(E.a.row(o)).max() == 0.0 && S.kap[o] == 0.0) continue;
+      if (arma::abs(E.a.row(o)).max() == 0.0 && S.kap[o] == 0.0) continue;
       op_focei.lapKink = 1;
       if (dbg) REprintf("[lapAdj] subject %d: a constant observation with derivatives that are not zero\n", cSub);
       return false;
@@ -23043,7 +22974,7 @@ static int lapCb0Seed(int cSub, int nobs, int nBase, int np, double *outSeed, co
   if (!lapSeedRead(cSub, nobs, nBase, np, X, plain, dbg)) return -1;
   const VaeOuterE &E = (*X.Es)[(size_t)cSub];
   const std::vector<char> &flat = lapFlatOf(cSub);
-  if (!lapObsSeedable(cSub, nobs, E, S, flat, dbg, lapHandOnJets(*X.G))) return -1;
+  if (!lapObsSeedable(cSub, nobs, E, S, flat, dbg)) return -1;
   lapSeedAll(S, flat, neta, nRow, nSet, sets, nobs, G.adjNout, outSeed);
   // the Laplace gradient itself: the weights of the model are Hn^-1 / 2, so the Hessian-row adjoints on the model
   // states are the combination Hn of the log-determinant adjoints the last set carries on the tangent blocks
@@ -23106,8 +23037,7 @@ static int lapCb0(int cSub, int pass, int nPrev, const double *grad, int nobs, i
 // not come back finite and unchanged.
 static void lapFlatObs(const OuterCols &G, int neta, rx_solving_options *op, int nsub,
                        const std::vector<VaeOuterE> &Es, const std::vector<AdjSub> *S,
-                       std::vector<std::vector<char> > &flat, int slot = odeSlotOuter, rxSolveF *fns = &rxVaeOuter,
-                       const FoceiGradPooledSetup *lap = nullptr) {
+                       std::vector<std::vector<char> > &flat, int slot = odeSlotOuter, rxSolveF *fns = &rxVaeOuter) {
   struct Off {
     int z, l, p;
     Off() : z(rx->safeZero), l(rx->safeLog), p(rx->safePow) { rx->safeZero = rx->safeLog = rx->safePow = 0; }
@@ -23133,8 +23063,7 @@ static void lapFlatObs(const OuterCols &G, int neta, rx_solving_options *op, int
         same = R_FINITE(l[G.f1[d]]) && l[G.f1[d]] == E.a(ko, G.fDirIdx[d]);
       fl[(size_t)ko] = !same;
     };
-    const std::function<void(double, const double *, double *)> fill = lap ? lapObsFill(*lap, i, false) : nullptr;
-    outerReadE(slot, rx, op, ind, i, fns, G, neta, E.nobs, neqGuard.lhs(), E2, &grab, fill ? &fill : NULL);
+    outerReadE(slot, rx, op, ind, i, fns, G, neta, E.nobs, neqGuard.lhs(), E2, &grab);
   }
 }
 // Does `flat` differ from the constant observations the seeds left out (`ref`)?
@@ -23658,22 +23587,6 @@ static void lapAdjSubject(const FoceiGradPooledSetup &G, const AdjSub &Si, const
     if (gradWantEtaP) eP.col(nth + k) = Si.Hi * (-(dOi * eta));
   }
 }
-// The constant observations of every subject: on jets the read-back has them; else the protections-off read
-static void lapFlatFound(const FoceiGradPooledSetup &G, int nsub, rx_solving_options *op,
-                         const std::vector<VaeOuterE> &Es, const std::vector<AdjSub> &S,
-                         std::vector<std::vector<char> > &flat) {
-  if (!G.lapOn || lapJetNVal(G.adjJacFn) == 0) {
-    lapFlatObs(G, G.neta, op, nsub, Es, &S, flat, odeSlotOuter, &rxVaeOuter, &G);
-    return;
-  }
-  flat.assign((size_t)nsub, std::vector<char>());
-  for (int i = 0; i < nsub; ++i) {
-    const VaeOuterE &E = Es[(size_t)i];
-    const std::vector<char> &fj = S[(size_t)i].flatJ;
-    if (E.nobs > 0 && (int)E.f.n_elem == E.nobs && (int)E.a.n_rows == E.nobs && (int)fj.size() == E.nobs)
-      flat[(size_t)i] = fj;
-  }
-}
 // One Laplace adjoint solve: the missing inner Hessians, the solve and sweep, then the constant observations it
 // found in flat.  The site that declined (0: none)
 static int lapAdjSolveOnce(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &ebes,
@@ -23684,7 +23597,7 @@ static int lapAdjSolveOnce(const FoceiGradPooledSetup &G, const std::vector<doub
   int site = lapMissingH(G, thVals, ebes, Oi, cores, op, nsub, G.neta, miss);
   if (site == 0) site = adjSolve(G, thVals, ebes, Oi, cores, op, nsub, G.neta, Es, S, mode);
   for (AdjSub &Si : S) Si.cmtHold.reset();
-  if (site == 0) lapFlatFound(G, nsub, op, Es, S, flat);
+  if (site == 0) lapFlatObs(G, G.neta, op, nsub, Es, &S, flat, odeSlotOuter, &rxVaeOuter);
   return site;
 }
 // The Laplace adjoint solve (again when the constant observations are not the ones the seeds left out: the first

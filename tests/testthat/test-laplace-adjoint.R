@@ -801,30 +801,7 @@ nmTest({
     expect_true(all(abs(.g$adj$gradient[c("wcl", "wv")]) > 1e-8))
   })
 
-  # the Jacobian companion as an operation list evaluated on jets (.foceiLapJetComp()) against the compiled one
-  .jetAndCompiled <- function(mod, dat) {
-    .one <- function(on) {
-      withr::local_options(list(nlmixr2est.laplaceJet = on))
-      # unpruned: the layout tables of the two companions are compared entry by entry
-      .f <- .fit(mod, dat, TRUE, sensPrune = FALSE)
-      .g <- nlmixr2ObjGrad(.f, theta = .f$theta * 1.02, omega = .f$omega * 1.1)
-      expect_gt(attr(.g, "nAdjSeeded"), 0L)
-      list(g = .g, s = .f$env$.foceiGradPooledSetup)
-    }
-    list(jet = .one(TRUE), compiled = .one(FALSE))
-  }
-  .expectJetIsCompiled <- function(r) {
-    expect_false(is.null(r$jet$s$adjJet))
-    expect_null(r$compiled$s$adjJet)
-    expect_equal(r$jet$g$objective, r$compiled$g$objective, tolerance = 1e-10)
-    # the two companions integrate the same system: they differ by the solver noise only
-    expect_equal(r$jet$g$gradient, r$compiled$g$gradient, tolerance = 1e-7)
-    # the same entries: the layout tables name the same rows and columns
-    .ent <- function(s) sort(unique(paste(s$adjJacRow, s$adjJacCol)))
-    expect_true(all(.ent(r$compiled$s) %in% .ent(r$jet$s)))
-  }
-
-  test_that("the companion on jets gives the compiled companion's gradient (combined error, bolus and infusion)", {
+  test_that("the compiled companion gives the forward gradient (combined error, bolus and infusion)", {
     .skipAdj()
     .comb <- function() {
       ini({
@@ -857,15 +834,15 @@ nmTest({
       transform(.b, TIME = 5.1, AMT = 60, EVID = 1, CMT = 1),
       transform(.b, TIME = 3.3, AMT = 50, EVID = 1, CMT = 2, RATE = 20)
     )
-    .expectJetIsCompiled(.jetAndCompiled(.comb, .d[order(.d$ID, .d$TIME, -.d$EVID), ]))
+    .expectAdjIsFwd(.grads(.comb, .d[order(.d$ID, .d$TIME, -.d$EVID), ]))
   })
 
-  test_that("the companion on jets gives the compiled companion's gradient (ll() count endpoint)", {
+  test_that("the compiled companion gives the forward gradient (ll() count endpoint)", {
     .skipAdj()
-    .expectJetIsCompiled(.jetAndCompiled(.poisMod, .poisData()))
+    .expectAdjIsFwd(.grads(.poisMod, .poisData()))
   })
 
-  test_that("a model the jet list does not cover keeps the compiled companion", {
+  test_that("a model with sin() in the ODE: the compiled companion gives the forward gradient", {
     .skipAdj()
     .sin <- function() {
       ini({
@@ -889,6 +866,5 @@ nmTest({
     }
     .g <- .grads(.sin, nlmixr2data::theo_sd)
     .expectAdjIsFwd(.g)
-    expect_null(.g$f1$env$.foceiGradPooledSetup$adjJet)
   })
 })

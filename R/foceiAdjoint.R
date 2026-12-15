@@ -543,11 +543,9 @@
 #' @param pastLines delay() history lines
 #' @param split `.foceiAdjointSplit()`
 #' @param outs names of the seeded outputs (`NULL`: the kernel's f, R and their eta derivatives)
-#' @param jet `function(base, params)` building the Jacobian companion as a list evaluated on jets
-#'   (`.foceiLapJetComp()`), or `NULL`; when it returns `NULL` the model is expanded and the companion compiled
 #' @return list(text, ...) the expansion's metadata, or the reason it declines (character)
 #' @noRd
-.foceiAdjointBody <- function(modTxt, st, mfDirs, dose, pastLines, split, outs = NULL, jet = NULL) {
+.foceiAdjointBody <- function(modTxt, st, mfDirs, dose, pastLines, split, outs = NULL) {
   modTxt <- .foceiUnbracket(modTxt)
   dose <- .foceiUnbracket(dose)
   .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
@@ -627,39 +625,29 @@
     .outs <- c("rx_predf_", "rx_rvarf_", paste0("rx_f1_", mfDirs), paste0("rx_rvar1_", mfDirs))
   }
   .mv <- rxode2::rxModelVars(paste(.rev, collapse = "\n"))
-  .jc <- if (!is.null(jet)) jet(.mv$state, rxode2::rxModelVars(modTxt)$params)
-  if (is.null(.jc)) {
-    .x <- rxode2::.rxAdjointExpand(
-      .mv,
-      .cs,
-      slots = FALSE,
-      vjp = FALSE,
-      jac = FALSE,
-      stiff = isTRUE(.nmRxFun(".rxAdjointMethodStiff")("liblsodaadj")),
-      outputs1 = vapply(.outs, .outRhs, character(1))
-    )
-    .h <- .x$jacComp$h2
-    if (is.null(.x$jacComp) || is.null(.h) || !length(.h$nb) || !identical(.h$nOutAll, length(.outs))) {
-      return("the adjoint expansion has no output gradients")
-    }
-    # the Jacobian companion: its entries, and its second table (the output gradients and, for a dosing
-    # modifier or initial condition, their rows)
-    .jc <- list(
-      text = .foceiUnbracket(.x$jacComp$text),
-      row = .x$jacComp$row,
-      col = .x$jacComp$col,
-      val = .x$jacComp$val,
-      h2 = as.integer(rbind(.h$row, .h$u, .h$r, .h$val)),
-      h2dim = as.integer(c(.h$nb, .h$nh, .h$nOut))
-    )
-  } else {
-    # the model as the expansion writes it: the marker of the sweep's layout, subject-constant terms as statements
-    .hz <- .nmRxFun(".rxAdjointHoist")(
-      c(.rev, sprintf("rx__adjVjp_%d_%d__=0", length(.cs), .jc$mask)),
-      unique(c(.mv$params, .cs))
-    )
-    .x <- list(text = paste(c(.hz$defs, .hz$lines), collapse = "\n"), st = .mv$state)
+  .x <- rxode2::.rxAdjointExpand(
+    .mv,
+    .cs,
+    slots = FALSE,
+    vjp = FALSE,
+    jac = FALSE,
+    stiff = isTRUE(.nmRxFun(".rxAdjointMethodStiff")("liblsodaadj")),
+    outputs1 = vapply(.outs, .outRhs, character(1))
+  )
+  .h <- .x$jacComp$h2
+  if (is.null(.x$jacComp) || is.null(.h) || !length(.h$nb) || !identical(.h$nOutAll, length(.outs))) {
+    return("the adjoint expansion has no output gradients")
   }
+  # the Jacobian companion: its entries, and its second table (the output gradients and, for a dosing
+  # modifier or initial condition, their rows)
+  .jc <- list(
+    text = .foceiUnbracket(.x$jacComp$text),
+    row = .x$jacComp$row,
+    col = .x$jacComp$col,
+    val = .x$jacComp$val,
+    h2 = as.integer(rbind(.h$row, .h$u, .h$r, .h$val)),
+    h2dim = as.integer(c(.h$nb, .h$nh, .h$nOut))
+  )
   if (!setequal(.x$st, .base)) {
     return("adjoint base-state layout mismatch")
   }
@@ -734,13 +722,7 @@
   .lhs <- rxode2::rxModelVars(am$augMod)$lhs
   .cs <- rep(NA_integer_, length(.a$type))
   .cs[.a$type == 2L] <- match(.a$cs, .lhs)
-  .jet <- .a$jacComp$jet
-  .comp <- if (is.null(.jet)) {
-    .foceiHessianSweepCompanion(am, .a$jacComp$text)
-  } else {
-    .jet <- .foceiLapJetBind(.jet, rxode2::rxModelVars(am$augMod)$params)
-    list(trans = "", n = .jet$n)
-  }
+  .comp <- .foceiHessianSweepCompanion(am, .a$jacComp$text)
   if (is.null(.comp) || is.null(.comp$trans) || is.null(.comp$n) || anyNA(.cs[.a$type == 2L])) {
     return(NULL)
   }
@@ -759,7 +741,6 @@
     adjChkPar = as.integer(.a$chkPar),
     adjBlk = as.integer(.a$blk),
     adjTrans = .comp$trans,
-    adjJet = .jet,
     adjN = .comp$n,
     adjJacRow = as.integer(.a$jacComp$row),
     adjJacCol = as.integer(.a$jacComp$col),

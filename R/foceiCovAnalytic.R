@@ -2943,16 +2943,32 @@
       }
       # the sweep Hessian's companion of the minimal model
       # (a modeled dosing modifier keeps the full grid; the sweep then runs on it: its z is the leading block there too)
-      .hs <- if ((minimal || (.minAsked && .dosed)) && .hsAsk && .foceiHessianSweepServes(ui)) {
-        tryCatch(
-          .foceiHessianSweepBody(.modTxt, .st, .mfDirs, .fDirs, .covMap, .sigTh, .foceiHessianSweepDoses(ui)),
+      .hs <- NULL
+      if ((minimal || (.minAsked && .dosed)) && .foceiHessianSweepServes(ui)) {
+        .hs <- tryCatch(
+          .foceiHessianSweepBody(
+            .modTxt,
+            .st,
+            .mfDirs,
+            .fDirs,
+            .covMap,
+            .sigTh,
+            .foceiHessianSweepDoses(ui)
+          ),
           error = function(e) NULL
         )
       }
       # adjointGrad: the first-order model becomes its adjoint expansion
       .adj <- NULL
       if (!is.null(adj)) {
-        .adj <- .foceiAdjointBody(.modTxt, .st, .mfDirs, .dose, .pastLines, adj)
+        .adj <- .foceiAdjointBody(
+          .modTxt,
+          .st,
+          .mfDirs,
+          .dose,
+          .pastLines,
+          adj
+        )
         if (is.character(.adj)) {
           return(.foceiAnalyticNote(.adj))
         }

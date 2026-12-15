@@ -1,7 +1,7 @@
 nmTest({
-  # The Laplace adjoint gradient with its Jacobian companion on jets (.foceiLapJetComp()) against the compiled
-  # companion (options(nlmixr2est.laplaceJet = FALSE)), at solver tolerance 1e-10: one case per construct the jets
-  # have to carry.  Both routes must run (no subject refused or sent to the finite difference).
+  # The Laplace adjoint gradient (the compiled Jacobian companion) against the forward gradient, at solver tolerance
+  # 1e-10: one case per construct.  The adjoint must run (no subject refused or sent to the finite difference), and
+  # the sweep Hessian must be the finite difference of the gradient.
   .skipAdj <- function() {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
@@ -43,10 +43,9 @@ nmTest({
     .d$EVID[.d$EVID == 101] <- 1L
     .d
   }
-  # one fit per route; the gradient at a point away from the estimates, the messages of the jet fit
+  # one fit per route; the gradient at a point away from the estimates, the messages of the fit
   .both <- function(mod, dat, cores = 1L) {
     .one <- function(on) {
-      withr::local_options(list(nlmixr2est.laplaceJet = on))
       .acc <- new.env()
       .acc$msg <- character(0)
       .f <- withCallingHandlers(
@@ -59,7 +58,7 @@ nmTest({
             covMethod = "",
             calcTables = FALSE,
             fast = TRUE,
-            adjointGrad = TRUE,
+            adjointGrad = on,
             etaPolish = "none",
             sigdig = 8,
             maxOuterIterations = 0L,
@@ -75,23 +74,23 @@ nmTest({
       .g <- nlmixr2ObjGrad(.f, theta = .f$theta * 1.02, omega = .f$omega * 1.1)
       list(g = .g, s = .f$env$.foceiGradPooledSetup, msg = .acc$msg)
     }
-    list(jet = .one(TRUE), compiled = .one(FALSE))
+    list(adj = .one(TRUE), fwd = .one(FALSE))
   }
-  # The limit: at solver tolerance 1e-10 the two routes differ by solver noise, up to 2.3e-7 depending on the case and
-  # the platform.  It shrinks with the tolerance (a moving covariate: 1.0e-7 at 1e-10, 9e-10 at 1e-12), and each route
-  # is as far from its own 1e-13 solution as from the other.
+  # The limit: the adjoint and the forward gradient integrate different systems at solver tolerance 1e-10, so they
+  # differ by solver noise (a moving covariate: 1.0e-7 at 1e-10).
   .expectSame <- function(r, tolerance = 1e-6) {
-    expect_false(is.null(r$jet$s$adjJet))
-    expect_null(r$compiled$s$adjJet)
-    expect_gt(attr(r$jet$g, "nAdjSeeded"), 0L)
-    expect_length(grep("adjointGrad:", r$jet$msg, fixed = TRUE, value = TRUE), 0L)
-    expect_equal(r$jet$g$objective, r$compiled$g$objective, tolerance = 1e-9)
-    .a <- r$jet$g$gradient
-    .b <- r$compiled$g$gradient
+    expect_false(is.null(r$adj$s$adjTrans))
+    expect_gt(attr(r$adj$g, "nAdjSeeded"), 0L)
+    expect_equal(attr(r$fwd$g, "nAdjSeeded"), 0L)
+    expect_length(grep("adjointGrad:", r$adj$msg, fixed = TRUE, value = TRUE), 0L)
+    expect_equal(r$adj$g$objective, r$fwd$g$objective, tolerance = 1e-6)
+    .a <- r$adj$g$gradient
+    .b <- r$fwd$g$gradient[names(.a)]
+    expect_true(all(is.finite(.a)))
     expect_lt(max(abs(.a - .b)) / max(abs(.b)), tolerance)
   }
 
-  test_that("censored observations (M3, M4) and a limit (M2): the jets give the compiled gradient", {
+  test_that("censored observations (M3, M4) and a limit (M2): the compiled adjoint gives the forward gradient", {
     .skipAdj()
     .d <- .theo()
     .lo <- .d$EVID == 0 & .d$DV < 1.5
@@ -106,7 +105,7 @@ nmTest({
     .expectSame(.both(.mod(), .d2))
   })
 
-  test_that("a sweep without weights (the inner Hessian recomputed) keeps the jet route", {
+  test_that("a sweep without weights (the inner Hessian recomputed) gives the forward gradient", {
     .skipAdj()
     withr::local_envvar(NLMIXR2EST_LAP_H_RECALC = "1")
     .d <- .theo()
@@ -141,12 +140,12 @@ nmTest({
     .expectSame(.both(.ic, .d))
   })
 
-  test_that("four threads give the one-thread gradient, jets and compiled alike", {
+  test_that("four threads give the one-thread gradient, adjoint and forward alike", {
     .skipAdj()
     .a <- .both(.mod(), .theo(), cores = 1L)
     .b <- .both(.mod(), .theo(), cores = 4L)
     .expectSame(.b)
-    expect_equal(.b$jet$g$gradient, .a$jet$g$gradient, tolerance = 1e-9)
+    expect_equal(.b$adj$g$gradient, .a$adj$g$gradient, tolerance = 1e-9)
   })
 
   test_that("two fits in a row with different models, an interrupted fit, and a fit after it: each gradient is its own", {
@@ -155,7 +154,6 @@ nmTest({
     .p <- .both(.mod(err = "cp ~ add(add.sd) + prop(prop.sd)", sd = "add.sd <- 0.7; prop.sd <- 0.1"), .theo())
     .expectSame(.p)
     # the first fit's gradient again, after the second fit loaded its own list
-    withr::local_options(list(nlmixr2est.laplaceJet = TRUE))
     .f <- suppressMessages(suppressWarnings(nlmixr2(
       .mod(),
       .theo(),
@@ -199,51 +197,61 @@ nmTest({
     )
     .g2 <- nlmixr2ObjGrad(.f, theta = .f$theta * 1.02, omega = .f$omega * 1.1)
     expect_equal(.g2$gradient, .g1$gradient, tolerance = 1e-12)
-    expect_equal(.g1$gradient, .a$compiled$g$gradient, tolerance = 1e-8)
+    expect_equal(.g1$gradient, .a$adj$g$gradient, tolerance = 1e-8)
   })
-  # the one-sweep outer Hessian (control$hessian() of an outerOpt that calls it at the start point): jets against the
-  # compiled companion, the same fn() calls on both routes
+  # the one-sweep outer Hessian (control$hessian() of an outerOpt that calls it at the start point), and the central
+  # difference of the gradient there
   .hess <- function(mod, dat, nocb = FALSE) {
-    .one <- function(on) {
-      withr::local_options(list(nlmixr2est.laplaceJet = on, nlmixr2est.outerHessianSweep = TRUE))
-      .st <- new.env()
-      .probe <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
-        fn(par)
-        fn(par)
-        .st$h <- tryCatch(control$hessian(par), error = function(e) conditionMessage(e))
-        list(x = par, par = par, convergence = 0L, message = "", objective = 0)
-      }
-      .rx <- list(method = "liblsoda", atol = 1e-10, rtol = 1e-10, atolSens = 1e-10, rtolSens = 1e-10)
-      if (nocb) {
-        .rx$covsInterpolation <- "nocb"
-      }
-      .f <- suppressMessages(suppressWarnings(nlmixr2(
-        mod,
-        dat,
-        "laplace",
-        laplaceControl(
-          print = 0L,
-          covMethod = "",
-          calcTables = FALSE,
-          fast = TRUE,
-          adjointGrad = TRUE,
-          etaPolish = "none",
-          sigdig = 10,
-          maxInnerIterations = 300L,
-          outerOpt = .probe,
-          rxControl = do.call(rxode2::rxControl, .rx)
-        )
-      )))
-      list(h = .st$h, s = .f$env$.foceiGradPooledSetup)
+    withr::local_options(list(nlmixr2est.outerHessianSweep = TRUE))
+    .st <- new.env()
+    .probe <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+      fn(par)
+      fn(par)
+      .st$h <- tryCatch(control$hessian(par), error = function(e) conditionMessage(e))
+      .d <- 1e-4 * pmax(1, abs(par))
+      .st$fd <- vapply(
+        seq_along(par),
+        function(.j) {
+          .e <- replace(numeric(length(par)), .j, .d[.j])
+          fn(par + .e)
+          .gp <- gr(par + .e)
+          fn(par - .e)
+          .gm <- gr(par - .e)
+          (.gp - .gm) / (2 * .d[.j])
+        },
+        numeric(length(par))
+      )
+      list(x = par, par = par, convergence = 0L, message = "", objective = 0)
     }
-    list(jet = .one(TRUE), compiled = .one(FALSE))
+    .rx <- list(method = "liblsoda", atol = 1e-10, rtol = 1e-10, atolSens = 1e-10, rtolSens = 1e-10)
+    if (nocb) {
+      .rx$covsInterpolation <- "nocb"
+    }
+    .f <- suppressMessages(suppressWarnings(nlmixr2(
+      mod,
+      dat,
+      "laplace",
+      laplaceControl(
+        print = 0L,
+        covMethod = "",
+        calcTables = FALSE,
+        fast = TRUE,
+        adjointGrad = TRUE,
+        etaPolish = "none",
+        sigdig = 10,
+        maxInnerIterations = 300L,
+        outerOpt = .probe,
+        rxControl = do.call(rxode2::rxControl, .rx)
+      )
+    )))
+    list(h = .st$h, fd = .st$fd, s = .f$env$.foceiGradPooledSetup)
   }
-  # (the limit: see .expectSame())
-  .expectSameH <- function(r, tolerance = 1e-6) {
-    expect_true(is.matrix(r$jet$h) && is.matrix(r$compiled$h))
-    expect_false(is.null(r$jet$s$hsJet))
-    expect_null(r$compiled$s$hsJet)
-    expect_lt(max(abs(r$jet$h - r$compiled$h)) / max(abs(r$compiled$h)), tolerance)
+  # (the sweep's companion is compiled; the limit: the central difference of the gradient, step 1e-4)
+  .expectSameH <- function(r, tolerance = 1e-3) {
+    expect_true(is.matrix(r$h))
+    expect_false(is.null(r$s$hsTrans))
+    expect_equal(r$h, t(r$h), tolerance = 1e-8)
+    expect_lt(max(abs(r$h - r$fd)) / max(abs(r$fd)), tolerance)
   }
   .sink <- function() {
     # four etas; add.sd read by an ODE (it keeps its states); an initial value with a theta; a theta read only by cp
@@ -257,7 +265,7 @@ nmTest({
     )
   }
 
-  test_that("outer Hessian on jets: four etas, odd thetas, covariate (locf, nocb), ss = 2", {
+  test_that("outer Hessian: four etas, odd thetas, covariate (locf, nocb), ss = 2", {
     .skipAdj()
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
     .d <- .theo()
@@ -279,7 +287,7 @@ nmTest({
     .expectSameH(.hess(.sink(), .s[order(.s$ID, .s$TIME, -.s$EVID), ]))
   })
 
-  test_that("outer Hessian on jets: one eta, censoring, a t error", {
+  test_that("outer Hessian: one eta, censoring, a t error", {
     .skipAdj()
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
     .m1 <- eval(parse(
@@ -299,7 +307,7 @@ nmTest({
     .expectSameH(.hess(.mod(err = "cp ~ add(add.sd) + dt(5)"), .theo()))
   })
 
-  test_that("outer Hessian on jets: a Bernoulli and a negative binomial ll()", {
+  test_that("outer Hessian: a Bernoulli and a negative binomial ll()", {
     .skipAdj()
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
     .ll <- function(par, ll) {
@@ -329,11 +337,10 @@ nmTest({
         sep = "; "
       )
     )
-    # (the compiled companion's trigamma terms are good to about 1e-6 only: the jets are the exact ones)
-    .expectSameH(.hess(.n, .d), tolerance = 1e-4)
+    .expectSameH(.hess(.n, .d), tolerance = 1e-2)
   })
 
-  test_that("outer Hessian: a compartment switched off (EVID = 2) is declined on both routes, with a reason", {
+  test_that("outer Hessian: a compartment switched off (EVID = 2) is declined, with a reason", {
     .skipAdj()
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
     .d <- .theo()
@@ -344,7 +351,6 @@ nmTest({
     .o$TIME <- .o$TIME + 0.01
     .d <- rbind(.d, .o)
     .r <- .hess(.mod(), .d[order(.d$ID, .d$TIME), ])
-    expect_true(is.character(.r$jet$h))
-    expect_true(is.character(.r$compiled$h))
+    expect_true(is.character(.r$h))
   })
 })
