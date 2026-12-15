@@ -24767,6 +24767,10 @@ static void adjSubjectEtaP(const FoceiGradPooledSetup &G, const AdjSub &S, const
 static bool adjRouteDeclined(const FoceiGradPooledSetup &G, bool isAgq, bool fullDet) {
   return G.adjOn && (isAgq || fullDet || G.nLam > 0 || _etaPolish != 0 || gradAtPredicted);
 }
+// where FOCE's Newton solve is kept for the adjoint route
+static AdjKeep *adjKeepPtr(const FoceiGradPooledSetup &G, AdjKeep &adjKeep) {
+  return G.adjOn ? &adjKeep : nullptr;
+}
 // the fit's own ODE tolerance serves the per-subject finite difference of the adjoint route's refused subjects
 static void outerFdFitTolSet(const FoceiGradPooledSetup &G) {
   op_focei.outerFdFitTol = G.adjOn ? 1 : 0;
