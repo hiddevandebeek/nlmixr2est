@@ -199,9 +199,13 @@ nmTest({
   })
 
   # the non-conditional AGQ kernel (foceiGradSubjectAgqFR_) reads the same eta x direction rows
-  .mgOuter <- function(.m, nAGQ, outerOpt = "lbfgsb3c") {
+  .mgOuter <- function(.m, nAGQ, outerOpt = "lbfgsb3c", outerTrustHessian = "auto") {
     .ui <- rxode2::rxUiDecompress(rxode2::rxode2(.m))
-    assign("control", agqControl(fast = TRUE, nAGQ = nAGQ, outerOpt = outerOpt), envir = .ui)
+    assign(
+      "control",
+      agqControl(fast = TRUE, nAGQ = nAGQ, outerOpt = outerOpt, outerTrustHessian = outerTrustHessian),
+      envir = .ui
+    )
     suppressMessages(suppressWarnings(rxUiGet.foceiOuter(list(.ui))))
   }
 
@@ -221,7 +225,7 @@ nmTest({
     skip_if_no_sens_subset()
     skip_on_cran()
     expect_gt(
-      length(rxode2::rxState(.mgOuter(.mgModel, 3L, "trust")$augMod)),
+      length(rxode2::rxState(.mgOuter(.mgModel, 3L, "trust", "analytic")$augMod)),
       length(rxode2::rxState(.mgOuter(.mgModel, 3L)$augMod))
     )
   })

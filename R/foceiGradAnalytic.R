@@ -1003,7 +1003,6 @@ rxUiGet.foceiOuter <- function(x, ...) {
   .plan <- .foceiHessianSweepPlan(.ui, .caller, .dirLL)
   .min <- identical(.caller, "focei") &&
     !identical(rxode2::rxGetControl(.ui, "detHessian", "focei"), "conditional") &&
-    (as.integer(rxode2::rxGetControl(.ui, "nAGQ", 1L)) <= 1L || (.plan$ask && is.null(.plan$why))) &&
     (!identical(rxode2::rxGetControl(.ui, "innerHessian", "focei"), "conditional") ||
       (.plan$ask && is.null(.plan$why))) &&
     (!.foceiOuterWantsHessian(.ui) || !is.null(.dirLL) || (.plan$ask && is.null(.plan$why)))
