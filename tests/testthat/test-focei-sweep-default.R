@@ -113,7 +113,13 @@ nmTest({
     .a <- .swdFit(.swdOde, adjointGrad = TRUE)
     expect_identical(.a$fit$env$optReturn$hessianEvaluations, 0L)
     expect_match(paste(.a$fit$message, collapse = " "), "convergence")
-    # the optimizer keeps nlminb; the covariance step still takes R from the sweep (27ad459a7)
-    expect_true(isTRUE(.a$fit$env$covRSweep))
+    # the optimizer keeps nlminb; the covariance takes R from central differences of the exact gradient (no sweep
+    # model: set-up plus covariance is shorter), unless the option asks for the sweep
+    expect_false(isTRUE(.a$fit$env$covRSweep))
+    expect_true(isTRUE(.a$fit$env$covRGrad))
+    expect_equal(sum(.a$fit$env$covEvals[c("gill", "r", "s")]), 0L)
+    .s <- .swdFit(.swdOde, TRUE, adjointGrad = TRUE)
+    expect_true(isTRUE(.s$fit$env$covRSweep))
+    expect_equal(sqrt(diag(.a$fit$cov)), sqrt(diag(.s$fit$cov)), tolerance = 1e-2)
   })
 })

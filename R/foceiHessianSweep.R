@@ -148,9 +148,10 @@
 #' The optimizer itself keeps its BFGS approximation (`outerTrustHessian = "auto"`); only the covariance reads the
 #' sweep model; a fit with no covariance step (`covMethod = ""`) never reads it, so it is not built.
 #'
-#' An ll() / est = "laplace" fit builds the sweep model (hundreds of states, a large compile) for the covariance
+#' A FOCEi or ll() / est = "laplace" fit with nlminb builds the sweep model (a large compile) for the covariance
 #' only when `options(nlmixr2est.outerHessianSweep = TRUE)` asks for it: its covariance takes R from central
-#' differences of the exact adjoint gradient (`covGrad`), which needs no model beyond the fit's own.
+#' differences of the exact adjoint gradient (`covGrad`), which needs no model beyond the fit's own and is
+#' faster in total (set-up plus covariance).  A trust outer keeps the sweep.
 #' @param ui model UI holding the fit's control
 #' @return logical
 #' @noRd
@@ -158,7 +159,7 @@
   identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "nlminb") &&
     isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
     !identical(as.integer(rxode2::rxGetControl(ui, "covMethod", 1L)), 0L) &&
-    (.foceiSweepExplicit() || !.foceiLapAdjScope(ui))
+    .foceiSweepExplicit()
 }
 
 #' Does the engine form the second-order event terms of this model's dosing modifiers for these doses?

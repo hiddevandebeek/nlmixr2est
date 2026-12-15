@@ -41,9 +41,11 @@ nmTest({
     rxode2::rxAssignControlValue(.ui, "outerOptTxt", "nlminb")
     rxode2::rxAssignControlValue(.ui, "fast", TRUE)
     rxode2::rxAssignControlValue(.ui, "covMethod", 1L)
-    expect_true(.foceiCovSweepOpt(.ui))
-    rxode2::rxAssignControlValue(.ui, "covMethod", 0L)
+    # by default the covariance takes the exact-gradient route: the model is asked for only by the option
     expect_false(.foceiCovSweepOpt(.ui))
+    withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), expect_true(.foceiCovSweepOpt(.ui)))
+    rxode2::rxAssignControlValue(.ui, "covMethod", 0L)
+    withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), expect_false(.foceiCovSweepOpt(.ui)))
   })
 
   test_that("the sweep's R is the exact-gradient R, and the label says which route gave it", {
