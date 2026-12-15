@@ -51,9 +51,10 @@
   if (!is.null(.es)) {
     attr(.ret, "nlmixr2estEventSens") <- .es
   }
-  # the model's closures keep this frame (rxode2()'s `envir = parent.frame()`): the ui (10 MB of cached symbolic
-  # environments) would be serialized with every model of the bundle cache and kept alive with it
-  rm(list = c("ui", ".strCmp", "model"), envir = environment())
+  # the model's closures keep this frame (rxode2()'s `envir = parent.frame()`), and the frame keeps its arguments: `ui`
+  # (10 MB of cached symbolic environments) and `role`, a promise that nothing forced, whose environment is the caller's
+  # frame with its own `ui`.  They would be serialized with every model of the bundle cache and kept alive with it
+  rm(list = c("ui", "role", ".strCmp", "model"), envir = environment())
   .ret
 }
 
