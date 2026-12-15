@@ -22,11 +22,6 @@ NULL
     fast = function(x) {
       if (!isTRUE(rxode2::rxGetControl(x$ui, "fast", FALSE))) "the adjoint gradient needs fast = TRUE"
     },
-    trustHessian = function(x) {
-      if (identical(rxode2::rxGetControl(x$ui, "outerTrustHessian", "auto")[1L], "analytic")) {
-        "outerTrustHessian = \"analytic\" is not covered"
-      }
-    },
     solver = function(x) {
       .n <- .foceiAdjointSolver(x$ui)
       if (!identical(.n, "liblsoda")) paste0("the '", .n, "' solver is not covered (liblsoda only)")
