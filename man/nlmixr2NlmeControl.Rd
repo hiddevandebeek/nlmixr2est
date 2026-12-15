@@ -285,7 +285,8 @@ this is the solve a \code{10^-sigdig} optimizer needs.  The sensitivity
 (\code{atolSens}/\code{rtolSens}) tolerances match the main solve; the
 steady-state (\code{ssAtol}/\code{ssRtol}) tolerances run one order looser.
 At the default \code{sigdig = 3} this is \code{atol = 1e-8},
-\code{rtol = 1e-6}.}
+\code{rtol = 1e-6}.  Every derived tolerance floors \code{sigdig} at 2, so
+a smaller value is solved and optimized as \code{sigdig = 2}.}
 
 \item{sigdigTable}{Significant digits in the final output table.
 If not specified (`NULL`), it defaults to `sigdig`.}
@@ -298,9 +299,9 @@ be mu-referenced are internally rewritten as mu-referenced
 covariates and restored after optimization. Mirrors
 \code{saemControl(muRefCovAlg=)}/\code{nlmeControl(muRefCovAlg=)};
 for \code{foceiControl()} only takes effect when
-\code{muModel != "none"}.  This includes mu5: a multiplicative 0/1
-covariate effect `exp(tcl + eta.cl) * (1 + clSex*SEX)` is fit as
-`exp(tcl + eta.cl + log(1 + clSex)*SEX)` and `clSex` is reported.}
+\code{muModel != "none"}.  This includes the mu5/mu6/mu7 forms
+(`(1 + clSex*SEX)`, `(WT/70)^clWt` and `tcl*exp(eta.cl)`), see
+\code{saemControl(muRefCovAlg=)}.}
 
 \item{eventSens}{Controls how dosing/event-parameter (`alag`, `F`,
 `rate`, `dur`) sensitivities are computed for THETA/ETA gradients:

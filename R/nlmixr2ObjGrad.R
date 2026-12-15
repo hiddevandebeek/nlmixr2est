@@ -184,9 +184,10 @@ nlmixr2ObjGrad <- function(
 #' @param ui ui with the evaluation point pinned in `iniDf`
 #' @param forceFast turn on `fast=TRUE` for the evaluation
 #' @param reoptimize re-optimize the etas (warm-started at the fit's)
+#' @param update named list of control entries to override
 #' @return list(objective, gradient), or `NULL` if the re-entry failed
 #' @noRd
-.foceiObjGradRefit <- function(fit, ui, forceFast = FALSE, reoptimize = FALSE) {
+.foceiObjGradRefit <- function(fit, ui, forceFast = FALSE, reoptimize = FALSE, update = NULL) {
   tryCatch(
     {
       .env <- if (rxode2::rxIs(fit, "nlmixr2FitData")) fit$env else fit
@@ -202,13 +203,12 @@ nlmixr2ObjGrad <- function(
       .control$calcTables <- FALSE
       .control$covMethod <- 0L
       .control$skipCov <- fit$skipCov
+      .control[names(update)] <- update
       if (forceFast) {
         .control$fast <- TRUE
         # no outer step is taken, but a derivative-free optimizer would revert fast
-        if (.control$outerOptTxt %in% c("bobyqa", "uobyqa", "newuoa")) {
-          .control$outerOpt <- -1L
-          .control$outerOptFun <- .nlminb
-          .control$outerOptTxt <- "nlminb"
+        if (!isTRUE(.control$outerOptGradient)) {
+          .control <- .foceiOuterOptSet(.control, "nlminb")
         }
       }
       # Re-run under the fit's OWN est, not est="none": the gradient SHAPE is the
@@ -240,6 +240,11 @@ nlmixr2ObjGrad <- function(
       } else {
         0L
       }
+      .nReuseNewton <- if (exists("nGradReuseNewton", .src, inherits = FALSE)) {
+        as.integer(get("nGradReuseNewton", .src))
+      } else {
+        0L
+      }
       .gInd <- NULL
       if (!is.null(.g) && exists(".gradDirectFirstInd", .src, inherits = FALSE)) {
         .gInd <- t(get(".gradDirectFirstInd", .src))
@@ -256,6 +261,7 @@ nlmixr2ObjGrad <- function(
         nAnalyticGradDirect = .nDirect,
         # gradients the adjoint route (adjointGrad = TRUE) served
         nAdjSeeded = if (exists("nAdjSeeded", .src, inherits = FALSE)) as.integer(get("nAdjSeeded", .src)) else 0L,
+        nGradReuseNewton = .nReuseNewton,
         gradInd = .gInd,
         etaObf = .etaObf
       )

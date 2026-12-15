@@ -106,6 +106,10 @@ likInner <- function(eta, id = 1L) {
     .Call(`_nlmixr2est_foceiCalcGradGet`)
 }
 
+.foceiOuterDeclined <- function() {
+    .Call(`_nlmixr2est_foceiOuterDeclinedGet`)
+}
+
 #' Install the pooled analytic-gradient setup for a non-focei caller
 #'
 #' `est="vae"` with `nonMuTheta="grad"` evaluates the analytic outer gradient once per
@@ -680,6 +684,18 @@ npCondense_ <- function(lambda, psi, ratio = 1e-3, tol = 1e-8) {
     .Call(`_nlmixr2est_npCondense_`, lambda, psi, ratio, tol)
 }
 
+npRegressNewtonN_ <- function() {
+    .Call(`_nlmixr2est_npRegressNewtonN_`)
+}
+
+npPosteriorFromLp_ <- function(lp, w, mixProb) {
+    .Call(`_nlmixr2est_npPosteriorFromLp_`, lp, w, mixProb)
+}
+
+npThetaSensScore_ <- function(support, w, idx, val, cores) {
+    .Call(`_nlmixr2est_npThetaSensScore_`, support, w, idx, val, cores)
+}
+
 nmTextReads <- function(txt, nm) {
     .Call(`_nlmixr2est_nmTextReads`, txt, nm)
 }
@@ -759,12 +775,24 @@ saemFsaveRefresh_ <- function() {
     .Call(`_nlmixr2est_saemFsaveRefresh_`)
 }
 
+saemPhi0RefBudget_ <- function() {
+    .Call(`_nlmixr2est_saemPhi0RefBudget_`)
+}
+
+saemPhi0NewtonCheck_ <- function(on) {
+    .Call(`_nlmixr2est_saemPhi0NewtonCheck_`, on)
+}
+
+saemPhi0NewtonN_ <- function() {
+    .Call(`_nlmixr2est_saemPhi0NewtonN_`)
+}
+
 saemGainFrozenSkipN_ <- function() {
     .Call(`_nlmixr2est_saemGainFrozenSkipN_`)
 }
 
-saemSeedLayoutTest_ <- function(nu, nphi1, nphi0, nMix, nM, nmc, ntotal, niter, nuFirst, nuMass) {
-    .Call(`_nlmixr2est_saemSeedLayoutTest_`, nu, nphi1, nphi0, nMix, nM, nmc, ntotal, niter, nuFirst, nuMass)
+saemSeedLayoutTest_ <- function(nu, nphi1, nphi0, nMix, nM, nmc, ntotal, niter, nuFirst, nuMass, covStart, nmcCov) {
+    .Call(`_nlmixr2est_saemSeedLayoutTest_`, nu, nphi1, nphi0, nMix, nM, nmc, ntotal, niter, nuFirst, nuMass, covStart, nmcCov)
 }
 
 saemAutoStopTest_ <- function(trajR, window, consec, rtol, atol) {
@@ -781,6 +809,10 @@ saem_fit <- function(xSEXP) {
 
 saemFormGTest <- function(inA, inB, inFt, inC, inAddProp) {
     .Call(`_nlmixr2est_saemFormGTest`, inA, inB, inFt, inC, inAddProp)
+}
+
+saemNelderTest <- function(inTol, inAbs) {
+    .Call(`_nlmixr2est_saemNelderTest`, inTol, inAbs)
 }
 
 saemGainsTest <- function(inKiter, inNBurn, inNiter, inBurnShift, inMixExp, inEmExp) {
