@@ -18520,7 +18520,11 @@ Environment foceiFitCpp_(Environment e){
         }
         outerSweepRegister(model);
       }
-      if (model.containsElementNamed("predNoLhs")) {
+      if (model.containsElementNamed("eventsFdLazy") && (!model.containsElementNamed("predNoLhs") ||
+                                                        Rf_isNull(model["predNoLhs"]))) {
+        // the events FD model is built on request and nothing in this fit reads it
+        op_focei.canDoFD = false;
+      } else if (model.containsElementNamed("predNoLhs")) {
         RObject noLhs;
         if (model.containsElementNamed("predNoLhsLlik")) {
           noLhs = model["predNoLhsLlik"];
@@ -19238,7 +19242,7 @@ RObject vaeInnerSetup_(Environment e) {
   NumericVector initPar = foceiSetup_(inner, _dataSav, _thetaIni, _mixIdx, _thetaFixed, _skipCov,
                                       _rxInv, _lower, _upper, _etaMat, _control);
   // predNoLhs -> finite-difference event sensitivities
-  if (model.containsElementNamed("predNoLhs")) {
+  if (model.containsElementNamed("predNoLhs") && !Rf_isNull(model["predNoLhs"])) {
     RObject noLhs = model.containsElementNamed("predNoLhsLlik") ? model["predNoLhsLlik"] : model["predNoLhs"];
     if (odeSwapRegister(odeSlotPred, "pred", noLhs, &rxPred)) {
       op_focei.canDoFD = true;

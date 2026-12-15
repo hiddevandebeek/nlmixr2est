@@ -32,10 +32,13 @@ nmTest({
     .raw <- unclass(.m)
     # built with the bundle
     expect_s3_class(.raw$innerLlik, "rxode2")
-    expect_s3_class(.raw$predNoLhsLlik, "rxode2")
     expect_s3_class(.raw$innerHess2, "rxode2")
-    # the plain predNoLhs slot holds the Llik compile (same states, one build)
-    expect_identical(rxode2::rxDll(.raw$predNoLhs), rxode2::rxDll(.raw$predNoLhsLlik))
+    # the events FD model is not read by this fit: built on request (the closed-form compile)
+    expect_null(.raw$predNoLhsLlik)
+    expect_null(.raw$predNoLhs)
+    expect_true(isTRUE(.raw$eventsFdLazy))
+    .f <- .m$predNoLhs
+    expect_s3_class(.f, "rxode2")
     # built on request
     expect_null(.raw$predOnlyLlik)
     expect_null(.raw$innerHess2Llik)
