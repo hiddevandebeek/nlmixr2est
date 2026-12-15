@@ -4309,6 +4309,24 @@ rxUiGet.getEBEEnv <- function(x, ...) {
 # attr(rxUiGet.getEBEEnv, "desc") <- "Get the EBE environment"
 attr(rxUiGet.getEBEEnv, "rstudio") <- emptyenv()
 
+#' May the inner model and the adjoint gradient's model be ONE compiled model?
+#'
+#' An `adjointGrad` FOCE/FOCEi fit solves the same first-order system (the states and their eta tangents) twice: the
+#' inner model for the objective, and the adjoint model for the gradient's recorded forward solve.  With this on the
+#' inner model is not compiled alone: the adjoint model carries the inner model's outputs as aliases
+#' (`.foceiUnifyAliases()`) and is registered in both slots.
+#' @param ui model UI
+#' @param eventSens event-sensitivity mode the inner model is built with
+#' @return `TRUE` when the inner model is built after the adjoint model
+#' @noRd
+.foceiUnifyInnerOn <- function(ui, eventSens) {
+  isTRUE(getOption("nlmixr2est.adjointUnifyInner", TRUE)) &&
+    identical(eventSens, "jump") &&
+    isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) &&
+    !.foceiLapAdjScope(ui) &&
+    isTRUE(rxode2::rxGetControl(ui, "fast", FALSE))
+}
+
 .toRx <- function(x, msg, eventSens = "fd", role = NULL, ui = NULL) {
   if (is.null(x)) {
     return(NULL)
@@ -4622,10 +4640,22 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   pred.opt <- NULL
   ## Build the inner (sensitivity) model with the requested event-sensitivity
   ## method.  "jump" enables rxode2's analytic dosing-parameter sensitivities.
+  .compileInner <- function() {
+    .toRx(s$..inner, "compiling inner model...", eventSens = .compileEventSens, role = "rxInner", ui = ui)
+  }
+  # an adjoint fit compiles ONE model for the objective's inner solves and the gradient's recorded forward solve: the
+  # inner model stays text until the adjoint model is built (it then carries the inner outputs as aliases)
+  .unifyInner <- is.null(innerModel) &&
+    is.null(plainOuter) &&
+    !("outer" %in% skip) &&
+    !is.null(s$..inner) &&
+    .foceiUnifyInnerOn(ui, .compileEventSens)
   inner <- if (!is.null(innerModel)) {
     innerModel
+  } else if (.unifyInner) {
+    .nlmixr2estParamDv(paste(nlmixr2global$toRxParam, s$..inner, nlmixr2global$toRxDvidCmt))
   } else {
-    .toRx(s$..inner, "compiling inner model...", eventSens = .compileEventSens, role = "rxInner", ui = ui)
+    .compileInner()
   }
   if (is.null(innerModel)) {
     .foceiNoteLinCmtCarryN(ui, inner)
@@ -4678,7 +4708,7 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     }
     s$..pred.nolhs <- paste(
       c(
-        paste0("params(", paste(inner$params, collapse = ","), ")"),
+        paste0("params(", paste(rxode2::rxModelVars(inner)$params, collapse = ","), ")"),
         s$..pred.nolhs
       ),
       collapse = "\n"
@@ -4746,7 +4776,14 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     extra = if (any(ui$predDfFocei$distribution %in% c("t", "cauchy", "dnorm"))) "DV"
   )
   .skipOuter <- "outer" %in% skip
+  if (.unifyInner) {
+    nlmixr2global$foceiUnifyInner <- rxode2::rxModelVars(inner)
+  }
   .outerAm <- if (.skipOuter) NULL else tryCatch(rxUiGet.foceiOuter(list(ui)), error = function(e) NULL)
+  nlmixr2global$foceiUnifyInner <- NULL
+  if (.unifyInner) {
+    inner <- if (isTRUE(.outerAm$innerUnified)) .outerAm$augMod else .compileInner()
+  }
   # the sweep Hessian's model of an ll() / est = "laplace" fit (NULL otherwise)
   # (it sizes the solve pool when it has the most states: then its outputs must be as many as the widest model's)
   nlmixr2global$foceiPoolNlhs <- max(vapply(
@@ -5572,7 +5609,12 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     },
     # the adjoint route builds another outer model, from the data facts
     if (isTRUE(rxode2::rxGetControl(.ui, "adjointGrad", FALSE))) {
-      c("adjointGrad", unlist(rxode2::rxGetControl(.ui, "adjointDataFacts", NULL)))
+      c(
+        "adjointGrad",
+        unlist(rxode2::rxGetControl(.ui, "adjointDataFacts", NULL)),
+        # (one compiled model for the inner solves and the gradient's recorded solve)
+        if (.foceiUnifyInnerOn(.ui, .eventSens)) "unifyInner"
+      )
     },
     # the objective's Hessian from one sweep replaces the second-order inner model in the bundle
     if (.foceiLapHOn()) c("laplaceAdjointH", .foceiHessianSweepDoses(.ui)),

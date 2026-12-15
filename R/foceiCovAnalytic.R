@@ -2352,7 +2352,8 @@
   third = FALSE,
   llik = .foceiOuterLlik(ui),
   minimal = FALSE,
-  adj = NULL
+  adj = NULL,
+  unify = NULL
 ) {
   order <- as.integer(order)
   minimal <- isTRUE(minimal) &&
@@ -2385,7 +2386,8 @@
       if (minimal && .hsAsk && .foceiHessianSweepServes(ui)) paste0("|hs", .foceiHessianSweepDoses(ui)),
       if (!is.null(adj)) {
         paste(c("|adj", adj$adjTheta, adj$type, adj$scale, unlist(adj$facts), adj$focei), collapse = ",")
-      }
+      },
+      if (!is.null(adj) && !is.null(unify)) paste0("|unify,", paste(unify$lhs, collapse = ","))
     ),
     error = function(e) NULL
   )
@@ -3020,7 +3022,18 @@
       # whole augmented model.  Renamed to match this model's THETA_#_/ETA_#_ form.
       .mtime <- gsub("ETA\\[([0-9]+)\\]", "ETA_\\1_", gsub("THETA\\[([0-9]+)\\]", "THETA_\\1_", .mtimeLinesStr(.s)))
       .cmtPre <- .addPreModelLines(.cmtPre, ui$interpLinesStr, .mtime)
-      .modTxt <- paste(c(.param, .cmtPre, .modTxt, .foceiToCmtLinesAndDvid(ui)), collapse = "\n")
+      .epi <- .foceiToCmtLinesAndDvid(ui)
+      .head <- c(.param, .cmtPre, .modTxt)
+      # the inner model's outputs as aliases of the adjoint model's: one compiled model serves both
+      .unified <- FALSE
+      if (!is.null(adj) && !is.null(unify)) {
+        .al <- .foceiUnifyAliases(unify, paste(c(.head, .epi), collapse = "\n"), .mfDirs)
+        if (!is.null(.al)) {
+          .head <- c(.head, .al)
+          .unified <- TRUE
+        }
+      }
+      .modTxt <- paste(c(.head, .epi), collapse = "\n")
       # (the forward model too: it can size the pool, and the peers it declares less than read by position)
       .modTxt <- .foceiPoolParamLine(.modTxt)
       # no splitBolus() in the augmented model -- it translates the already-split
@@ -3072,7 +3085,8 @@
         key = .key,
         minimal = minimal,
         adj = .adj,
-        hs = .hs
+        hs = .hs,
+        innerUnified = .unified
       )
     },
     error = function(e) .foceiAnalyticNote(conditionMessage(e))

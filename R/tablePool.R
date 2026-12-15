@@ -30,7 +30,7 @@
   .covsi <- .residCovsInterpolation(fit)
   .rxSolveNonmem(
     .pool,
-    pars,
+    .foceiParsForModel(.pool, pars),
     fit$dataSav,
     atol = atol,
     rtol = rtol,
