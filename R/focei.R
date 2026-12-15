@@ -2483,8 +2483,7 @@ rxUiGet.loadPruneSens <- function(x, ...) {
       nlmixr2global$rxLlikExplicit,
       nlmixr2global$rxArNorm,
       nlmixr2global$rxCensNuFix,
-      nlmixr2global$rxSafeLogDomain,
-      nlmixr2global$toRxParam
+      nlmixr2global$rxSafeLogDomain
     )),
     error = function(e) NULL
   )
