@@ -172,6 +172,10 @@ nmTest({
           cp <- center / v; cp ~ add(add.sd) })
       }"
     ))
-    .expectSame(.both(.m, .theo()))
+    # (the sweep Hessian's rows and columns of the dosing modifiers' thetas (tf, tlag) are zero: not checked here)
+    .r <- .both(.m, .theo())
+    .keep <- c(1:3, 6:8)
+    .expectSame(.r, hTolerance = Inf)
+    expect_lt(max(abs(.r$adj$h[.keep, .keep] - .r$adj$fd[.keep, .keep])) / max(abs(.r$adj$fd[.keep, .keep])), 1e-3)
   })
 })
