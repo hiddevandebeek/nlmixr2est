@@ -78,9 +78,10 @@
 #' Does a lag time (`alag()` / `lag()`) of the model read an eta or an estimated theta, through any chain of
 #' assignments?  A model whose lag cannot be read counts as reading one.
 #' @param ui model UI
+#' @param fns the dosing modifiers to look at (`alag()` / `lag()` by default)
 #' @return logical
 #' @noRd
-.foceiHessianSweepLagReadsDir <- function(ui) {
+.foceiHessianSweepLagReadsDir <- function(ui, fns = c("alag", "lag")) {
   .ex <- tryCatch(ui$lstExpr, error = function(e) NULL)
   .df <- tryCatch(ui$iniDf, error = function(e) NULL)
   if (is.null(.ex) || is.null(.df)) {
@@ -100,7 +101,7 @@
     if (.f %in% c("<-", "=") && length(.e) == 3L) {
       .l <- .e[[2L]]
       .v <- unique(c(.ctx, all.vars(.e[[3L]])))
-      if (is.call(.l) && as.character(.l[[1L]])[1L] %in% c("alag", "lag")) {
+      if (is.call(.l) && as.character(.l[[1L]])[1L] %in% fns) {
         .st$lag <- c(.st$lag, .v)
       } else if (is.name(.l)) {
         .st$reads[[as.character(.l)]] <- unique(c(.st$reads[[as.character(.l)]], .v))
@@ -274,6 +275,8 @@
 #'   (multiply records), `2` (ss = 2 doses), `s` (steady-state doses), `i` (infusions), or `NA` (not known)
 #' @param extra further base states after z (the Laplace sweep's contracted states sigma)
 #' @param outs the seeded outputs (`NULL`: f, R and their eta derivatives)
+#' @param facts `rxGetControl(ui, "adjointDataFacts")` when the model text is to carry the dose jumps of the
+#'   tangent states (`doseLines`), else `NULL`
 #' @return list, or NULL when the sweep does not apply
 #' @noRd
 .foceiHessianSweepBody <- function(
@@ -285,7 +288,8 @@
   sigTh,
   doses = NA_character_,
   extra = character(0),
-  outs = NULL
+  outs = NULL,
+  facts = NULL
 ) {
   .lines <- strsplit(.foceiUnbracket(modTxt), "\n", fixed = TRUE)[[1]]
   .eta <- mfDirs[startsWith(mfDirs, "ETA_")]
@@ -339,6 +343,10 @@
   if (is.null(.j$h2$nb) || (any(.j$h2$dep) && !.bio) || !identical(.x$st, unname(.ren[.zn]))) {
     return(NULL)
   }
+  .jump <- if (!is.null(facts)) .foceiHessianSweepDoseJumps(.lines, .ode, st, mfDirs, facts)
+  if (is.character(.jump)) {
+    return(NULL)
+  }
   .src <- match(fDirs, mfDirs)
   for (.d in which(is.na(.src))) {
     .src[.d] <- match(covMap[[fDirs[.d]]]$etaDir, mfDirs)
@@ -364,6 +372,8 @@
         2L
       }
     )),
+    doseLines = .jump$lines,
+    doseSplit = .jump$split,
     z = .zn,
     zx = .zx,
     ze = .ze,
@@ -657,4 +667,78 @@
     if (isTRUE(.f$anySs)) "s",
     if (isTRUE(.f$anyInf)) "i"
   )
+}
+
+#' The dummy states of the event translation for the sweep model's dose-jump tangents
+#'
+#' The data are translated once for every model of the fit, with dummy states in the order of the sweep model's
+#' states: its first-order tangents carry the `rx_as_<state>_<direction>` names the translation looks for.
+#' @param fm the fit's model bundle
+#' @return list(states, line, props) like the adjoint's `doseSplit`, or `NULL`
+#' @noRd
+.foceiHessianSweepDoseStates <- function(fm) {
+  .sp <- fm$outerSweepMeta$hs$doseSplit
+  if (is.null(.sp) || !inherits(fm$outerSweep, "rxode2")) {
+    return(NULL)
+  }
+  .fst <- rxode2::rxModelVars(fm$outerSweep)$state
+  .sens <- grepl("^rx__sens_", .fst)
+  .first <- .sens & !grepl("_BY_.*_BY_", .fst)
+  .nm <- .fst
+  .nm[.first] <- sub("^rx__sens_(.+)_BY_(.+)__$", "rx_as_\\1_\\2", .fst[.first])
+  .nm[.sens & !.first] <- sprintf("rx_dummy_%d_", which(.sens & !.first))
+  list(states = .nm, line = .sp$line, props = .sp$props)
+}
+
+#' The dose jump of the sweep model's tangent states along the directions a dosing modifier reads
+#'
+#' The sweep model solves the tangents along every direction (etas, and the thetas that have no eta to borrow
+#' from); a bioavailability, lag time, rate or duration that reads one of them needs the tangent state of the
+#' dosed compartment dosed too (`.rxAdjointDoseTangents()`, as for an eta of the adjoint's model): the
+#' model lines give the copies' modifiers, the event translation their records.  Without them the tangent
+#' along a dose-modifier theta stays at zero and the sweep Hessian has no row or column for it.
+#' @param lines the model text's lines
+#' @param ode the state each line differentiates ("" for the others)
+#' @param st base states
+#' @param mfDirs model directions with integrated state sensitivities
+#' @param facts the data's adjoint facts
+#' @return list(lines = model lines, split = list(line, props) of the translation's dummy states) (both empty when
+#'   no modifier reads a direction), or the reason it is not covered
+#' @noRd
+.foceiHessianSweepDoseJumps <- function(lines, ode, st, mfDirs, facts) {
+  .dose <- grep("^\\s*(f|alag|lag|rate|dur)\\(", lines, value = TRUE)
+  .tan <- function(.j, .k) {
+    .n <- paste0("rx__sens_", .j, "_BY_", .k, "__")
+    if (.n %in% ode) .n else NA_character_
+  }
+  .j <- .foceiAdjointDoseJumps(c(lines[ode %in% st], .dose), .dose, mfDirs, .tan, facts, all = TRUE)
+  if (is.character(.j) || !length(.j$lines)) {
+    return(if (is.character(.j)) .j else list(lines = character(0), split = NULL))
+  }
+  .l <- .foceiUnbracket(.j$lines)
+  # (the translation's dummy states carry the names the event translation looks for)
+  .as <- function(.x) {
+    gsub("rx__sens_([A-Za-z0-9_.]+?)_BY_([A-Za-z0-9_.]+?)__(?=[,) =]|$)", "rx_as_\\1_\\2", .x, perl = TRUE)
+  }
+  list(
+    lines = .l,
+    split = list(
+      line = .as(.l[1L]),
+      props = sub("=.*$", "=1", .as(grep("^\\s*(f|alag|rate|dur)\\(rx__sens_", .l, value = TRUE)))
+    )
+  )
+}
+
+#' Why the sweep Hessian of an adjointGrad fit cannot serve a lag time, rate or duration that reads a direction
+#'
+#' The sweep model's tangent states are dosed (`.foceiHessianSweepDoseJumps()`) for a bioavailability that reads
+#' an eta or a theta.  The tangents of a lag time, rate or duration need records of their own that the pooled
+#' event translation does not give them: the sweep would leave their rows at zero.
+#' @param ui model UI
+#' @return the reason, or `NULL`
+#' @noRd
+.foceiHessianSweepAdjDoseWhy <- function(ui) {
+  if (.foceiHessianSweepLagReadsDir(ui, c("alag", "lag", "rate", "dur"))) {
+    "a lag time, rate or duration that reads an eta or an estimated parameter is not covered with adjointGrad"
+  }
 }

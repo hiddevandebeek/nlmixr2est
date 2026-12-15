@@ -172,10 +172,54 @@ nmTest({
           cp <- center / v; cp ~ add(add.sd) })
       }"
     ))
-    # (the sweep Hessian's rows and columns of the dosing modifiers' thetas (tf, tlag) are zero: not checked here)
+    # a lag time that reads a theta: the sweep declines (it would leave the row of tlag at zero); the gradient holds
     .r <- .both(.m, .theo())
-    .keep <- c(1:3, 6:8)
-    .expectSame(.r, hTolerance = Inf)
-    expect_lt(max(abs(.r$adj$h[.keep, .keep] - .r$adj$fd[.keep, .keep])) / max(abs(.r$adj$fd[.keep, .keep])), 1e-3)
+    expect_gt(attr(.r$adj$g, "nAdjSeeded"), 0L)
+    expect_equal(.r$adj$g$gradient, .r$fwd$g$gradient[names(.r$adj$g$gradient)], tolerance = 1e-6)
+    expect_type(.r$adj$h, "character")
+  })
+
+  test_that("a bioavailability of a theta alone: the sweep Hessian has its row and column", {
+    .skipAdj()
+    .m <- eval(parse(
+      text = "function() {
+        ini({ tka <- 0.45; tcl <- 1; tv <- 3.45; tf <- 0.4; eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7 })
+        model({ ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)
+          f(depot) <- 1 / (1 + exp(-tf))
+          d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center
+          cp <- center / v; cp ~ add(add.sd) })
+      }"
+    ))
+    .r <- .both(.m, .theo())
+    expect_true(is.matrix(.r$adj$h))
+    expect_gt(max(abs(.r$adj$h[4, ])), 0)
+    .expectSame(.r)
+  })
+
+  test_that("a modeled duration and a modeled rate of thetas: the sweep declines, the gradient holds", {
+    .skipAdj()
+    .mk <- function(mod) {
+      eval(parse(
+        text = sprintf(
+          "function() {
+            ini({ tka <- 0.45; tcl <- 1; tv <- 3.45; tm <- -0.5; eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7 })
+            model({ ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)
+              %s
+              d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center
+              cp <- center / v; cp ~ add(add.sd) })
+          }",
+          mod
+        )
+      ))
+    }
+    .d <- .theo()
+    .d$RATE <- ifelse(.d$EVID == 1, -2, 0)
+    .r <- .both(.mk("dur(depot) <- exp(tm)"), .d)
+    expect_equal(.r$adj$g$gradient, .r$fwd$g$gradient[names(.r$adj$g$gradient)], tolerance = 1e-6)
+    expect_type(.r$adj$h, "character")
+    .d$RATE <- ifelse(.d$EVID == 1, -1, 0)
+    .r <- .both(.mk("rate(depot) <- 100 * exp(tm)"), .d)
+    expect_equal(.r$adj$g$gradient, .r$fwd$g$gradient[names(.r$adj$g$gradient)], tolerance = 1e-6)
+    expect_type(.r$adj$h, "character")
   })
 })

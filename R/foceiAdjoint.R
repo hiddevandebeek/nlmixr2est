@@ -162,15 +162,16 @@
 #' together.
 #' @param facts `.foceiAdjointFacts()`
 #' @param dose dosing-modifier lines (without them an eta in `f()` / `alag()` is assumed)
+#' @param dirRe regular expression of the directions to look for in the modifiers (default: an eta)
 #' @return `"bolus"`, `"infusion"`, or the reason this data is not covered
 #' @noRd
-.foceiAdjointDoseKind <- function(facts, dose = NULL) {
+.foceiAdjointDoseKind <- function(facts, dose = NULL, dirRe = NULL) {
   .k <- facts$dose
   if (is.null(.k)) {
     return("the dose records could not be read")
   }
   .caps <- .foceiAdjointDoseCaps()
-  .etaRe <- "(^|[^A-Za-z0-9_.])ETA(\\[|_)[0-9]+"
+  .etaRe <- if (is.null(dirRe)) "(^|[^A-Za-z0-9_.])ETA(\\[|_)[0-9]+" else dirRe
   .has <- function(.fn) {
     if (is.null(dose)) {
       return(.fn %in% c("f", "alag"))
@@ -502,14 +503,21 @@
 #' @param mfDirs eta directions with integrated state sensitivities
 #' @param tan function(state, eta direction) giving the tangent state, `NA` when there is none
 #' @param facts `.foceiAdjointFacts()`
+#' @param all every direction of `mfDirs` (thetas too), not the etas only
 #' @return list(lines), or the reason this model is not covered
 #' @noRd
-.foceiAdjointDoseJumps <- function(base, dose, mfDirs, tan, facts) {
+.foceiAdjointDoseJumps <- function(base, dose, mfDirs, tan, facts, all = FALSE) {
   .d <- dose[grepl("^\\s*(f|alag|lag|rate|dur)\\(", dose)]
-  if (!any(grepl("(^|[^A-Za-z0-9_.])ETA(\\[|_)[0-9]+", .d))) {
+  .dirs <- if (all) mfDirs else mfDirs[startsWith(mfDirs, "ETA_")]
+  .re <- if (all) {
+    paste0("(^|[^A-Za-z0-9_.])(", paste(mfDirs, collapse = "|"), ")($|[^A-Za-z0-9_.])")
+  } else {
+    "(^|[^A-Za-z0-9_.])ETA(\\[|_)[0-9]+"
+  }
+  if (!any(grepl(.re, .d))) {
     return(list(lines = character(0)))
   }
-  .kind <- .foceiAdjointDoseKind(facts, dose)
+  .kind <- .foceiAdjointDoseKind(facts, dose, if (all) .re)
   if (!.kind %in% c("bolus", "infusion")) {
     return(.kind)
   }
@@ -517,7 +525,7 @@
   if (is.null(.f)) {
     return("the installed rxode2 does not jump the tangents at a dose")
   }
-  .r <- tryCatch(.f(paste(base, collapse = "\n"), mfDirs[startsWith(mfDirs, "ETA_")], tan, .kind), error = function(e) {
+  .r <- tryCatch(.f(paste(base, collapse = "\n"), .dirs, tan, .kind), error = function(e) {
     NULL
   })
   if (is.null(.r)) {
@@ -954,6 +962,10 @@
 #' @noRd
 .foceiAdjointDoseSplit <- function(mod, cmt, env) {
   .ds <- tryCatch(env$model$outerMeta$adj$doseSplit, error = function(e) NULL)
+  .sw <- tryCatch(.foceiHessianSweepDoseStates(env$model), error = function(e) NULL)
+  if (!is.null(.sw)) {
+    .ds <- .sw
+  }
   if (is.null(.ds)) {
     return(paste0(mod, "\n", cmt))
   }
