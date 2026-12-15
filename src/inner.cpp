@@ -23306,6 +23306,12 @@ struct LapHSweepSetup {
 };
 static LapHSweepSetup _lapHS;
 // the reversal check's tangent map: [l + neta * c], the state holding d x_c / d eta_l
+// the blocks of the base states: a tangent along eta of a tangent state is a second-order state past the base states
+// (an eta in a dosing modifier): such an entry is no block's copy of a base state
+static void lapHBlkMap(LapHSweepSetup &S) {
+  S.blk = S.tan;
+  for (int &t : S.blk) if (t >= S.nz) t = -1;
+}
 static void lapHChkMap(LapHSweepSetup &S) {
   S.chk.assign((size_t)S.neta * S.nz, -1);
   S.chkPar.resize((size_t)S.neta);
@@ -23333,10 +23339,7 @@ bool foceiLapHLoad_(Nullable<List> stN) {
   S.row = _ivFrom(st["row"]); S.col = _ivFrom(st["col"]); S.val = _ivFrom(st["val"]);
   S.h2 = _ivFrom(st["h2"]); S.dim = _ivFrom(st["dim"]); S.tan = _ivFrom(st["tan"]);
   lapHChkMap(S);
-  // the blocks of the base states: a tangent along eta of a tangent state is a second-order state past the base states
-  // (an eta in a dosing modifier): such an entry is no block's copy of a base state
-  S.blk = S.tan;
-  for (int &t : S.blk) if (t >= S.nz) t = -1;
+  lapHBlkMap(S);
   S.ok = S.fn != nullptr && S.dim.size() == 4 && !S.row.empty() && !S.h2.empty() &&
     S.tan.size() == (size_t)S.neta * S.nz &&
     S.neta > 0 && S.nz > 0;
