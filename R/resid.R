@@ -390,7 +390,8 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
       !is.null(attr(.m, "nlmixr2estLazyPlain", exact = TRUE)) &&
       is.null(.subset2(.m, "inner")) &&
       is.null(.subset2(.m, "predOnly")) &&
-      rxode2::rxIs(.subset2(.m, "innerLlik"), "rxode2")
+      rxode2::rxIs(.subset2(.m, "innerLlik"), "rxode2") &&
+      .foceiLlikTablesOk(fit$ui)
   ) {
     .po <- .m$predOnlyLlik
     if (rxode2::rxIs(.po, "rxode2")) {

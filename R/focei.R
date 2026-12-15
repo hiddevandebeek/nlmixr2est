@@ -4940,6 +4940,26 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
 #' @noRd
 .foceiLazyPlainNames <- c("inner", "predOnly", "innerHess2", "innerHess2Jet", "innerOeta")
 
+#' Do the closed-form models give the tables of this model?
+#'
+#' They do, to the last digit, for one untransformed endpoint with an additive error: a transformed endpoint's
+#' prediction is on the transformed scale in the plain models only, the other endpoints of a model have other
+#' closed-form outputs, an `ar()` term changes the plain models, and the variance of a proportional or combined error
+#' agrees with the plain model's to rounding only.
+#' @param ui rxode2 ui
+#' @return logical
+#' @noRd
+.foceiLlikTablesOk <- function(ui) {
+  isTRUE(tryCatch(
+    {
+      .pd <- ui$predDfFocei
+      .err <- ui$iniDf$err
+      nrow(.pd) == 1L && all(.pd$transform == "untransformed") && all(.err[!is.na(.err)] %in% c("add", "t"))
+    },
+    error = function(e) FALSE
+  ))
+}
+
 #' What a bundle leaves to be built of the plain set: `FALSE`, `TRUE` (all of it) or `"tables"` (the table models)
 #' @param model `foceiModelList`
 #' @return the value of attribute `nlmixr2estLazyPlain`, `FALSE` without one
@@ -5274,7 +5294,10 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   # the tables of a dnorm / t / cauchy endpoint read the closed-form models: the plain inner and EBE models wait until
   # asked for, and the plain models that remain take the closed-form inner model's parameters
   .mixProbs <- try(.ui$mixProbs, silent = TRUE)
-  .tablesLlik <- .llik && kind != "ebe" && (inherits(.mixProbs, "try-error") || length(.mixProbs) == 0L)
+  .tablesLlik <- .llik &&
+    kind != "ebe" &&
+    (inherits(.mixProbs, "try-error") || length(.mixProbs) == 0L) &&
+    .foceiLlikTablesOk(.ui)
   .llikSet <- function(...) {
     # (an adjointGrad fit solves the closed-form second-order inner model: it is built with the set, not on request)
     .foceiLlikSet(
