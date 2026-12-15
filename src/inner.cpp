@@ -23302,7 +23302,7 @@ struct LapHSweepSetup {
   bool ok = false;
   t_dydt fn = nullptr;
   int n = 0, nz = 0, neq = 0, neta = 0, method = 0;
-  std::vector<int> row, col, val, h2, dim, tan, chk, chkPar;
+  std::vector<int> row, col, val, h2, dim, tan, blk, chk, chkPar;
 };
 static LapHSweepSetup _lapHS;
 // the reversal check's tangent map: [l + neta * c], the state holding d x_c / d eta_l
@@ -23333,6 +23333,10 @@ bool foceiLapHLoad_(Nullable<List> stN) {
   S.row = _ivFrom(st["row"]); S.col = _ivFrom(st["col"]); S.val = _ivFrom(st["val"]);
   S.h2 = _ivFrom(st["h2"]); S.dim = _ivFrom(st["dim"]); S.tan = _ivFrom(st["tan"]);
   lapHChkMap(S);
+  // the blocks of the base states: a tangent along eta of a tangent state is a second-order state past the base states
+  // (an eta in a dosing modifier): such an entry is no block's copy of a base state
+  S.blk = S.tan;
+  for (int &t : S.blk) if (t >= S.nz) t = -1;
   S.ok = S.fn != nullptr && S.dim.size() == 4 && !S.row.empty() && !S.h2.empty() &&
     S.tan.size() == (size_t)S.neta * S.nz &&
     S.neta > 0 && S.nz > 0;
@@ -23455,7 +23459,7 @@ static int lapHSweepRun(const arma::mat &ebes, const std::vector<double> &thVals
   nmAdjJac2Set(S.val.data(), (int)S.h2.size() / 4, S.h2.data(), S.dim[0], S.dim[1], S.dim[2], S.dim[3]);
   nmAdjPairSet(S.tan.data(), par.data(), NULL, neta, S.nz, S.neq, S.dim[1], S.dim[2], 2);
   // the tangent rows are the blocks of the states' layout: the sweep runs on n-vectors per block (n x n inverse per step)
-  if (nmAdjXComb != NULL) nmAdjPairSet(S.tan.data(), NULL, NULL, neta, S.nz, S.nz, 0, 0, 3);
+  if (nmAdjXComb != NULL) nmAdjPairSet(S.blk.data(), NULL, NULL, neta, S.nz, S.nz, 0, 0, 3);
   nmAdjLayoutSwap(op, reg.lay);   // liblsoda with its steps recorded; every state of the solve is a base state
   const bool chkOn = nmAdjCheckSet != NULL && nmAdjCheckStat != NULL;
   if (chkOn) nmAdjCheckSet(S.chk.data(), S.chkPar.data(), neta, S.nz);
