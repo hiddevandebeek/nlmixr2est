@@ -569,6 +569,10 @@ NULL
   # the nonzero derivatives of an expression: list(v, ex, t)
   .kid <- function(.ex, .v = .vars) {
     .key <- paste(as.character(.ex), collapse = "")
+    if (nchar(.key, "bytes") > 1000L) {
+      # (an environment name is limited to 10000 bytes: a censored density's expression is longer)
+      .key <- digest::digest(.key)
+    }
     .r <- .kids[[.key]]
     if (is.null(.r)) {
       .r <- list()
