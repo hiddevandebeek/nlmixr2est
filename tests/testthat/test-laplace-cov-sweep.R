@@ -159,4 +159,33 @@ nmTest({
     expect_gt(sum(.off$env$covEvals[c("gill", "r", "s", "fullGill", "fullR")]), 0L)
     expect_false(isTRUE(.off$env$covRSweep))
   })
+
+  test_that("Laplace covariance step: by default (nlminb) the exact gradient serves it, with no sweep model", {
+    skip_on_cran()
+    skip_if_not_installed("nlmixr2data")
+    skip_if_not(.lapCovOk())
+    .d <- nlmixr2data::theo_sd
+    .d <- .d[.d$ID %in% unique(.d$ID)[1:6], ]
+    .fit <- function(opt) {
+      withr::with_options(opt, {
+        suppressMessages(suppressWarnings(nlmixr2(
+          .lapCovModel,
+          .d,
+          "laplace",
+          laplaceControl(print = 0L, fast = TRUE, adjointGrad = TRUE, outerOpt = "nlminb", rxControl = .lapCovTight)
+        )))
+      })
+    }
+    .gr <- .fit(list())
+    expect_gt(.gr$env$nAdjSeeded, 0L)
+    expect_true(isTRUE(.gr$env$covRGrad))
+    expect_false(isTRUE(.gr$env$covRSweep))
+    expect_identical(.gr$env$covRSource, "gradient")
+    # no theta-only step search, stencil or S legs: the full stage's exact gradients serve the covariance
+    expect_equal(sum(.gr$env$covEvals[c("center", "gill", "r", "s")]), 0L)
+    # the sweep (asked for explicitly) gives the same standard errors
+    .sw <- .fit(list(nlmixr2est.outerHessianSweep = TRUE))
+    expect_true(isTRUE(.sw$env$covRSweep))
+    expect_equal(.gr$parFixedDf$SE, .sw$parFixedDf$SE, tolerance = 1e-3)
+  })
 })

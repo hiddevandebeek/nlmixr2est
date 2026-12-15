@@ -16087,12 +16087,14 @@ static bool foceiFdFullTryGrad(Environment e, const FdFullCtx &c, const std::vec
 // whose search fails takes the step-doubling diagonal and its step), and S from the
 // per-subject values at the stencil's own x +/- h points.  The live state is restored.
 // the sweep first when it applies: 1 when it served, 2 when only the exact route may (`sweepOnly`: the merge of a fit
-// whose theta-only stage has settings of its own) and it did not, else 0
+// whose theta-only stage has settings of its own) and neither exact route did, else 0
 static int foceiFdFullSweepFirst(Environment e, const FdFullCtx &c, const std::vector<double> &x0, bool needS,
                                  FdFullResult &res, bool sweepOnly) {
   const bool asked = sweepOnly || (foceiCovSweepAsked() && foceiFdFullFastOn() && foceiFdFullGradOk(c));
   if (asked && foceiFdFullTrySweep(e, c, x0, needS, res)) return 1;
-  return sweepOnly ? 2 : 0;
+  // exact routes only (no stencil follows): the sweep, else central differences of the exact gradient
+  if (sweepOnly) return foceiFdFullTryGrad(e, c, x0, needS, res) ? 1 : 2;
+  return 0;
 }
 static bool foceiFdFullCompute(Environment e, bool covKnobs, bool needS, FdFullResult &res,
                                bool sweepOnly = false) {
@@ -16293,11 +16295,15 @@ static bool foceiFdFullMergeable(Environment e) {
     (op_focei.covMethod >= 1 && op_focei.covMethod <= 3);
 }
 
-// Whether the sweep alone (exact R and S, no step search, no stencil) may stand in for the theta-only stage of a fit
-// that cannot take the finite-difference merge: an ll() / non-normal endpoint fit (its own step settings) or a fit
-// without a step search.  The theta-only stage runs as before when the sweep does not serve.
+// Whether the exact routes alone (the sweep, or covGrad of an ll() fit: exact R and S, no step search, no stencil)
+// may stand in for the theta-only stage of a fit that cannot take the finite-difference merge: an ll() / non-normal
+// endpoint fit (its own step settings) or a fit without a step search.  The theta-only stage runs as before when
+// they do not serve.
 static bool foceiFdFullSweepMergeable() {
-  return foceiCovSweepAsked() && foceiFdFullFastOn() && foceiHessianSweepOn(foceiHessianView()) &&
+  // the exact routes: the sweep, or (an ll() fit) central differences of the exact gradient (covGrad)
+  const bool exact = (foceiCovSweepAsked() && foceiHessianSweepOn(foceiHessianView())) ||
+    (op_focei.covGrad && _gradPooled.isLL);
+  return exact && foceiFdFullFastOn() &&
     op_focei.covFull && op_focei.neta > 0 && op_focei.muModel == 0 && op_focei.mixIdxN == 0 &&
     op_focei.covDerivMethod != 0 && (op_focei.covMethod >= 1 && op_focei.covMethod <= 3);
 }
