@@ -146,4 +146,21 @@ nmTest({
     )
     expect_null(.outer)
   })
+
+  test_that("a failed background build of the adjoint model takes its fallback", {
+    skip_if_not(.hasAsync(), "rxode2 without background compiles")
+    .ui <- rxode2::rxUiDecompress(rxode2::rxode2(.mod(.nonce())))
+    rxode2::rxAssignControlValue(.ui, "fast", TRUE)
+    rxode2::rxAssignControlValue(.ui, "adjointGrad", TRUE)
+    withr::with_options(
+      list(rxode2.compile.async = TRUE, rxode2.compile.jobs = 2L, rxode2.compile.O = "zz"),
+      {
+        .tok <- .nlmixr2estCompileAsyncBegin()
+        expect_true(isTRUE(.tok$open))
+        .outer <- suppressMessages(.ui$foceiOuter)
+        expect_no_error(.nlmixr2estCompileAsyncEnd(.tok))
+      }
+    )
+    expect_null(.outer)
+  })
 })

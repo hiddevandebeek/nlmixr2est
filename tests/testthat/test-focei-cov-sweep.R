@@ -36,6 +36,16 @@ nmTest({
     withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep())
   }
 
+  test_that("a nlminb fit without a covariance step does not ask for the cov sweep model", {
+    .ui <- rxode2::rxUiDecompress(rxode2::rxode2(.covSweepModel))
+    rxode2::rxAssignControlValue(.ui, "outerOptTxt", "nlminb")
+    rxode2::rxAssignControlValue(.ui, "fast", TRUE)
+    rxode2::rxAssignControlValue(.ui, "covMethod", 1L)
+    expect_true(.foceiCovSweepOpt(.ui))
+    rxode2::rxAssignControlValue(.ui, "covMethod", 0L)
+    expect_false(.foceiCovSweepOpt(.ui))
+  })
+
   test_that("the sweep's R is the exact-gradient R, and the label says which route gave it", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
