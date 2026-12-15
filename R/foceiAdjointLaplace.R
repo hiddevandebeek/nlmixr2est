@@ -812,7 +812,8 @@ NULL
       .foceiHessianSweepDoses(ui),
       extra = .sg,
       outs = names(outs),
-      jet = if (!is.null(jet)) function(.b) jet(.b, rxode2::rxModelVars(.body)$params, .dirs)
+      jet = if (!is.null(jet)) function(.b) jet(.b, rxode2::rxModelVars(.body)$params, .dirs),
+      firstRows = TRUE
     ),
     error = function(e) NULL
   )

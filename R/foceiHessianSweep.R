@@ -269,6 +269,8 @@
 #' @param outs the seeded outputs (`NULL`: f, R and their eta derivatives)
 #' @param jet `function(base)` giving the companion as a list evaluated on jets (`.foceiLapJetComp()`, `dirs`), or
 #'   `NULL`: the model is expanded and the companion compiled
+#' @param firstRows also the outputs' gradients over the directions' parameters, for the first-order rows of the sets
+#'   (the engine's `hess = 4`; the Laplace sweep's gradient)
 #' @return list, or NULL when the sweep does not apply
 #' @noRd
 .foceiHessianSweepBody <- function(
@@ -281,7 +283,8 @@
   doses = NA_character_,
   extra = character(0),
   outs = NULL,
-  jet = NULL
+  jet = NULL,
+  firstRows = FALSE
 ) {
   .lines <- strsplit(.foceiUnbracket(modTxt), "\n", fixed = TRUE)[[1]]
   .eta <- mfDirs[startsWith(mfDirs, "ETA_")]
@@ -347,7 +350,8 @@
     jac = FALSE,
     hvp = .hvp,
     outputs = .outE,
-    hess = TRUE
+    hess = TRUE,
+    outParams = if (firstRows) .hvp else character(0)
   )
   .j <- .x$jacComp
   # a dosing modifier that reads a direction has second-order event terms the engine forms for some doses
@@ -385,7 +389,8 @@
     ze = .ze,
     mfDirs = mfDirs,
     nsig = length(sigTh),
-    dirSrc = as.integer(.src - 1L)
+    dirSrc = as.integer(.src - 1L),
+    firstRows = firstRows
   )
 }
 
@@ -459,7 +464,8 @@
     hsBlk = as.integer(t(.blk)),
     hsNz = .nz,
     hsNeq = length(.fst),
-    hsDirSrc = .h$dirSrc
+    hsDirSrc = .h$dirSrc,
+    hsFirst = isTRUE(.h$firstRows)
   )
 }
 
