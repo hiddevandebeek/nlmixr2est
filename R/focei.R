@@ -2488,13 +2488,22 @@ rxUiGet.loadPruneSens <- function(x, ...) {
     error = function(e) NULL
   )
   .env <- tryCatch(as.environment(.ui), error = function(e) NULL)
-  .cache <- if (!is.null(.key) && !is.null(.env)) get0(".nmPruneCache", envir = .env, inherits = FALSE)
-  .hit <- if (is.environment(.cache) && identical(.cache$key, .key)) .cache$env
+  # (one slot per build flavour: the plain, the closed-form and the table builds take turns, and each is loaded once)
+  .cache <- if (!is.null(.key) && !is.null(.env)) get0(".nmPruneCache2", envir = .env, inherits = FALSE)
+  .hit <- if (is.environment(.cache)) get0(.key, envir = .cache, inherits = FALSE)
   if (is.null(.hit)) {
     .hit <- .loadSymengine(.foceiPrune(x), promoteLinSens = TRUE)
     if (!is.null(.key) && !is.null(.env)) {
-      .c <- list2env(list(key = .key, env = .hit))
-      tryCatch(assign(".nmPruneCache", .c, envir = .env), error = function(e) NULL)
+      tryCatch(
+        {
+          if (!is.environment(.cache) || length(.cache) >= 4L) {
+            .cache <- new.env(parent = emptyenv())
+            assign(".nmPruneCache2", .cache, envir = .env)
+          }
+          assign(.key, .hit, envir = .cache)
+        },
+        error = function(e) NULL
+      )
     }
   }
   .ret <- list2env(as.list.environment(.hit, all.names = TRUE), parent = parent.env(.hit))
