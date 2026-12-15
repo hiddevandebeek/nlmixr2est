@@ -437,7 +437,7 @@ NULL
   .augMod <- local({
     .oO <- options(rxode2.compile.O = getOption("rxode2.compile.O", "1"))
     on.exit(options(.oO))
-    .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui))
+    .nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui)
   })
   if (!identical(utils::tail(rxode2::rxModelVars(.augMod)$params, length(.wNames)), .wNames)) {
     return(.foceiAnalyticNote("the weight parameters of the contracted model are not its last parameters"))
@@ -835,7 +835,7 @@ NULL
   .augMod <- local({
     .oO <- options(rxode2.compile.O = getOption("rxode2.compile.O", "1"))
     on.exit(options(.oO))
-    .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuterSweep", eventSens = "jump", ui = ui))
+    .nlmixr2estRxode2(.modTxt, "rxOuterSweep", eventSens = "jump", ui = ui)
   })
   .mv <- rxode2::rxModelVars(.augMod)
   if (!identical(utils::tail(.mv$params, length(wNames)), wNames)) {

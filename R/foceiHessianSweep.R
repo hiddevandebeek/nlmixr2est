@@ -412,7 +412,7 @@
   } else if (!is.null(.h$text)) {
     .foceiHessianSweepCompanion(am, .h$text)
   }
-  if (is.null(.comp)) {
+  if (is.null(.comp) || !.nlmixr2estCompileAsyncJoinAm(am)) {
     return(NULL)
   }
   .sens <- function(.x, ...) paste0("rx__sens_", .x, "_BY_", paste(c(...), collapse = "_BY_"), "__")

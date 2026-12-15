@@ -733,6 +733,9 @@
   if (is.null(.comp) || is.null(.comp$trans) || is.null(.comp$n) || anyNA(.cs[.a$type == 2L])) {
     return(NULL)
   }
+  if (!.nlmixr2estCompileAsyncJoinAm(am)) {
+    return(NULL)
+  }
   .cs[is.na(.cs)] <- 0L
   list(
     adjType = as.integer(.a$type),

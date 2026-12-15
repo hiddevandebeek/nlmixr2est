@@ -3004,8 +3004,10 @@
           .oO <- options(rxode2.compile.O = getOption("rxode2.compile.O", "1"))
           on.exit(options(.oO))
         }
-        # joined here so a failed background build takes this tryCatch's fallback
-        .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui))
+        # joined here so a failed background build takes this tryCatch's fallback; an adjoint or sweep model is
+        # joined by its set-up (.nlmixr2estCompileAsyncJoinAm()), after the companion has started building
+        .m <- .nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui)
+        if (is.null(.adj) && is.null(.hs)) .nlmixr2estCompileAsyncJoin(.m) else .m
       })
       # a layout rxode2's dose jumps refuse: use the full grid instead
       if (minimal && .dosed && !.foceiSymGuardOk(.augMod)) {

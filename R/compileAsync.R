@@ -72,6 +72,25 @@
   invisible(model)
 }
 
+#' Join the build of an augmented model whose set-up decides if it is used
+#'
+#' The sweep and adjoint models are not joined where they are generated, so the next model's symbolic work and the
+#' companion's derivation run while gcc builds them.  Their set-up (`.foceiAdjointSetup()`,
+#' `.foceiHessianSweepSetup()`) joins them here instead; a failed build declines the model there, as the join in
+#' the generating `tryCatch()` did.
+#' @param am augmented model list (`augMod`)
+#' @return `TRUE` when the build is in place, `FALSE` when it failed
+#' @noRd
+.nlmixr2estCompileAsyncJoinAm <- function(am) {
+  tryCatch(
+    {
+      .nlmixr2estCompileAsyncJoin(am$augMod)
+      TRUE
+    },
+    error = function(e) FALSE
+  )
+}
+
 #' Evaluate `expr` with model compiles running in the background
 #'
 #' Every build is joined before returning, so a failed one errors here.  When
