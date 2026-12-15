@@ -145,12 +145,14 @@
 #' Is the outer optimizer `"nlminb"` on the analytic gradient: its covariance step takes R from the sweep
 #'
 #' The optimizer itself keeps its BFGS approximation (`outerTrustHessian = "auto"`); only the covariance reads the
-#' sweep model.
+#' sweep model; a fit with no covariance step (`covMethod = ""`) never reads it, so it is not built.
 #' @param ui model UI holding the fit's control
 #' @return logical
 #' @noRd
 .foceiCovSweepOpt <- function(ui) {
-  identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "nlminb") && isTRUE(rxode2::rxGetControl(ui, "fast", FALSE))
+  identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "nlminb") &&
+    isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
+    !identical(as.integer(rxode2::rxGetControl(ui, "covMethod", 1L)), 0L)
 }
 
 #' Does the engine form the second-order event terms of this model's dosing modifiers for these doses?
