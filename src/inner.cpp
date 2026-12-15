@@ -33769,6 +33769,9 @@ static bool foceiHessianSweepSubject(const FoceiGradPooledSetup &g, const std::v
   std::vector<VaeOuterE> Es((size_t)ns);
   for (int d = 0; d < nDir; ++d) par[(size_t)d] = d;
   HsCtx X{&g, op, &Es, &pre, &ok, &gam, &del, &Q, nullptr, false};
+  // the sweep model's own event-sensitivity shape, as in foceiHessianSweepSolve (not inside a parallel region)
+  std::unique_ptr<OdeSwapEsBatch> esBatch;
+  if (!omp_in_parallel()) esBatch.reset(new OdeSwapEsBatch(hsSlotOf(g)));
   X.agq = kind; X.sg = sg; X.sd = sd; X.sa = sa; X.sb = sb;
   {
     struct Reg {
