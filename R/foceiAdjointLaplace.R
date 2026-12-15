@@ -190,10 +190,22 @@ NULL
   rxode2::.rxJacobian(.s, c(.st, .eta, if (sweep) split$adjTheta))
   # the states, in the order of the inner Hessian model (its pool peers read this model's states by position)
   .s1 <- as.character(.nmRxSens(.s, .eta))
+  # the adjoint expansion's expressions are written once for the whole model, their common sub-expressions as
+  # temporaries (rxode2:::.rxSeShare()): a line holds the token of its expression, replaced once every expression is
+  # known (`.txtOf()`); the sweep model takes the plain text
+  .later <- list()
   .toRx <- function(.l) {
     force(.l)
-    rxode2::rxFromSE(.l)
+    if (sweep) {
+      return(rxode2::rxFromSE(.l))
+    }
+    .later[[length(.later) + 1L]] <<- .l
+    sprintf("@@LS%d@@", length(.later))
   }
+  .tokTxt <- "@@LS[0-9]+@@$"
+  .tokId <- function(.l) suppressWarnings(as.integer(sub("^.*@@LS([0-9]+)@@$", "\\1", .l)))
+  .pruned0 <- character(0)
+  .zeroOk <- character(0)
   .Dn <- function(.e, .v) symengine::D(symengine::S(.e), symengine::S(.v))
   # the tangent states by their sensitivity names (`.foceiAdjointBody()` renames them to base states)
   .ren1 <- function(.x, .p) paste0("rx__sens_", .x, "_BY_", .p, "__")
@@ -237,10 +249,19 @@ NULL
   # initial conditions: x(0) and its first and second sensitivities
   .icDone <- trimws(sub("\\(0\\)=.*$", "", grep("\\(0\\)=", unlist(strsplit(.s1, "\n")), value = TRUE)))
   .emitIc <- function(.cmt, .expr) {
-    if (.cmt %in% .s$..sensZero && !identical(.toRx(.expr), "0")) {
+    .t <- .toRx(.expr)
+    if (!sweep) {
+      # (an initial value that is zero is not written; a pruned tangent has none but zero: both checked in `.adjOf()`)
+      .zeroOk <<- c(.zeroOk, .t)
+      if (.cmt %in% .s$..sensZero) {
+        .pruned0 <<- c(.pruned0, .t)
+      }
+      return(if (.cmt %in% .icDone) character(0) else paste0(.cmt, "(0)=", .t))
+    }
+    if (.cmt %in% .s$..sensZero && !identical(.t, "0")) {
       stop("pruned sensitivity with a nonzero initial value", call. = FALSE)
     }
-    if (identical(.toRx(.expr), "0") || .cmt %in% .icDone) character(0) else paste0(.cmt, "(0)=", .toRx(.expr))
+    if (identical(.t, "0") || .cmt %in% .icDone) character(0) else paste0(.cmt, "(0)=", .t)
   }
   .icL <- character(0)
   .icSe <- list()
@@ -257,7 +278,10 @@ NULL
     }
     .icSe[[.x]] <- .con(symengine::S(0), function(.p, .r) .Dn(.Dn(.ic, .p), .r))
     .e <- .toRx(.icSe[[.x]])
-    if (!identical(.e, "0")) {
+    if (!sweep) {
+      .zeroOk <- c(.zeroOk, .e)
+      .icL <- c(.icL, paste0(.sg(.x), "(0)=", .e))
+    } else if (!identical(.e, "0")) {
       .icL <- c(.icL, paste0(.sg(.x), "(0)=", .e))
     }
   }
@@ -379,17 +403,32 @@ NULL
   # stay in the model as zeros; a model the jets do not cover has them written out
   .zero <- setNames(rep("0", length(.outNames)), .outNames)
   # (the parameters the jets read at the observations are declared, as the written-out outputs would use them)
-  .vv <- unique(all.vars(str2lang(.foceiUnbracket(.toRx(.pred)))))
+  .vv <- unique(all.vars(str2lang(.foceiUnbracket(rxode2::rxFromSE(.pred)))))
   .vv <- setdiff(.vv, c(.st, .foceiUnbracket(.eta), "t", "time", names(.foceiJetConst)))
   .adjOf <- function(.outs, .jetFun) {
+    # (the expressions collected so far, the outputs' among them, as one shared text; the zero initial values dropped)
+    force(.outs)
+    .sh <- rxode2:::.rxSeShare(.later, "rx_lapsh_")
+    .txtOf <- function(.l) {
+      .w <- grepl(.tokTxt, .l)
+      .l[.w] <- paste0(sub(.tokTxt, "", .l[.w]), .sh$text[.tokId(.l[.w])])
+      .l
+    }
+    if (any(.sh$text[.tokId(.pruned0)] != "0")) {
+      stop("pruned sensitivity with a nonzero initial value", call. = FALSE)
+    }
+    .zid <- .tokId(.icL)
+    .zero0 <- !is.na(.zid) & .zid %in% .tokId(.zeroOk) & .sh$text[ifelse(is.na(.zid), 1L, .zid)] == "0"
+    .outs <- vapply(.outs, .txtOf, "")
     .foceiAdjointBody(
       paste(
         c(
-          .baseOde,
+          .sh$defs,
+          .txtOf(.baseOde),
           .dose,
           .s1,
-          .sgOde,
-          .icL,
+          .txtOf(.sgOde),
+          .txtOf(.icL[!.zero0]),
           paste0(names(.outs), "=", .outs),
           if (!is.null(.jetFun) && length(.vv)) sprintf("param(%s)", paste(.vv, collapse = ", "))
         ),

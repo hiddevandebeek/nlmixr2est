@@ -577,7 +577,9 @@
   .base <- sub("^\\s*d/dt\\(\\s*([^) ]+)\\s*\\).*$", "\\1", .lines[.isOde])
   .isDose <- grepl("^\\s*(f|alag|lag|rate|dur)\\(", .lines)
   .isIc <- grepl("^\\s*[A-Za-z0-9_.]+\\(0\\)\\s*=", .lines)
-  .isOut <- !(.isOde | .isDose | .isIc)
+  # (the temporaries of a shared text, rx_lapsh_<k>__~..., are model lines: the derivatives read through them)
+  .isDef <- grepl("^\\s*rx_lapsh_[0-9]+__~", .lines)
+  .isOut <- !(.isOde | .isDose | .isIc | .isDef)
   # the base states' initial values go through the expansion, which adds their
   # lambda(t0)' dX0/dtheta term
   .icState <- sub("^\\s*([A-Za-z0-9_.]+)\\(0\\).*$", "\\1", .lines)
@@ -588,7 +590,13 @@
     .n <- .ren[.sens(.j, .k)]
     if (is.na(.n) || !.n %in% .base) NA_character_ else unname(.n)
   }
-  .jump <- .foceiAdjointDoseJumps(c(.lines[.isOde][.base %in% st], dose), dose, mfDirs, .tan, split$facts)
+  .jump <- .foceiAdjointDoseJumps(
+    c(.lines[.isDef], .lines[.isOde][.base %in% st], dose),
+    dose,
+    mfDirs,
+    .tan,
+    split$facts
+  )
   if (is.character(.jump)) {
     return(.jump)
   }
@@ -596,7 +604,7 @@
   .jump$lines <- .foceiUnbracket(.jump$lines)
   # the directive stays in the model (rxode2's split is idempotent): its translation finds the copies of a
   # steady-state dose through the model's splitBolus() targets
-  .rev <- c(.jump$lines, .rev)
+  .rev <- c(.lines[.isDef], .jump$lines, .rev)
   # the sweep's quadrature parameters: the swept thetas, then the eta directions
   .cs <- c(split$adjTheta, mfDirs)
   # a quadrature parameter that only the outputs read has no reverse term, only its explicit
@@ -675,7 +683,10 @@
   .blk <- unlist(.blk)
   .blk[is.na(.blk)] <- -1L
   .csL <- if (any(split$type == 2L)) sprintf("rx_cs_%d_=%s", which(split$type == 2L), split$scale[split$type == 2L])
-  .txt <- .foceiUnbracket(paste(c(.x$text, .lines[.isIc & !.isIcBase], .lines[.isOut], .csL), collapse = "\n"))
+  .txt <- .foceiUnbracket(paste(
+    c(.x$text, .lines[.isDef], .lines[.isIc & !.isIcBase], .lines[.isOut], .csL),
+    collapse = "\n"
+  ))
   # the tangent states' dose records: the event table is translated once for every model of the fit, with
   # the model's own states, so the translation adds the split of the dose directive (.foceiAdjointDoseSplit())
   .dsp <- if (length(.jump$lines)) {
