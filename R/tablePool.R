@@ -297,15 +297,24 @@
 #'
 #' @inheritParams .foceiPredIpredList
 #' @param keep columns to carry from the data
+#' @param tv the models the tables solve (`.foceiTableView()`)
 #' @return list as `.foceiPredIpredList()`, or `NULL`
 #' @author Matthew L. Fidler
 #' @noRd
-.tablePoolPredIpredList <- function(fit, thetaEtaParameters, keep, predOnly, addDosing, subsetNonmem = TRUE) {
+.tablePoolPredIpredList <- function(
+  fit,
+  thetaEtaParameters,
+  keep,
+  predOnly,
+  addDosing,
+  subsetNonmem = TRUE,
+  tv = .foceiTableView(fit)
+) {
   if (!isTRUE(getOption("nlmixr2.tablePool", TRUE))) {
     return(NULL)
   }
-  .po <- fit$predOnlyModel
-  .inner <- if (predOnly) NULL else fit$innerModel
+  .po <- tv$predOnly
+  .inner <- if (predOnly) NULL else tv$inner
   if (is.null(.po)) {
     return(.tablePoolDecline("model"))
   }
@@ -314,7 +323,7 @@
     return(.tablePoolDecline(.why))
   }
   .ret <- tryCatch(
-    .tablePoolPredIpredList0(fit, thetaEtaParameters, keep, .inner, .po, addDosing, subsetNonmem),
+    .tablePoolPredIpredList0(fit, thetaEtaParameters, keep, .inner, .po, addDosing, subsetNonmem, tv),
     tablePoolDecline = function(e) {
       .tablePoolDecline(conditionMessage(e))
     }
@@ -358,7 +367,16 @@
   invisible()
 }
 
-.tablePoolPredIpredList0 <- function(fit, thetaEtaParameters, keep, inner, po, addDosing = FALSE, subsetNonmem = TRUE) {
+.tablePoolPredIpredList0 <- function(
+  fit,
+  thetaEtaParameters,
+  keep,
+  inner,
+  po,
+  addDosing = FALSE,
+  subsetNonmem = TRUE,
+  tv = list(llik = FALSE, dropDv = FALSE)
+) {
   on.exit(tablePoolFree_(), add = TRUE)
   .seed <- .tablePoolSeedSave()
   # solve count and per-solve seed step, updated by the closures below
@@ -387,6 +405,11 @@
     },
     add = TRUE
   )
+  # a closed-form model's outputs, asked for under the plain model's names (the prediction is `rx_pred_f_` there)
+  .llik <- isTRUE(tv$llik)
+  .lhsOf <- function(lhs) {
+    if (.llik) sub("^rx_pred_$", "rx_pred_f_", setdiff(lhs, c("rx_pred_f_", "rx_nu_"))) else lhs
+  }
   .st <- new.env(parent = emptyenv())
   .st$key <- NULL
   .ensure <- function(method, atol, rtol) {
@@ -434,6 +457,9 @@
         .acc$nsolve <- .acc$nsolve + 1L
         .ensure(method, atol, rtol)
         .r <- .tablePoolSolve(model, slot, pars, ..., doDose = .doDose, keep = .rxWalk)
+        if (.llik) {
+          names(.r$vals)[names(.r$vals) == "rx_pred_f_"] <- "rx_pred_"
+        }
         if (!isTRUE(.r$rowsOk)) {
           .tablePoolStop("rows")
         }
@@ -500,19 +526,19 @@
     .df
   }
   .mvP <- rxode2::rxModelVars(po)
-  .covP <- setdiff(intersect(.mvP$params, names(.data)), c(.mvP$state, .mvP$lhs))
+  .covP <- setdiff(intersect(.mvP$params, names(.data)), c(.mvP$state, .mvP$lhs, if (isTRUE(tv$dropDv)) "DV"))
   if (is.null(inner)) {
     .ipred <- .solve(
       "ipred",
       po,
       "predOnly",
       .ipar,
-      lhs = .mvP$lhs,
+      lhs = .lhsOf(.mvP$lhs),
       state = .mvP$state,
       cov = .covP,
       tbs = TRUE
     )
-    .pred <- .solve("pred", po, "predOnly", .ppar, lhs = c("rx_pred_", "rx_r_"))
+    .pred <- .solve("pred", po, "predOnly", .ppar, lhs = .lhsOf(c("rx_pred_", "rx_r_")))
     .done <- TRUE
     return(list(
       ipred = .residAdjustIpredNames(.frame(.ipred, po, keep, tbs = TRUE)),
@@ -523,7 +549,9 @@
   .mvI <- rxode2::rxModelVars(inner)
   .neta <- ncol(fit$omega)
   .sens <- paste0("rx__sens_rx_pred__BY_ETA_", seq_len(.neta), "___")
-  if (!all(c("rx_pred_", "rx_r_", .sens) %in% .mvI$lhs)) {
+  .lhsI <- .lhsOf(c("rx_pred_", "rx_r_"))
+  .sensQ <- if (.llik) sub("rx_pred_", "rx_pred_f_", .sens, fixed = TRUE) else .sens
+  if (!all(c(.lhsI, .sensQ) %in% .mvI$lhs)) {
     .tablePoolStop("model")
   }
   .stI <- intersect(.mvI$state, c(.mvP$state, .mvP$stateExtra))
@@ -532,13 +560,13 @@
     inner,
     "inner",
     .ipar,
-    lhs = c("rx_pred_", "rx_r_"),
+    lhs = .lhsI,
     state = .stI,
-    sens = .sens,
+    sens = .sensQ,
     tbs = TRUE
   )
-  .pred <- .solve("pred", inner, "inner", .ppar, lhs = c("rx_pred_", "rx_r_"), sens = .sens)
-  .ebe <- .solve("ebe", po, "predOnly", .ipar, lhs = .mvP$lhs, state = .mvP$state, cov = .covP)
+  .pred <- .solve("pred", inner, "inner", .ppar, lhs = .lhsI, sens = .sensQ)
+  .ebe <- .solve("ebe", po, "predOnly", .ipar, lhs = .lhsOf(.mvP$lhs), state = .mvP$state, cov = .covP)
   .done <- TRUE
   list(
     ipred = .residAdjustIpredNames(.frame(.ipred, inner, keep, tbs = TRUE)),

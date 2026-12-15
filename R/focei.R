@@ -4940,6 +4940,15 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
 #' @noRd
 .foceiLazyPlainNames <- c("inner", "predOnly", "innerHess2", "innerHess2Jet", "innerOeta")
 
+#' What a bundle leaves to be built of the plain set: `FALSE`, `TRUE` (all of it) or `"tables"` (the table models)
+#' @param model `foceiModelList`
+#' @return the value of attribute `nlmixr2estLazyPlain`, `FALSE` without one
+#' @noRd
+.foceiLazyPlainAttr <- function(model) {
+  .a <- attr(model, "nlmixr2estLazyPlain", exact = TRUE)
+  if (isTRUE(.a) || identical(.a, "tables")) .a else FALSE
+}
+
 #' The inner model a bundle's fit takes its facts from (state count, delay, matrix exponential)
 #'
 #' The plain one, or the closed-form one when the bundle leaves the plain one to be built on request.
@@ -5038,16 +5047,24 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     return(get(name, envir = spec$env, inherits = FALSE))
   }
   .envFun <- switch(spec$kind, focei = rxUiGet.foceiEnv, foce = rxUiGet.foceEnv, ebe = rxUiGet.getEBEEnv)
-  .set <- if (name %in% .foceiLazyEvalNames && isTRUE(spec$pred) && !(isTRUE(spec$plain) && name == "predOnly")) {
+  .set <- if (identical(spec$plain, "tables") && name == "predOnly") {
+    # the plain table model alone: its parameters come from the closed-form inner model the bundle holds
+    .foceiPlainSet(spec$x, .envFun, innerModel = spec$innerLlik, only = "predOnly")
+  } else if (name %in% .foceiLazyEvalNames && isTRUE(spec$pred) && !(isTRUE(spec$plain) && name == "predOnly")) {
     .foceiEvalSet(spec, .envFun, name)
   } else if (name %in% .foceiLazyPlainNames) {
     .foceiPlainSet(spec$x, .envFun, hess2 = name %in% c("innerHess2", "innerHess2Jet"))
-  } else if (name %in% c("innerHess2Llik", "innerHess2JetLlik") && !is.null(spec$innerLlik)) {
-    # the second-order inner model and its jets only: not the whole closed-form set again
+  } else if (name %in% c("innerHess2Llik", "innerHess2JetLlik", "predOnlyLlik") && !is.null(spec$innerLlik)) {
+    # the one model (and its jets) only: not the whole closed-form set again
     .foceiLlikSet(
       spec$x,
       .envFun,
-      skip = c("predOnly", "outer", "lapH", "predNoLhs"),
+      skip = c(
+        if (name == "predOnlyLlik") "innerHess2" else "predOnly",
+        "outer",
+        "lapH",
+        "predNoLhs"
+      ),
       innerModel = spec$innerLlik
     )
   } else {
@@ -5071,7 +5088,9 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
 .foceiLazyAsk <- function(spec, name) {
   name %in%
     .foceiLazyLlikNames ||
-    (name %in% .foceiLazyPlainNames && isTRUE(spec$plain)) ||
+    (name %in%
+      .foceiLazyPlainNames &&
+      (isTRUE(spec$plain) || (identical(spec$plain, "tables") && name %in% c("inner", "predOnly", "innerOeta")))) ||
     (name %in% .foceiLazyEvalNames && isTRUE(spec$pred))
 }
 
@@ -5252,25 +5271,42 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
       return(.ret)
     }
   }
-  .s <- envFun(x, ...)
-  # (the table / EBE model and the events FD model wait until asked for: the core solves neither)
-  # (a fit that makes its tables solves predOnly after the fit: it compiles beside the others instead)
-  .skipPred <- if (isFALSE(rxode2::rxGetControl(.ui, "calcTables", TRUE))) "predOnly"
-  .ret <- .innerInternal(.ui, .s, skip = c(.skipPred, if (.llik) "predNoLhs" else "predNoLhsLazy"))
-  .fdLazy <- FALSE
-  if (.llik) {
+  # the tables of a dnorm / t / cauchy endpoint read the closed-form models: the plain inner and EBE models wait until
+  # asked for, and the plain models that remain take the closed-form inner model's parameters
+  .mixProbs <- try(.ui$mixProbs, silent = TRUE)
+  .tablesLlik <- .llik && kind != "ebe" && (inherits(.mixProbs, "try-error") || length(.mixProbs) == 0L)
+  .llikSet <- function(...) {
     # (an adjointGrad fit solves the closed-form second-order inner model: it is built with the set, not on request)
-    .s2 <- .foceiLlikSet(
+    .foceiLlikSet(
       x,
       envFun,
       ...,
       skip = c(
-        "predOnly",
+        # (the tables solve the closed-form EBE model: it is built here, beside the inner model, from the same symbols)
+        if (!.tablesLlik || isFALSE(rxode2::rxGetControl(.ui, "calcTables", TRUE))) "predOnly",
         "outer",
         "predNoLhsLazy",
         if (!isTRUE(rxode2::rxGetControl(.ui, "adjointGrad", FALSE))) "innerHess2"
       )
     )
+  }
+  .s2 <- if (.tablesLlik) .llikSet(...)
+  .tablesLlik <- .tablesLlik && !is.null(.s2$innerLlik)
+  .s <- envFun(x, ...)
+  # (the table / EBE model and the events FD model wait until asked for: the core solves neither)
+  # (a fit that makes its tables solves predOnly after the fit: it compiles beside the others instead)
+  .skipPred <- if (.tablesLlik || isFALSE(rxode2::rxGetControl(.ui, "calcTables", TRUE))) "predOnly"
+  .ret <- .innerInternal(
+    .ui,
+    .s,
+    skip = c(.skipPred, if (.llik) "predNoLhs" else "predNoLhsLazy"),
+    innerModel = if (.tablesLlik) .s2$innerLlik
+  )
+  .fdLazy <- FALSE
+  if (.llik) {
+    if (is.null(.s2)) {
+      .s2 <- .llikSet(...)
+    }
     .fdLazy <- isTRUE(.s2$eventsFdLazyLlik)
     .predNeq <- .s2$predNeqLlik
     .s2$eventsFdLazyLlik <- .s2$predNeqLlik <- NULL
@@ -5285,12 +5321,17 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
         # no Llik inner model to pair with: build the plain one after all
         .s <- envFun(x, ...)
         .ret <- .innerInternal(.ui, .s)
+        .tablesLlik <- FALSE
       }
     }
     .ret <- c(unclass(.ret), .s2)
+    if (.tablesLlik) {
+      .ret["inner"] <- list(NULL)
+      attr(.ret, "nlmixr2estLazyPlain") <- "tables"
+    }
     class(.ret) <- .cls
   }
-  .spec <- .foceiLazySpec(kind, x, bundle = .ret)
+  .spec <- .foceiLazySpec(kind, x, plain = if (.tablesLlik) "tables" else FALSE, bundle = .ret)
   if (.llik || .spec$pred) {
     attr(.ret, "nlmixr2estLazy") <- .spec
   }
@@ -5592,7 +5633,7 @@ rxUiGet.foceiModel <- function(x, ...) {
     .spec <- .foceiLazySpec(
       .foceiModelKind(x[[1]]),
       x,
-      plain = isTRUE(attr(.ret, "nlmixr2estLazyPlain", exact = TRUE)),
+      plain = .foceiLazyPlainAttr(.ret),
       bundle = .ret
     )
     if (!is.null(.ret$innerLlik) || .spec$pred) {

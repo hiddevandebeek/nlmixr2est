@@ -360,6 +360,75 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
   .res
 }
 
+#' The model list of a fit's models, or `NULL`
+#' @param fit focei style fit
+#' @return `foceiModelList` or `NULL`
+#' @noRd
+.foceiTableBundle <- function(fit) {
+  .env <- fit$env
+  .mu2FitModels(.env)
+  if (exists("foceiModel", envir = .env, inherits = FALSE)) {
+    get("foceiModel", envir = .env, inherits = FALSE)
+  } else if (exists("model", envir = .env, inherits = FALSE)) {
+    get("model", envir = .env, inherits = FALSE)
+  }
+}
+
+#' The models the tables solve
+#'
+#' A dnorm / t / cauchy endpoint that leaves its plain inner and EBE models unbuilt (`nlmixr2estLazyPlain`) has its
+#' tables solved by the closed-form models: they integrate the same states and give the same prediction, variance and
+#' sensitivities under other names (`.foceiLlikFrame()`).
+#' @param fit focei style fit
+#' @return list: `llik` (are these the closed-form models?), `inner`, `predOnly`, `dropDv` (is the closed-form models'
+#'   `DV` parameter no covariate of the fit?)
+#' @noRd
+.foceiTableView <- function(fit) {
+  .m <- .foceiTableBundle(fit)
+  if (
+    inherits(.m, "foceiModelList") &&
+      !is.null(attr(.m, "nlmixr2estLazyPlain", exact = TRUE)) &&
+      is.null(.subset2(.m, "inner")) &&
+      is.null(.subset2(.m, "predOnly")) &&
+      rxode2::rxIs(.subset2(.m, "innerLlik"), "rxode2")
+  ) {
+    .po <- .m$predOnlyLlik
+    if (rxode2::rxIs(.po, "rxode2")) {
+      .cov <- tryCatch(fit$ui$covariates, error = function(e) character(0))
+      return(list(
+        llik = TRUE,
+        inner = .subset2(.m, "innerLlik"),
+        predOnly = .po,
+        dropDv = !("DV" %in% .cov)
+      ))
+    }
+  }
+  list(llik = FALSE, inner = fit$innerModel, predOnly = fit$predOnlyModel, dropDv = FALSE)
+}
+
+#' A solve of a closed-form model, laid out as the plain model's
+#'
+#' The prediction is `rx_pred_f_` (`rx_pred_` is the log-density), its sensitivities are `rx__sens_rx_pred_f__BY_ETA_*`
+#' and the variance is `rx_r_` as in the plain model; the other closed-form outputs go.
+#' @param df data frame of the solve
+#' @return the data frame of the plain model's layout
+#' @noRd
+.foceiLlikFrame <- function(df) {
+  .n <- names(df)
+  if (!("rx_pred_f_" %in% .n)) {
+    return(df)
+  }
+  df$rx_pred_ <- df$rx_pred_f_
+  .sf <- grep("^rx__sens_rx_pred_f__BY_ETA_[0-9]+___$", .n, value = TRUE)
+  for (.s in .sf) {
+    df[[sub("rx_pred_f_", "rx_pred_", .s, fixed = TRUE)]] <- df[[.s]]
+  }
+  for (.d in c("rx_pred_f_", "rx_nu_", .sf, grep("^rx__sens_rx_r__BY_ETA_[0-9]+___$", .n, value = TRUE))) {
+    df[[.d]] <- NULL
+  }
+  df
+}
+
 #' Solve for pred/ipred types of calculations (including residuals)
 #'
 #' @param fit focei style fit
@@ -380,7 +449,8 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
   what = "pred",
   addDosing = FALSE,
   subsetNonmem = TRUE,
-  addCov = FALSE
+  addCov = FALSE,
+  llik = FALSE
 ) {
   if (is.null(model)) {
     stop("cannot solve with `model` NULL", call. = FALSE)
@@ -419,7 +489,7 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
       )
     })
     rxode2::rxSolveFree()
-    .res
+    if (llik) .foceiLlikFrame(.res) else .res
   }
   .res <- .residSolveWithFallback(fit, what, .solveOnce)
   .residDropMtimeRows(.res, model)
@@ -439,14 +509,16 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
   data = fit$dataSav,
   thetaEtaParameters = fit$foceiThetaEtaParameters,
   keep = NULL,
-  predOnly = is.null(fit$innerModel),
+  predOnly = is.null(.foceiTableView(fit)$inner),
   addDosing = FALSE,
   subsetNonmem = TRUE
 ) {
   keep <- unique(c(keep, "nlmixrRowNums"))
-  if (!predOnly && is.null(fit$innerModel)) {
+  .tv <- .foceiTableView(fit)
+  if (!predOnly && is.null(.tv$inner)) {
     # Add inner problem calculation for cwres calculation
     fit$innerModelForce
+    .tv <- .foceiTableView(fit)
   }
   .keep <- keep
   .names <- names(data)
@@ -456,11 +528,11 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
     if (length(.w) == 1L) .keep <- c(.keep, .names[.w])
   }
   .keep <- unique(.keep)
-  .ipredModel <- fit$innerModel
+  .ipredModel <- .tv$inner
   if (is.null(.ipredModel)) {
     predOnly <- TRUE
   }
-  .pooled <- .tablePoolPredIpredList(fit, thetaEtaParameters, .keep, predOnly, addDosing, subsetNonmem)
+  .pooled <- .tablePoolPredIpredList(fit, thetaEtaParameters, .keep, predOnly, addDosing, subsetNonmem, .tv)
   if (!is.null(.pooled)) {
     return(.pooled)
   }
@@ -469,7 +541,7 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
     # tad/dosenum) instead of ipredModel (only rx_pred_/rx_r_ + sensitivities).
     # This keeps the output columns consistent with the cwres=TRUE path, which
     # solves predOnlyModel for these display columns; see nlmixr2/nlmixr2est#497.
-    .ipredModel <- fit$predOnlyModel
+    .ipredModel <- .tv$predOnly
   }
   .ret <- list(
     ipred = .residAdjustIpredNames(
@@ -482,7 +554,8 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
         what = "ipred",
         addDosing = addDosing,
         subsetNonmem = subsetNonmem,
-        addCov = predOnly
+        addCov = predOnly,
+        llik = .tv$llik
       )
     ),
     pred = .foceiSolvePars(
@@ -492,7 +565,8 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
       returnType = "data.frame",
       what = "pred",
       addDosing = addDosing,
-      subsetNonmem = subsetNonmem
+      subsetNonmem = subsetNonmem,
+      llik = .tv$llik
     ),
     etaLst = thetaEtaParameters$eta.lst
   )
@@ -502,14 +576,15 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
       list(
         predOnly = .foceiSolvePars(
           fit,
-          fit$predOnlyModel,
+          .tv$predOnly,
           thetaEtaParameters$ipred,
           returnType = "data.frame",
           keep = .keep,
           what = "ebe",
           addDosing = addDosing,
           subsetNonmem = subsetNonmem,
-          addCov = TRUE
+          addCov = TRUE,
+          llik = .tv$llik
         )
       )
     )
@@ -518,7 +593,7 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
 }
 
 .getRelevantLhs <- function(fit, keep = NULL, ipred = NULL) {
-  .ret <- setdiff(fit$predOnlyModel$lhs, fit$ui$ini$name)
+  .ret <- setdiff(.foceiTableView(fit)$predOnly$lhs, fit$ui$ini$name)
   .w <- which(regexpr("^rx", .ret) == -1)
   .ret <- unique(c(.ret[.w], keep))
   if (any(.ret == "tad")) {
@@ -612,10 +687,12 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
     .ret1 <- as.matrix(.ret[[1]])[.idx, , drop = FALSE]
     list(.ret1, .ret2)
   } else {
+    .tv <- .foceiTableView(fit)
+    .noPar <- c("CMT", "cmt", "Cmt", if (.tv$dropDv) "DV")
     if (predOnly) {
-      .state <- c(fit$predOnlyModel$state, fit$predOnlyModel$stateExtra)
+      .state <- c(.tv$predOnly$state, .tv$predOnly$stateExtra)
       .lhs <- setdiff(unique(.getRelevantLhs(fit, keep, .prdLst$ipred)), .state)
-      .params <- setdiff(intersect(names(fit$dataSav), fit$predOnlyModel$params), c("CMT", "cmt", "Cmt", .state, .lhs))
+      .params <- setdiff(intersect(names(fit$dataSav), .tv$predOnly$params), c(.noPar, .state, .lhs))
       .ret <- .Call(
         `_nlmixr2est_resCalc`,
         .prdLst,
@@ -632,9 +709,9 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
         table
       )
     } else {
-      .state <- c(fit$predOnlyModel$state, fit$predOnlyModel$stateExtra)
+      .state <- c(.tv$predOnly$state, .tv$predOnly$stateExtra)
       .lhs <- setdiff(unique(.getRelevantLhs(fit, keep, .prdLst$predOnly)), .state)
-      .params <- setdiff(intersect(names(fit$dataSav), fit$predOnlyModel$params), c("CMT", "cmt", "Cmt", .state, .lhs))
+      .params <- setdiff(intersect(names(fit$dataSav), .tv$predOnly$params), c(.noPar, .state, .lhs))
       .ret <- .Call(
         `_nlmixr2est_cwresCalc`,
         .prdLst,
@@ -760,7 +837,9 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
     .n <- length(.eta) - 1
     .thetas <- c(.thetas, setNames(rep(0, .n), paste0("ETA[", seq_len(.n), "]")))
   }
-  .pars <- fit$ipredModel$params
+  .tv <- .foceiTableView(fit)
+  .ipredModel <- if (.tv$llik) .tv$inner else fit$ipredModel
+  .pars <- .ipredModel$params
   .cmt <- which(tolower(.pars) == "cmt")
   if (length(.cmt) == 1) {
     .cmt <- .pars[.cmt]
@@ -768,13 +847,14 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
   }
   .ipred <- .residAdjustIpredNames(.foceiSolvePars(
     fit,
-    fit$ipredModel,
+    .ipredModel,
     .thetas,
     returnType = "data.frame.TBS",
     keep = .keep,
     what = "ipred",
     addDosing = addDosing,
-    subsetNonmem = subsetNonmem
+    subsetNonmem = subsetNonmem,
+    llik = .tv$llik
   ))
   if (!inherits(dv, "numeric")) {
     dv <- .ipred$dv
@@ -782,9 +862,12 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
   } else {
     table$doSim <- FALSE
   }
-  .state <- c(fit$ipredModel$state, fit$ipredModel$stateExtra)
+  .state <- c(.ipredModel$state, .ipredModel$stateExtra)
   .lhs <- setdiff(unique(.getRelevantLhs(fit, keep, .ipred)), .state)
-  .params <- setdiff(intersect(names(fit$dataSav), fit$ipredModel$params), c("CMT", "cmt", "Cmt", .state, .lhs))
+  .params <- setdiff(
+    intersect(names(fit$dataSav), .ipredModel$params),
+    c("CMT", "cmt", "Cmt", if (.tv$dropDv) "DV", .state, .lhs)
+  )
   .ret <- .Call(
     `_nlmixr2est_iresCalc`,
     .ipred,
@@ -883,9 +966,9 @@ nmObjGet.foceiThetaEtaParameters <- function(x, ...) {
     table <- do.call(tableControl, table)
   }
   if (is.null(table$cwres)) {
-    table$cwres <- !is.null(fit$innerModel) || .foceiObjfWithoutCwres(fit)
+    table$cwres <- !is.null(.foceiTableView(fit)$inner) || .foceiObjfWithoutCwres(fit)
   }
-  if (table$cwres) {
+  if (table$cwres && !.foceiTableView(fit)$llik) {
     fit$innerModelForce
   }
   if (is.null(table$npde)) {
