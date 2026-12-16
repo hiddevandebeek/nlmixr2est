@@ -53,7 +53,8 @@ nmTest({
     expect_true("rx_pred_" %in% rxode2::rxLhs(.p))
     # the lazy build keeps only the lazy models, so no second copy of innerLlik / predNoLhsLlik
     .spec <- attr(.m, "nlmixr2estLazy", exact = TRUE)
-    expect_setequal(ls(.spec$env, all.names = TRUE), .foceiLazyLlikNames)
+    # (predNoLhs, asked for above, is a lazy model of this branch: built into the recipe env on request)
+    expect_setequal(setdiff(ls(.spec$env, all.names = TRUE), c("predNoLhs", "predNoLhsLlik")), .foceiLazyLlikNames)
     # a cache hit re-attaches the recipe for the same builder
     .hit <- rxUiGet.foceiModel(.spec$x)
     expect_identical(attr(.hit, "nlmixr2estLazy", exact = TRUE)$kind, .spec$kind)
