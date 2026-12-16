@@ -457,7 +457,9 @@ void restoreFromEnvironment(Environment e);
 #define getDOmegaInvL() (as<List>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "d.omegaInv", R_NilValue)))
 #define getTr28V() (as<NumericVector>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "tr.28", R_NilValue)))
 #define getOmegaTheta() as<NumericVector>(rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", R_NilValue));
-#define setOmegaTheta(x) rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", x)
+// bumped whenever the _rxInv environment's theta (and with it its cache) is replaced, or the handle is
+static unsigned _omegaEnvGen = 0;
+#define setOmegaTheta(x) (_omegaEnvGen++, rxode2::rxSymInvCholEnvCalculate(_rxInv, "theta", x))
 #define tbs(x) _powerD(x,    getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsL(x) _powerL(x,   getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
 #define tbsDL(x) _powerDL(x, getIndLambda(ind), getIndLambdaYj(ind), getIndLogitLow(ind), getIndLogitHi(ind))
@@ -2753,11 +2755,8 @@ arma::mat grabRFmatFromInner(int id, bool predSolve) {
   // likInner0 solved under this slot's stride scope; read the buffer with the same one
   OdeSwapScope _neqScope(predSolve ? odeSlotPred : odeSlotInner, ind, op);
   OdeSwapCmtScope _cmtScope(predSolve ? odeSlotPred : odeSlotInner, op, ind);
-  if (predSolve) {
-    iniSubjectE(_rxId, 1, ind, op, rx, rxPred.update_inis);
-  } else {
-    iniSubjectE(_rxId, 1, ind, op, rx, rxInner.update_inis);
-  }
+  // the pred model's own set-up is the last one either way; predSolve already ran it
+  if (!predSolve) iniSubjectE(_rxId, 1, ind, op, rx, rxInner.update_inis);
   iniSubjectE(_rxId, 1, ind, op, rx, rxPred.update_inis);
   LhsWalk lhsWalk;
   for (int j = 0; j < getIndNallTimes(ind); ++j) {
@@ -7572,6 +7571,43 @@ struct AdjKeepScope {
   ~AdjKeepScope() { adjKeepEnd(); }
 };
 
+// The Omega-derived matrices innerOpt() reads from the _rxInv environment (R calls), kept for the omega tail they
+// came from: innerOpt() runs several times per objective at one tail.  Valid while no setOmegaTheta() / handle
+// change happened since (_omegaEnvGen).  The eta-prior weight is applied after, to op_focei's copy.
+struct InnerOmegaMemo {
+  std::vector<double> key;
+  unsigned gen = 0;
+  bool ok = false, hasOmega = false;
+  arma::mat omegaInv, omega;
+  double logDet = 0.0;
+};
+static InnerOmegaMemo _innerOmegaMemo;
+
+static void innerOptOmegaRefresh() {
+  const bool trust = innerOptTrustFamily(op_focei.innerOpt);
+  InnerOmegaMemo &m = _innerOmegaMemo;
+  const double *tail = &op_focei.fullTheta[0] + op_focei.ntheta;
+  const size_t n = (size_t)op_focei.omegan;
+  const bool hit = m.ok && n > 0 && m.gen == _omegaEnvGen && m.key.size() == n && (!trust || m.hasOmega) &&
+    std::memcmp(m.key.data(), tail, sizeof(double) * n) == 0;
+  if (!hit) {
+    foceiOmegaEnvSyncFromTail(); // fast omega path leaves the env theta stale
+    m.omegaInv = getOmegaInv();
+    m.logDet = getOmegaDet();
+    m.hasOmega = trust;
+    // trust-region parscale needs Omega (not just its inverse) refreshed on the same cadence as omegaInv;
+    // getOmegaMat() is a real computation, so it stays gated for the other inner optimizers.
+    if (trust) m.omega = getOmegaMat();
+    m.key.assign(tail, tail + n);
+    m.gen = _omegaEnvGen;
+    m.ok = true;
+  }
+  op_focei.omegaInv = m.omegaInv;
+  op_focei.logDetOmegaInv5 = m.logDet;
+  foceiEtaPriorWApply();
+  if (trust) op_focei.omega = m.omega;
+}
+
 void innerOpt() {
   AdjKeepScope _adjKeep;
   _foceiLik0Theta.clear();
@@ -7583,20 +7619,7 @@ void innerOpt() {
   OdeSwapEsBatch esBatch(odeSlotInner);
   int cores = getOpCores(op);
   if (op_focei.neta > 0 && !op_focei.covFdDirect) {   // covFdDirect: keep the FD-perturbed Omega
-    foceiOmegaEnvSyncFromTail(); // fast omega path leaves the env theta stale
-    op_focei.omegaInv=getOmegaInv();
-    op_focei.logDetOmegaInv5 = getOmegaDet();
-    foceiEtaPriorWApply();
-    if (innerOptTrustFamily(op_focei.innerOpt)) {
-      // trust-region parscale needs Omega (not just its inverse) refreshed on
-      // the same cadence as omegaInv -- op_focei.omega is otherwise only kept
-      // current for est="fo" (foceiOmegaFromTheta only refreshes it on that
-      // branch). getOmegaMat() is a real computation, not free, so this stays
-      // gated: unconditionally refreshing it every outer iteration for EVERY
-      // fit (including the n1qn1 default) would pay that cost on the hot path
-      // for every innerOpt/est combination that never reads op_focei.omega.
-      op_focei.omega = getOmegaMat();
-    }
+    innerOptOmegaRefresh();
   }
   // Pre-draw per-subject ETA samples serially before the parallel for-loop so
   // workers only do memory access (no R API calls), making mceta safe under cores > 1.
@@ -11973,6 +11996,7 @@ NumericVector foceiSetup_(const RObject &obj,
       stop(_("Omega isn't in the proper format"));
     } else {
       _rxInv = as<List>(rxInv);
+      _omegaEnvGen++;
     }
   }
   op_focei.omegan = (unsigned int)as<int>(foceiO["nomega"]);
@@ -18103,6 +18127,7 @@ std::vector<int> impSetOmega(const arma::mat& Omega, const std::string& diagXfor
   NumericMatrix omR = wrap(Om);
   _rxInv = as<List>(f(Rcpp::Named("mat") = omR,
                       Rcpp::Named("diag.xform") = diagXform));
+  _omegaEnvGen++;
   if (op_focei.fo == 1) {
     op_focei.omega = getOmegaMat();
   } else {
