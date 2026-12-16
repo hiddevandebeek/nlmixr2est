@@ -25008,17 +25008,29 @@ static void adjSeedPairSet(const FoceiGradPooledSetup &G) {
 // passes, the pair tangents); no sweep runs there
 static int adjKeepCbNone(int, int, int, const double *, const double *, const double *, int, const double *,
                          const double *, int, int, int, double *, double *, int *, void *) { return 1; }
-// options(nlmixr2est.adjKeepLast = TRUE): this objective's inner solves keep their forward record for the gradient
+// is the fit of the kind whose inner solves can keep their forward record for the gradient's solve: the adjoint
+// route on liblsodaadj, one model serving both (the unified one), options(nlmixr2est.adjKeepLast) not FALSE
+static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
+  SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
+  if (nmAdjKeepCtl == NULL || (TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0)) return false;
+  if (!G.ok || !G.adjOn || G.isLL || G.adjMethod != 202 || G.neta <= 0 || op_focei.covFdDirect) return false;
+  return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
+    rxInner.calc_lhs == rxVaeOuter.calc_lhs;
+}
+// the registrations of the gradient's solve, so that the kept record has the form that solve asks for
+static void adjKeepRegister(const FoceiGradPooledSetup &G) {
+  nmAdjSeedKSet(adjKeepCbNone, NULL, G.neta + 1);
+  nmAdjJacSet(G.adjJacFn, G.adjJacN, (int)G.adjJacRow.size(), G.adjJacRow.data(), G.adjJacCol.data());
+  nmAdjJac2Set(G.adjJacVal.data(), (int)G.adjH2.size() / 4, G.adjH2.data(), G.adjH2Dim[0], G.adjH2Dim[1],
+               G.adjH2Dim[2], 0);
+  adjSeedPairSet(G);
+}
+// options(nlmixr2est.adjKeepLast): this objective's inner solves keep their forward record for the gradient
 static void adjKeepBegin() {
   _akl.on = false;
   const FoceiGradPooledSetup &G = _gradPooled;
-  SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
-  if (nmAdjKeepCtl == NULL || (TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0)) return;
-  if (!G.ok || !G.adjOn || G.isLL || G.adjMethod != 202 || G.neta <= 0 || op_focei.covFdDirect) return;
-  if (rxInner.dydt_liblsoda == NULL || rxInner.dydt_liblsoda != rxVaeOuter.dydt_liblsoda ||
-      rxInner.calc_lhs != rxVaeOuter.calc_lhs) return;   // the unified model serves both
   int lay[ODESWAP_ADJ_LAY_N];
-  if (!odeSwapAdjLay(odeSlotOuter, G.adjMethod, lay)) return;
+  if (!adjKeepEligible(G) || !odeSwapAdjLay(odeSlotOuter, G.adjMethod, lay)) return;
   rx = getRxSolve_();
   const int nsub = (int)getRxNsub(rx);
   _akl.stride = G.neta + 1;
@@ -25032,12 +25044,7 @@ static void adjKeepBegin() {
   _akl.theta.assign(op_focei.fullTheta, op_focei.fullTheta + op_focei.ntheta);
   nmAdjKeepCtl(0, nsub, NULL);
   nmAdjKeepCtl(1, 0, lay);
-  // the registrations of the gradient's solve, so the kept record has the form it asks for
-  nmAdjSeedKSet(adjKeepCbNone, NULL, G.neta + 1);
-  nmAdjJacSet(G.adjJacFn, G.adjJacN, (int)G.adjJacRow.size(), G.adjJacRow.data(), G.adjJacCol.data());
-  nmAdjJac2Set(G.adjJacVal.data(), (int)G.adjH2.size() / 4, G.adjH2.data(), G.adjH2Dim[0], G.adjH2Dim[1],
-               G.adjH2Dim[2], 0);
-  adjSeedPairSet(G);
+  adjKeepRegister(G);
   _akl.on = true;
 }
 static void adjKeepEnd() {
@@ -25048,6 +25055,13 @@ static void adjKeepEnd() {
   nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
   nmAdjJacSet(NULL, 0, 0, NULL, NULL);
 }
+// subject i's kept solve is the one of this theta, eta and tolerance factor
+static bool adjKeepMatches(int i, const arma::mat &ebes, int neta) {
+  if (!_akl.have[(size_t)i] || i >= (int)op_focei.outerTolFactorPer.size()) return false;
+  const double *k = &_akl.key[(size_t)i * (size_t)_akl.stride];
+  for (int j = 0; j < neta; ++j) if (k[j] != ebes(i, j)) return false;
+  return k[neta] == op_focei.outerTolFactorPer[(size_t)i];
+}
 // the gradient's solve may replay subject i's kept record when it is at the same theta, eta and tolerance factor
 static void adjKeepAllow(const std::vector<double> &thVals, const arma::mat &ebes, int nsub, int neta) {
   if (nmAdjKeepCtl == NULL || (int)_akl.have.size() != nsub || _akl.stride != neta + 1) return;
@@ -25057,12 +25071,7 @@ static void adjKeepAllow(const std::vector<double> &thVals, const arma::mat &ebe
   long bytes = 0;
   for (int i = 0; i < nsub; ++i) {
     bytes += nmAdjKeepCtl(6, i, NULL);
-    bool ok = same && _akl.have[(size_t)i] && i < (int)op_focei.outerTolFactorPer.size();
-    if (ok) {
-      const double *k = &_akl.key[(size_t)i * (size_t)_akl.stride];
-      for (int j = 0; ok && j < neta; ++j) ok = k[j] == ebes(i, j);
-      ok = ok && k[neta] == op_focei.outerTolFactorPer[(size_t)i];
-    }
+    const bool ok = same && adjKeepMatches(i, ebes, neta);
     if (ok) _akl.nTry.fetch_add(1);
     nmAdjKeepCtl(3, i, ok ? &one : NULL);
     _akl.allow[(size_t)i] = ok ? 1 : 0;

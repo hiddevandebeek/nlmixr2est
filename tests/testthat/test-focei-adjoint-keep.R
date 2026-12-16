@@ -55,7 +55,7 @@ nmTest({
     .on <- .fit(TRUE)
     .off <- .fit(FALSE)
     expect_gt(unlist(.on$env$nAdjSeeded)[1], 0)
-    .k <- unlist(.on$env$nAdjKeep)   # (solves kept, gradient solves that tried a replay, subjects replayed, bytes kept per subject)
+    .k <- unlist(.on$env$nAdjKeep) # (solves kept, gradient solves that tried a replay, subjects replayed, bytes kept per subject)
     expect_gt(.k[3], 0)
     expect_equal(.k[2], .k[3])
     expect_equal(unlist(.off$env$nAdjKeep)[3], 0)
