@@ -740,6 +740,7 @@ struct focei_options {
   // analytic" from "the whole gradient declined", which previously looked identical.
   std::vector<int> outerFdIds;
   int nOuterFdInd = 0;
+  int nAdjSolve = 0;           // adjoint solves entered (a trust fit on the sweep Hessian enters none)
   int nAdjSeeded = 0;          // gradients the adjoint route served (adjointGrad = TRUE)
   int nShareGrad = 0, nShareHess = 0;   // trust points whose gradient / Hessian used the one shared sweep solve
   int nLapInfoSweep = 0;       // outer Hessians the Laplace sweep solved for (outerHessianSweep on an ll() fit)
@@ -9402,9 +9403,8 @@ struct FoceiGradPooledSetup : OuterCols {
   int adjNbase = 0, adjNout = 0, adjNp = 0, adjMethod = 0, adjJacN = 0;
   bool adjRefuseAll = false;   // a refused subject sends the fit to the forward gradient (no finite difference)
   t_dydt adjJacFn = nullptr;   // the Jacobian companion
-  // a function (R, main thread only) that builds the companion on first use (a trust fit never needs it): returns
-  // list(trans, state count); R_NilValue: the companion was built at set-up
-  Rcpp::RObject adjLazy;
+  // a trust fit served by the sweep Hessian: its gradient is the sweep's, the adjoint companion is never built
+  bool adjSweepOnly = false;
   // the Laplace adjoint (an ll() fit with adjointGrad = TRUE): the adjoint model is the contracted model (x, S, sigma)
   // with the outputs (L, a_1 .. a_q, kappa); the weights W_kl (k <= l, l outer) are its last parameters (private to
   // a subject's solve, odeSwap.h), lapKap is the lhs column of kappa
@@ -9758,11 +9758,9 @@ static void loadGradPooledSetupAdjLap(List st, FoceiGradPooledSetup &G) {
   if (st.containsElementNamed("lapCens") && Rf_length(st["lapCens"]) == 1) G.lapCens = as<int>(st["lapCens"]);
   G.lapOn = G.lapKap >= 0 && G.adjNout == (G.lapCens >= 0 ? 3 * G.neta + 6 : G.neta + 2);
 }
-// The Jacobian companion's lazy build (adjLazy), when the set-up did not compile it
-static void loadGradPooledSetupAdjLazy(List st, FoceiGradPooledSetup &G) {
-  if (G.adjJacFn == nullptr && st.containsElementNamed("adjLazy") && Rf_isFunction(st["adjLazy"])) {
-    G.adjLazy = st["adjLazy"];
-  }
+// A trust fit on the sweep Hessian has no adjoint companion (R built none)
+static bool adjSweepOnlyOf(const List &st, const FoceiGradPooledSetup &G) {
+  return G.adjJacFn == nullptr && st.containsElementNamed("adjSweepOnly") && as<bool>(st["adjSweepOnly"]);
 }
 // The adjoint gradient's layout (adjType), when rxode2 has the engine entry points
 static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
@@ -9781,8 +9779,8 @@ static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
     G.adjBlk = _ivFrom(st["adjBlk"]);
     if (G.adjNbase <= 0 || G.adjBlk.size() % (size_t)G.adjNbase != 0) G.adjBlk.clear();
   }
-  loadGradPooledSetupAdjLazy(st, G);
-  G.adjOn = (G.adjJacFn != nullptr || !G.adjLazy.isNULL()) && !G.adjJacRow.empty() && !G.adjH2.empty() &&
+  G.adjSweepOnly = adjSweepOnlyOf(st, G);
+  G.adjOn = (G.adjJacFn != nullptr || G.adjSweepOnly) && !G.adjJacRow.empty() && !G.adjH2.empty() &&
     G.adjH2Dim.size() == 3;
   if (G.adjOn) loadGradPooledSetupAdjLap(st, G);
 }
@@ -13923,6 +13921,7 @@ Environment foceiOuter(Environment e){
   op_focei.nHessTolRelax=0;
   op_focei.nOuterFdInd=0;
   op_focei.nAdjSeeded=0;
+  op_focei.nAdjSolve=0;
   op_focei.nShareGrad=0; op_focei.nShareHess=0;
   op_focei.nLapInfoSweep=0;
   op_focei.nLapInfoPenal=0;
@@ -16732,6 +16731,7 @@ void parHistData(Environment e, bool focei){
 // the adjoint route's counters: subjects seeded, and rxode2's reversal check
 static void foceiFinalizeAdjCounts(Environment e) {
   e["nAdjSeeded"] = IntegerVector::create(op_focei.nAdjSeeded);
+  e["nAdjSolve"] = IntegerVector::create(op_focei.nAdjSolve);
   e["nShareGrad"] = IntegerVector::create(op_focei.nShareGrad);
   e["nShareHess"] = IntegerVector::create(op_focei.nShareHess);
   e["nAdjCheck"] = IntegerVector::create(
@@ -24962,20 +24962,6 @@ static void adjSeedPairSet(const FoceiGradPooledSetup &G) {
   nmAdjPairSet(G.adjBlk.data(), NULL, NULL, (int)(G.adjBlk.size() / (size_t)G.adjNbase), G.adjNbase, G.adjNbase, 0,
                G.adjNout, 3);
 }
-// The Jacobian companion of a lazily built set-up, built (by R, on the main thread, before the solve's parallel
-// region) the first time an adjoint gradient sweep needs it; false when it does not build
-static bool adjCompResolve(const FoceiGradPooledSetup &Gc) {
-  if (Gc.adjJacFn != nullptr) return true;
-  if (Gc.adjLazy.isNULL()) return false;
-  FoceiGradPooledSetup &G = const_cast<FoceiGradPooledSetup &>(Gc);   // the file-scope setup, never a temporary
-  Function f(G.adjLazy);
-  G.adjLazy = R_NilValue;
-  List r = f();
-  if (r.size() != 2) return false;
-  G.adjJacFn = companionDydt(as<CharacterVector>(r[0]));
-  G.adjJacN = as<int>(r[1]);
-  return G.adjJacFn != nullptr;
-}
 // THE engine call of the adjoint route (the seeded sweep): the subjects' forward solves of the adjoint model at
 // (theta, ebes) with the user's solver, and between each forward solve and its backward sweep adjCb, which reads
 // the outputs, hands the engine its seed sets and takes the quadratures of every set.
@@ -24983,7 +24969,8 @@ static bool adjCompResolve(const FoceiGradPooledSetup &Gc) {
 static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &ebes,
                     const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                     std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, const AdjMode &mode) {
-  if (!adjCompResolve(G)) return 35;
+  op_focei.nAdjSolve++;
+  if (G.adjJacFn == nullptr) return 35;   // a trust fit on the sweep: no adjoint companion
   S.assign((size_t)nsub, AdjSub());
   std::vector<char> pre((size_t)nsub, 0);
   std::vector<int> ok((size_t)nsub, 0);
@@ -25231,7 +25218,7 @@ void foceiGradShareSweep(bool on) {
 static bool sweepShareSolve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &eta,
                             int cores, bool isFoce, std::vector<VaeOuterE> &Es) {
   _sweepShare.clear();
-  if (!_sweepShare.on) return false;
+  if (!_sweepShare.on && !G.adjSweepOnly) return false;
   if (isFoce || G.isLL || G.nAGQ > 1 || op_focei.conditionalDetRequested) return false;
   if (!foceiHessianSweepOn(G) || (int)thVals.size() != op_focei.ntheta ||
       !std::equal(thVals.begin(), thVals.end(), op_focei.fullTheta)) return false;
@@ -25243,6 +25230,7 @@ static bool sweepShareSolve(const FoceiGradPooledSetup &G, const std::vector<dou
   if (!foceiHessianSweepSolve(G, thVals, eta, cores, base, corr, nullptr, corr0, &raw)) return false;
   for (size_t i = 0; i < raw.size(); ++i) raw[i].ok = base[i].ok;
   Es = std::move(raw);
+  if (!_sweepShare.on) return true;   // a gradient of its own (no Hessian call takes the solve)
   _sweepShare.theta = thVals;
   _sweepShare.eta = eta;
   _sweepShare.base = std::move(base);
@@ -25275,7 +25263,9 @@ static inline rxSolveF *gradFnsOf(const FoceiGradPooledSetup &G) {
 }
 static const FoceiGradPooledSetup &gradShareView() {
   const FoceiGradPooledSetup &G = _gradPooled;
-  if (!_sweepShare.on || !G.adjOn || !G.hsOwn || G.isLL || G.interaction == 0 || G.nAGQ > 1) return G;
+  if (!(_sweepShare.on || G.adjSweepOnly) || !G.adjOn || !G.hsOwn || G.isLL || G.interaction == 0 || G.nAGQ > 1) {
+    return G;
+  }
   const FoceiGradPooledSetup &H = _gradPooledHs;
   return !H.adjOn && foceiHessianSweepOn(H) ? H : G;
 }

@@ -97,6 +97,21 @@ nmTest({
     expect_false(any(grepl("adjointGrad", .a$msg)))
     expect_equal(.a$fit$objf, .f$fit$objf, tolerance = 1e-6)
     expect_equal(.a$fit$theta, .f$fit$theta, tolerance = 1e-4)
+    # one derivative stack: the sweep model's. The adjoint solve is never entered and its companion is never built
+    expect_identical(.a$fit$env$nAdjSolve, 0L)
+    expect_identical(.a$fit$env$nAdjSeeded, 0L)
+    expect_gt(.a$fit$env$nShareGrad, 0L)
+  })
+  test_that("trust FOCE with the sweep Hessian is declined and named", {
+    .skipDisc()
+    .decline(
+      .base,
+      .theo(),
+      "FOCE (interaction = FALSE) on the trust route with the sweep Hessian is not covered",
+      outerOpt = "trust",
+      outerTrustHessian = "analytic",
+      interaction = FALSE
+    )
   })
   test_that("a linCmt() model, an estimated boxCox lambda and a model with ll() are declined and named", {
     .skipDisc()
