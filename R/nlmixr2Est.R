@@ -375,12 +375,7 @@ nlmixr2Est0 <- function(env, ...) {
             stop(paste(ret$error, collapse = "\n"), call. = FALSE)
           } else {
             # reset
-            if (is.environment(.envReset)) {
-              rm(list = ls(envir = env, all.names = TRUE), envir = env)
-              lapply(ls(envir = .envReset, all.names = TRUE), function(item) {
-                assign(item, get(item, envir = .envReset), envir = env)
-              })
-            } else if (is.environment(.envReset$env)) {
+            if (is.environment(.envReset$env)) {
               rm(list = ls(envir = env, all.names = TRUE), envir = env)
               lapply(ls(envir = .envReset$env, all.names = TRUE), function(item) {
                 assign(item, get(item, envir = .envReset$env), envir = env)
@@ -400,12 +395,7 @@ nlmixr2Est0 <- function(env, ...) {
             stop(paste(ret$error, collapse = "\n"), call. = FALSE)
           } else {
             # reset
-            if (is.environment(.envReset)) {
-              rm(list = ls(envir = env, all.names = TRUE), envir = env)
-              lapply(ls(envir = .envReset, all.names = TRUE), function(item) {
-                assign(item, get(item, envir = .envReset), envir = env)
-              })
-            } else if (is.environment(.envReset$env)) {
+            if (is.environment(.envReset$env)) {
               rm(list = ls(envir = env, all.names = TRUE), envir = env)
               lapply(ls(envir = .envReset$env, all.names = TRUE), function(item) {
                 assign(item, get(item, envir = .envReset$env), envir = env)

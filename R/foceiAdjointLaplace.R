@@ -193,19 +193,20 @@ NULL
   # the adjoint expansion's expressions are written once for the whole model, their common sub-expressions as
   # temporaries (rxode2:::.rxSeShare()): a line holds the token of its expression, replaced once every expression is
   # known (`.txtOf()`); the sweep model takes the plain text
-  .later <- list()
+  .tokAcc <- new.env(parent = emptyenv())
+  .tokAcc$later <- list()
+  .tokAcc$pruned0 <- character(0)
+  .tokAcc$zeroOk <- character(0)
   .toRx <- function(.l) {
     force(.l)
     if (sweep) {
       return(rxode2::rxFromSE(.l))
     }
-    .later[[length(.later) + 1L]] <<- .l
-    sprintf("@@LS%d@@", length(.later))
+    .tokAcc$later[[length(.tokAcc$later) + 1L]] <- .l
+    sprintf("@@LS%d@@", length(.tokAcc$later))
   }
   .tokTxt <- "@@LS[0-9]+@@$"
   .tokId <- function(.l) suppressWarnings(as.integer(sub("^.*@@LS([0-9]+)@@$", "\\1", .l)))
-  .pruned0 <- character(0)
-  .zeroOk <- character(0)
   .Dn <- function(.e, .v) symengine::D(symengine::S(.e), symengine::S(.v))
   # the tangent states by their sensitivity names (`.foceiAdjointBody()` renames them to base states)
   .ren1 <- function(.x, .p) paste0("rx__sens_", .x, "_BY_", .p, "__")
@@ -252,9 +253,9 @@ NULL
     .t <- .toRx(.expr)
     if (!sweep) {
       # (an initial value that is zero is not written; a pruned tangent has none but zero: both checked in `.adjOf()`)
-      .zeroOk <<- c(.zeroOk, .t)
+      .tokAcc$zeroOk <- c(.tokAcc$zeroOk, .t)
       if (.cmt %in% .s$..sensZero) {
-        .pruned0 <<- c(.pruned0, .t)
+        .tokAcc$pruned0 <- c(.tokAcc$pruned0, .t)
       }
       return(if (.cmt %in% .icDone) character(0) else paste0(.cmt, "(0)=", .t))
     }
@@ -279,7 +280,7 @@ NULL
     .icSe[[.x]] <- .con(symengine::S(0), function(.p, .r) .Dn(.Dn(.ic, .p), .r))
     .e <- .toRx(.icSe[[.x]])
     if (!sweep) {
-      .zeroOk <- c(.zeroOk, .e)
+      .tokAcc$zeroOk <- c(.tokAcc$zeroOk, .e)
       .icL <- c(.icL, paste0(.sg(.x), "(0)=", .e))
     } else if (!identical(.e, "0")) {
       .icL <- c(.icL, paste0(.sg(.x), "(0)=", .e))
@@ -355,17 +356,17 @@ NULL
   .adjOf <- function(.outs) {
     # (the expressions collected so far, the outputs' among them, as one shared text; the zero initial values dropped)
     force(.outs)
-    .sh <- rxode2:::.rxSeShare(.later, "rx_lapsh_")
+    .sh <- rxode2:::.rxSeShare(.tokAcc$later, "rx_lapsh_")
     .txtOf <- function(.l) {
       .w <- grepl(.tokTxt, .l)
       .l[.w] <- paste0(sub(.tokTxt, "", .l[.w]), .sh$text[.tokId(.l[.w])])
       .l
     }
-    if (any(.sh$text[.tokId(.pruned0)] != "0")) {
+    if (any(.sh$text[.tokId(.tokAcc$pruned0)] != "0")) {
       stop("pruned sensitivity with a nonzero initial value", call. = FALSE)
     }
     .zid <- .tokId(.icL)
-    .zero0 <- !is.na(.zid) & .zid %in% .tokId(.zeroOk) & .sh$text[ifelse(is.na(.zid), 1L, .zid)] == "0"
+    .zero0 <- !is.na(.zid) & .zid %in% .tokId(.tokAcc$zeroOk) & .sh$text[ifelse(is.na(.zid), 1L, .zid)] == "0"
     .outs <- vapply(.outs, .txtOf, "")
     .foceiAdjointBody(
       paste(

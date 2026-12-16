@@ -88,10 +88,10 @@ nmTest({
     .open <- logical(0)
     .nPend <- integer(0)
     .end <- .nlmixr2estCompileAsyncEnd
-    local_mocked_bindings(.nlmixr2estCompileAsyncEnd = function(tok) {
+    local_mocked_bindings(.nlmixr2estCompileAsyncEnd = function(tok, ...) {
       .open <<- c(.open, isTRUE(tok$open))
       .nPend <<- c(.nPend, length(.pend()))
-      .end(tok)
+      .end(tok, ...)
     })
     .async <- withr::with_options(
       list(rxode2.compile.async = TRUE, rxode2.compile.jobs = 2L),

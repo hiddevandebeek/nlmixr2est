@@ -38,6 +38,21 @@
         ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv)
         linCmt() ~ add(add.sd) + dt(nu)
       })
+    },
+    # the same with an eta that is not mu-referenced: the closed-form t() density no
+    # longer reads a `pi` parameter, so the mu-referenced model above takes the pooled
+    # general-likelihood phi1 step, which the Newton step does not cover
+    tNonMu = function() {
+      ini({
+        tka <- 0.45; tcl <- 1; tv <- 3.45
+        eta.cl ~ 0.1
+        add.sd <- 0.7
+        nu <- fix(5)
+      })
+      model({
+        ka <- exp(tka); cl <- exp(tcl) * exp(eta.cl); v <- exp(tv)
+        linCmt() ~ add(add.sd) + dt(nu)
+      })
     }
   )
 }
@@ -46,7 +61,7 @@ test_that("imp and impmap estimate non-mu thetas of general likelihoods like FOC
   skip_on_cran()
   skip_if_not(rxode2hasLlik(), "rxode2 build has no llik support")
   .d <- nlmixr2data::theo_sd
-  .m <- .genlikModels()
+  .m <- .genlikModels()[c("dnorm", "ll", "t")]
   # dnorm() and the raw ll() are the normal density, so the add() fit is the
   # reference; t() is compared with FOCEi on the same model
   .norm <- function() {
@@ -85,10 +100,10 @@ test_that("imp and impmap estimate non-mu thetas of general likelihoods like FOC
 test_that("saem's newton non-mu step under a t() likelihood matches the bobyqa refinement", {
   skip_on_cran()
   skip_if_not(rxode2hasLlik(), "rxode2 build has no llik support")
-  # the fixed nu keeps the pooled phi1 step out, so tka and tv are phi0
+  # the non-mu eta keeps the pooled phi1 step out, so tka, tcl and tv are phi0
   .fit <- function(opt) {
     suppressWarnings(nlmixr2(
-      .genlikModels()$t,
+      .genlikModels()$tNonMu,
       nlmixr2data::theo_sd,
       "saem",
       saemControl(print = 0, covMethod = "", calcTables = FALSE, seed = 1042, nonMuThetaOpt = opt)
@@ -99,8 +114,8 @@ test_that("saem's newton non-mu step under a t() likelihood matches the bobyqa r
   .fitNt <- .fit("newton")
   .n <- saemPhi0NewtonN_() - .n0
   expect_gt(.n[["step"]], 0)
-  expect_true(any(grepl("numerical (newton): tka, tv", .fitNt$runInfo, fixed = TRUE)))
-  expect_true(any(grepl("numerical (bobyqa): tka, tv", .fitBo$runInfo, fixed = TRUE)))
+  expect_true(any(grepl("numerical (newton): tka, tcl, tv", .fitNt$runInfo, fixed = TRUE)))
+  expect_true(any(grepl("numerical (bobyqa): tka, tcl, tv", .fitBo$runInfo, fixed = TRUE)))
   expect_equal(fixef(.fitNt)[["tka"]], fixef(.fitBo)[["tka"]], tolerance = 0.05)
   expect_equal(fixef(.fitNt)[["tv"]], fixef(.fitBo)[["tv"]], tolerance = 0.01)
   expect_equal(fixef(.fitNt)[["add.sd"]], fixef(.fitBo)[["add.sd"]], tolerance = 0.05)
@@ -112,7 +127,7 @@ test_that("saem's newton score under a t() likelihood matches finite differences
   saemPhi0NewtonCheck_(TRUE)
   on.exit(saemPhi0NewtonCheck_(FALSE))
   suppressWarnings(nlmixr2(
-    .genlikModels()$t,
+    .genlikModels()$tNonMu,
     nlmixr2data::theo_sd,
     "saem",
     saemControl(
@@ -126,6 +141,6 @@ test_that("saem's newton score under a t() likelihood matches finite differences
     )
   ))
   .r <- saemPhi0NewtonCheck_(FALSE)
-  expect_length(.r$grad, 2L)
+  expect_length(.r$grad, 3L)
   expect_equal(.r$grad, .r$fd, tolerance = 1e-4)
 })

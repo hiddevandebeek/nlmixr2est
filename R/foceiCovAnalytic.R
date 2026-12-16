@@ -2577,11 +2577,12 @@
       # the large second-order expressions: their text is written once all are known, with their common sub-expressions
       # shared (the expanded text of each repeats the residual SD's zero guard); until then a token.  (Not the
       # first-order columns: the adjoint expansion reads those as text.)
-      .later <- list()
+      .tokAcc <- new.env(parent = emptyenv())
+      .tokAcc$later <- list()
       .toRxL <- function(.l) {
         force(.l)
-        .later[[length(.later) + 1L]] <<- .l
-        sprintf("@@SE%d@@", length(.later))
+        .tokAcc$later[[length(.tokAcc$later) + 1L]] <- .l
+        sprintf("@@SE%d@@", length(.tokAcc$later))
       }
       # state-sensitivity chains only for model directions .mfDirs (a sigma or covariate-reuse
       # direction contributes no integrated state chain -- sigma has d(state)/dsigma=0, and a
@@ -3107,7 +3108,7 @@
         .pastLines <- character(0)
       }
       # (the temporaries of the shared text follow the lines they read: after the prediction)
-      .shared <- rxode2:::.rxSeShare(.later)
+      .shared <- rxode2:::.rxSeShare(.tokAcc$later)
       .modTxt <- paste(
         c(
           .baseOde,
@@ -3132,7 +3133,7 @@
         ),
         collapse = "\n"
       )
-      for (.k in rev(seq_along(.later))) {
+      for (.k in rev(seq_along(.tokAcc$later))) {
         .modTxt <- sub(sprintf("@@SE%d@@", .k), .shared$text[.k], .modTxt, fixed = TRUE)
       }
       # the sweep Hessian's companion of the minimal model

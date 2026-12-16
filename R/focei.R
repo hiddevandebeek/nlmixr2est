@@ -4961,7 +4961,9 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     any(eventTheta != 0L) ||
     isTRUE(rxode2::rxGetControl(ui, "fallbackFD", FALSE)) ||
     isTRUE(rxode2::rxGetControl(ui, "thetaSensLoad", FALSE)) ||
-    !(rxode2::rxGetControl(ui, "est", "") %in% c("", "focei", "foce", "foi", "fo", "laplace", "agq", "posthoc"))
+    !(rxode2::rxGetControl(ui, "est", "") %in% c("", "focei", "foce", "foi", "fo", "laplace", "agq", "posthoc")) ||
+    # (the importance-sampling family has set no `est` when its bundle is built: its control says what it is)
+    inherits(ui$control, c("impmapControl", "impControl", "qrpemControl", "emviControl", "itsControl", "adviControl"))
 }
 
 #' Models of every route that a fit may never solve
