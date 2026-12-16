@@ -352,8 +352,9 @@
 #' @param st `.tablePoolSeedSave()` from before the pooled solves
 #' @param nsolve number of rxSolve() calls the other route makes
 #' @param step seed advance of one of them: subjects plus solve cores
+#' @param draws R draws one unseeded rxSolve() takes (see `.tablePoolRDraws()`)
 #' @noRd
-.tablePoolSeedAdvance <- function(st, nsolve, step) {
+.tablePoolSeedAdvance <- function(st, nsolve, step, draws = 1L) {
   if (st$rx != -1) {
     rxode2::rxSetSeed(st$rx)
   } else if (is.null(st$r)) {
@@ -363,8 +364,37 @@
   } else {
     assign(".Random.seed", st$r, envir = globalenv())
   }
-  tablePoolSeedAdvance_(as.integer(nsolve), as.integer(step))
+  # unseeded, every getRxSeed1() call is one R draw whatever its step; seeded, one
+  # call takes the whole step
+  tablePoolSeedAdvance_(as.integer(nsolve * if (st$rx != -1) 1L else draws), as.integer(step))
   invisible()
+}
+
+#' R draws between two states of R's RNG
+#'
+#' How many uniform draws take `before` to `after`; NA when `before` is missing (R
+#' then seeds itself from the clock) or the states are further apart than `max`.
+#'
+#' @param before,after `.Random.seed` values
+#' @param max most draws looked for
+#' @return the number of draws, or NA_integer_
+#' @noRd
+.tablePoolRDraws <- function(before, after, max = 64L) {
+  if (is.null(before) || is.null(after)) {
+    return(NA_integer_)
+  }
+  .cur <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+  on.exit(assign(".Random.seed", .cur, envir = globalenv()))
+  for (.k in 0:max) {
+    assign(".Random.seed", before, envir = globalenv())
+    if (.k > 0L) {
+      runif(.k)
+    }
+    if (identical(get(".Random.seed", envir = globalenv()), after)) {
+      return(.k)
+    }
+  }
+  NA_integer_
 }
 
 .tablePoolPredIpredList0 <- function(
@@ -383,9 +413,10 @@
   .acc <- new.env(parent = emptyenv())
   .acc$nsolve <- 0L
   .acc$step <- 0L
+  .acc$draws <- 1L
   .done <- FALSE
   on.exit(
-    .tablePoolSeedAdvance(.seed, if (.done) .acc$nsolve else 0L, .acc$step),
+    .tablePoolSeedAdvance(.seed, if (.done) .acc$nsolve else 0L, .acc$step, .acc$draws),
     add = TRUE
   )
   .data <- fit$dataSav
@@ -427,11 +458,19 @@
     # a set-up-only rxSolve() advances the seed by the cores a full solve
     # takes on top of its subjects
     .s0 <- rxode2::rxGetSeed()
+    .r0 <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
     .ok <- .residMixIcovSolve(.mix, function(iCov) {
       .tablePoolSetup(fit, inner, po, .ipar, method, atol, rtol, keep = if (.rxWalk) keep, iCov = iCov)
     })
     if (.s0 != -1) {
       .acc$step <- length(.start) + (rxode2::rxGetSeed() - .s0)
+    } else {
+      # unseeded, the set-up draws what rxSolve() draws to seed its threefry streams;
+      # the solve itself takes one more for its subjects
+      .d <- .tablePoolRDraws(.r0, get0(".Random.seed", envir = globalenv(), inherits = FALSE))
+      if (!is.na(.d)) {
+        .acc$draws <- .d + 1L
+      }
     }
     if (!all(.ok[.need])) {
       .tablePoolStop("register")
