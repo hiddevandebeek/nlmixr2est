@@ -3287,7 +3287,10 @@
         innerUnified = .unified
       )
     },
-    error = function(e) .foceiAnalyticNote(conditionMessage(e))
+    error = function(e) {
+      # (an error while the adjoint expansion is built is a bug, not a row of the decline table: say so)
+      .foceiAnalyticNote(if (is.null(adj)) conditionMessage(e) else .foceiAdjointInternalError(e))
+    }
   )
   if (!is.null(.key) && !is.null(.res)) {
     if (length(ls(.foceiAnalyticAugCache, all.names = TRUE)) >= 64L) {

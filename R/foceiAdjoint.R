@@ -518,10 +518,11 @@
     return("the installed rxode2 does not jump the tangents at a dose")
   }
   .r <- tryCatch(.f(paste(base, collapse = "\n"), mfDirs[startsWith(mfDirs, "ETA_")], tan, .kind), error = function(e) {
+    .foceiAdjointInternalError(e)
     NULL
   })
   if (is.null(.r)) {
-    return("the dose jump of the tangents could not be built")
+    return("the dose jump of the tangents could not be built (an internal error)")
   }
   if (!is.null(.r$why)) {
     return(paste0(.r$why, " (an eta in a bioavailability or lag)"))
@@ -878,6 +879,16 @@
     .pool <- c(.pool, setdiff(extra, .pool))
   }
   .pool
+}
+
+#' An error inside the adjoint build is never a planned decline: warn "internal error" and give the reason
+#' @param e the condition
+#' @return the reason text, "internal error: <condition text>"
+#' @noRd
+.foceiAdjointInternalError <- function(e) {
+  .m <- paste0("internal error: ", gsub("\\s+", " ", conditionMessage(e)))
+  warning(paste0("adjointGrad: ", .m, "; using the forward analytic gradient"), call. = FALSE)
+  .m
 }
 
 #' Say once that an `adjointGrad = TRUE` fit runs the forward gradient

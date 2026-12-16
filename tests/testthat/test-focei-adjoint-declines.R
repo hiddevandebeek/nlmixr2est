@@ -208,4 +208,24 @@ nmTest({
     )
     .decline(.mt, .theo(), "mtime() (a model-defined event time) is not covered")
   })
+
+  test_that("an internal error of the adjoint build is a warning that says 'internal error', not a silent decline", {
+    expect_warning(
+      .m <- .foceiAdjointInternalError(simpleError("variable names are limited to 10000 bytes")),
+      "adjointGrad: internal error: variable names are limited to 10000 bytes",
+      fixed = TRUE
+    )
+    expect_identical(.m, "internal error: variable names are limited to 10000 bytes")
+  })
+  test_that("an error while the adjoint expansion is built warns 'internal error' and the fit runs forward", {
+    .skipDisc()
+    # (the augmented models are cached by their key, which a mock does not change)
+    rm(list = ls(.foceiAnalyticAugCache, all.names = TRUE), envir = .foceiAnalyticAugCache)
+    testthat::local_mocked_bindings(.foceiAdjointBody = function(...) stop("boom of the build"), .package = "nlmixr2est")
+    # (a model of its own: the outer model of the others is already built)
+    .own <- .mk(.ini, paste(sub("exp(tcl + eta.cl)", "1.01 * exp(tcl + eta.cl)", .pars, fixed = TRUE), .ode, sep = "\n"))
+    .f <- suppressMessages(nlmixr2(.own, .theo(), "focei", .ctl(TRUE)))
+    # (nlmixr2 collects the warnings of a fit in its runInfo)
+    expect_true(any(grepl("adjointGrad: internal error: boom of the build", .f$runInfo, fixed = TRUE)))
+  })
 })
