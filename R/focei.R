@@ -3590,8 +3590,8 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   }
   .foceiLinCmtWarned$old <- TRUE
   warning(
-    "the installed rxode2lincmt (",
-    tryCatch(as.character(utils::packageVersion("rxode2lincmt")), error = function(e) "not installed"),
+    "the rxode2lincmt in use (",
+    tryCatch(as.character(utils::packageVersion("rxode2lincmt")), error = function(e) "absent"),
     ") has no linCmtModelHess(), so a linCmt() model loses the analytic 'fast' gradient ",
     "and each gradient takes about 30 times longer; install the development version of ",
     "rxode2lincmt (nlmixr2/rxode2lincmt, 0.1.1.9000 or newer, with pull request #47)",
@@ -4993,8 +4993,18 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     isTRUE(rxode2::rxGetControl(ui, "thetaSensLoad", FALSE)) ||
     !(rxode2::rxGetControl(ui, "est", "") %in% c("", "focei", "foce", "foi", "fo", "laplace", "agq", "posthoc")) ||
     # (the importance-sampling family has set no `est` when its bundle is built: its control says what it is)
-    inherits(ui$control, c("impmapControl", "impControl", "qrpemControl", "emviControl", "itsControl", "adviControl"))
+    inherits(ui$control, .foceiImpFamilyControlClass)
 }
+
+# a vector, not names in the function: the covariance decline walk follows strings that name package functions
+.foceiImpFamilyControlClass <- c(
+  "impmapControl",
+  "impControl",
+  "qrpemControl",
+  "emviControl",
+  "itsControl",
+  "adviControl"
+)
 
 #' Models of every route that a fit may never solve
 #'

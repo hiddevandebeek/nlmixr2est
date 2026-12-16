@@ -388,7 +388,7 @@
   for (.k in 0:max) {
     assign(".Random.seed", before, envir = globalenv())
     if (.k > 0L) {
-      runif(.k)
+      tablePoolSeedAdvance_(.k, 1L)
     }
     if (identical(get(".Random.seed", envir = globalenv()), after)) {
       return(.k)
