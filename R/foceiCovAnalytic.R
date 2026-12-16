@@ -2581,6 +2581,10 @@
       .tokAcc$later <- list()
       .toRxL <- function(.l) {
         force(.l)
+        # (a derivative that is zero is no token: the zero-column filter of the ll() chain lines reads its text)
+        if (rxode2:::.rxSEisZero(.l)) {
+          return("0")
+        }
         .tokAcc$later[[length(.tokAcc$later) + 1L]] <- .l
         sprintf("@@SE%d@@", length(.tokAcc$later))
       }
@@ -2887,7 +2891,7 @@
             vapply(.covDirs, function(.cd) .emitScaled1(.p1, "", .cd), character(1)),
             vapply(
               which(.p2m),
-              function(.r) .emitPair(.p2, .P2$i[.r], .P2$j[.r], function(.a, .b) .toRx(.g2(.nd, .a, .b)), .fDirs),
+              function(.r) .emitPair(.p2, .P2$i[.r], .P2$j[.r], function(.a, .b) .toRxL(.g2(.nd, .a, .b)), .fDirs),
               character(1)
             ),
             vapply(which(!.p2m), function(.r) .emitPair(.p2, .P2$i[.r], .P2$j[.r], NULL, .fDirs), character(1))
@@ -2904,7 +2908,7 @@
                     .P3$i[.r],
                     .P3$j[.r],
                     .P3$k[.r],
-                    .toRx(.g3(.nd, .P3$i[.r], .P3$j[.r], .P3$k[.r]))
+                    .toRxL(.g3(.nd, .P3$i[.r], .P3$j[.r], .P3$k[.r]))
                   )
                 },
                 character(1)
