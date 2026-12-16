@@ -25028,9 +25028,14 @@ static void adjKeepRegister(const FoceiGradPooledSetup &G) {
 // options(nlmixr2est.adjKeepLast): this objective's inner solves keep their forward record for the gradient
 static void adjKeepBegin() {
   _akl.on = false;
+  _akl.have.clear();   // (nothing kept by an earlier objective or fit may be replayed)
+  _akl.allow.clear();
   const FoceiGradPooledSetup &G = _gradPooled;
   int lay[ODESWAP_ADJ_LAY_N];
-  if (!adjKeepEligible(G) || !odeSwapAdjLay(odeSlotOuter, G.adjMethod, lay)) return;
+  if (!adjKeepEligible(G) || !odeSwapAdjLay(odeSlotOuter, G.adjMethod, lay)) {
+    if (nmAdjKeepCtl != NULL) nmAdjKeepCtl(4, -1, NULL);
+    return;
+  }
   rx = getRxSolve_();
   const int nsub = (int)getRxNsub(rx);
   _akl.stride = G.neta + 1;

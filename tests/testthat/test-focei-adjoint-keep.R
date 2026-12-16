@@ -6,7 +6,7 @@ nmTest({
     skip_if_not_installed("nlmixr2data")
     skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
     skip_if_not("liblsodaadj" %in% names(rxode2::odeMethodToInt(NULL)), "this rxode2 has no discrete adjoint engine")
-    skip_if(is.null(nlmixr2est:::.rxode2Optional()$adjKeepCtl), "this rxode2 has no kept forward record")
+    skip_if(!isTRUE(nlmixr2est:::.rxode2Optional()[["adjKeepCtl"]]), "this rxode2 has no kept forward record")
   }
   .mod <- function() {
     function() {
