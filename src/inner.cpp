@@ -25039,6 +25039,7 @@ static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
   if (nmAdjKeepCtl == NULL || (TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0)) return false;
   if (!G.ok || !G.adjOn || G.isLL || G.adjMethod != 202 || G.neta <= 0 || op_focei.covFdDirect) return false;
+  if (G.adjSweepOnly) return false;   // a trust fit served by the sweep never runs the gradient's adjoint solve
   return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
