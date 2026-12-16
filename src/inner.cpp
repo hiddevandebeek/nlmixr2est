@@ -9758,6 +9758,12 @@ static void loadGradPooledSetupAdjLap(List st, FoceiGradPooledSetup &G) {
   if (st.containsElementNamed("lapCens") && Rf_length(st["lapCens"]) == 1) G.lapCens = as<int>(st["lapCens"]);
   G.lapOn = G.lapKap >= 0 && G.adjNout == (G.lapCens >= 0 ? 3 * G.neta + 6 : G.neta + 2);
 }
+// The Jacobian companion's lazy build (adjLazy), when the set-up did not compile it
+static void loadGradPooledSetupAdjLazy(List st, FoceiGradPooledSetup &G) {
+  if (G.adjJacFn == nullptr && st.containsElementNamed("adjLazy") && Rf_isFunction(st["adjLazy"])) {
+    G.adjLazy = st["adjLazy"];
+  }
+}
 // The adjoint gradient's layout (adjType), when rxode2 has the engine entry points
 static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
   if (!st.containsElementNamed("adjType") || nmAdjLayout == NULL || !nmAdjSweepEngineOk()) return;
@@ -9775,10 +9781,9 @@ static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
     G.adjBlk = _ivFrom(st["adjBlk"]);
     if (G.adjNbase <= 0 || G.adjBlk.size() % (size_t)G.adjNbase != 0) G.adjBlk.clear();
   }
-  if (G.adjJacFn == nullptr && st.containsElementNamed("adjLazy") && Rf_isFunction(st["adjLazy"])) {
-    G.adjLazy = st["adjLazy"];
-  }
-  G.adjOn = (G.adjJacFn != nullptr || !G.adjLazy.isNULL()) && !G.adjJacRow.empty() && !G.adjH2.empty() && G.adjH2Dim.size() == 3;
+  loadGradPooledSetupAdjLazy(st, G);
+  G.adjOn = (G.adjJacFn != nullptr || !G.adjLazy.isNULL()) && !G.adjJacRow.empty() && !G.adjH2.empty() &&
+    G.adjH2Dim.size() == 3;
   if (G.adjOn) loadGradPooledSetupAdjLap(st, G);
 }
 // The sweep Hessian's flag and companion, then the adjoint gradient's layout
