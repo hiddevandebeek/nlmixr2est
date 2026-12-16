@@ -25109,11 +25109,12 @@ static void adjKeepAllow(const std::vector<double> &thVals, const arma::mat &ebe
   }
   _akl.bytesPerSub = std::max(_akl.bytesPerSub, (int)(bytes / std::max(nsub, 1)));
 }
-// the subjects whose kept record the solve took (it is spent: the slot is no longer kept)
+// the subjects whose kept record the solve took (rxode2 says which solves really replayed: a repeated gradient at one
+// point finds its slot spent and solves again)
 static void adjKeepCount(int nsub) {
   if ((int)_akl.allow.size() != nsub) return;
   for (int i = 0; i < nsub; ++i)
-    if (_akl.allow[(size_t)i] && nmAdjKeepCtl(5, i, NULL) == 0) _akl.nReplay.fetch_add(1);
+    if (_akl.allow[(size_t)i] && nmAdjKeepCtl(7, i, NULL) == 1) _akl.nReplay.fetch_add(1);
 }
 // THE engine call of the adjoint route (the seeded sweep): the subjects' forward solves of the adjoint model at
 // (theta, ebes) with the user's solver, and between each forward solve and its backward sweep adjCb, which reads
