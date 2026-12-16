@@ -4343,10 +4343,7 @@ attr(rxUiGet.getEBEEnv, "rstudio") <- emptyenv()
     identical(eventSens, "jump") &&
     isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) &&
     !.foceiLapAdjScope(ui) &&
-    isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
-    # the exact-Hessian (second-order) inner model is a peer of the inner model: it reads the inner model's own layout
-    !identical(rxode2::rxGetControl(ui, "innerHessian", "focei"), "conditional") &&
-    !identical(rxode2::rxGetControl(ui, "detHessian", "focei"), "conditional")
+    isTRUE(rxode2::rxGetControl(ui, "fast", FALSE))
 }
 
 .toRx <- function(x, msg, eventSens = "fd", role = NULL, ui = NULL) {
