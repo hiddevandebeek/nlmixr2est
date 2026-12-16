@@ -132,7 +132,7 @@
         .proven <- all(vapply(
           .diff,
           function(.d) {
-            .d <- tryCatch(symengine::expand(.d), error = function(e) NULL)
+            .d <- tryCatch(symengine::expand(.foceiMuRefExpandDeep(.d)), error = function(e) NULL)
             !is.null(.d) && .isZero(.d)
           },
           logical(1)
@@ -145,11 +145,63 @@
       if (is.null(.c)) {
         next
       }
+      # a cancelled exponent (a^(t - t)) would keep a theta in the scale that is not there
+      .c <- .foceiMuRefExpandDeep(.c)
       .res[[.th]] <- list(etaDir = .eta, scale = rxode2::rxFromSE(.c), scaleSE = .c)
       break
     }
   }
   .res
+}
+
+#' `symengine::expand()` that also expands inside exp(), log() and powers
+#'
+#' `expand()` leaves `exp(2 * a + 2 * b - (a + b))` as it is, so two equal terms written with different
+#' exponent sums do not cancel; the arguments are rebuilt from expanded parts first.
+#' @param x symengine expression
+#' @return symengine expression
+#' @noRd
+.foceiMuRefExpandDeep <- function(x) {
+  .t <- symengine::get_type(x)
+  if (!(.t %in% c("Add", "Mul", "Pow", "Log"))) {
+    return(x)
+  }
+  .a <- lapply(symengine::get_args(x), .foceiMuRefExpandDeep)
+  switch(
+    .t,
+    Add = Reduce(`+`, .a),
+    Mul = Reduce(`*`, .a),
+    Pow = .a[[1]]^symengine::expand(.a[[2]]),
+    log(symengine::expand(.a[[1]]))
+  )
+}
+
+#' Reuse map of the adjoint split: the extended mu-referencing of the forward model
+#'
+#' The same proof as the forward model's ([.foceiAnalyticMuRefExtDirMap()]), so a theta that is a constant
+#' multiple of an eta's sensitivities is not swept by the adjoint either: it is a type 2 column scaled by `c`.
+#' A scale that reads a theta needs the curvature term `dc/dtheta` in second-order columns, which the adjoint
+#' has not: such a scale is kept only when the fit asks for no Hessian (and not for the sweep Hessian's model).
+#' @param ui rxode2 ui
+#' @param dirs direction names of the fit
+#' @param covMap covariate reuse map already accepted
+#' @param constCovs subject-constant covariates
+#' @param sweep model of the sweep Hessian
+#' @return named list as [.foceiAnalyticMuRefExtDirMap()]
+#' @noRd
+.foceiMuRefExtAdjMap <- function(ui, dirs, covMap, constCovs, sweep = FALSE) {
+  .s <- tryCatch(ui$loadPruneSens, error = function(e) NULL)
+  if (is.null(.s)) {
+    return(list())
+  }
+  .m <- tryCatch(
+    .foceiAnalyticMuRefExtDirMap(ui, .s, rxode2::rxStateOde(.s), dirs, covMap, constCovs),
+    error = function(e) list()
+  )
+  if (sweep || isTRUE(.foceiOuterWantsHessian(ui))) {
+    .m <- .m[vapply(.m, function(.x) all(all.vars(str2lang(.x$scale)) %in% constCovs), logical(1))]
+  }
+  .m
 }
 
 #' The model expressions a direction-reuse proof covers

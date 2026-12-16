@@ -580,6 +580,8 @@
   .const <- rxode2::rxGetControl(ui, "foceiConstCovs", NULL)
   .cm <- .foceiAnalyticCovDirMap(ui, dir$dirs)
   .cm <- .cm[vapply(.cm, function(.m) all(all.vars(str2lang(.m$scale)) %in% .const), logical(1))]
+  # thetas whose sensitivities are a subject-constant multiple of an eta's (the forward model's reuse, one test)
+  .cm <- c(.cm, .foceiMuRefExtAdjMap(ui, dir$dirs, .cm, .const, sweep))
   .nm <- dir$dirs[dir$dirTh]
   .type <- ifelse(dir$dirTh <= .neta, 0L, 1L)
   .src <- ifelse(.type == 0L, dir$dirTh, 0L)

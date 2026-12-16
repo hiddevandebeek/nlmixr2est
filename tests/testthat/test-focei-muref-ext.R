@@ -80,6 +80,56 @@ nmTest({
     expect_named(.m, "THETA_4_")
   })
 
+  # a Michaelis-Menten elimination: the terms of D(E, theta) and c * D(E, eta) carry the same exponent written as
+  # 2 * a + 2 * b - (a + b) and a + b; they cancel once expanded inside the powers
+  .mmMod <- function() {
+    function() {
+      ini({
+        tka <- 0.45
+        tvmax <- 1.2
+        tkm <- 2.1
+        wt.km <- 0.75
+        eta.ka ~ 0.3
+        eta.vmax ~ 0.2
+        eta.km ~ 0.1
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        vmax <- exp(tvmax + eta.vmax)
+        km <- exp(tkm + eta.km) * (WT / 70)^wt.km
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - vmax * center / (km + center)
+        cp <- center
+        cp ~ add(add.sd)
+      })
+    }
+  }
+
+  test_that("a theta of a nonlinear elimination reuses its eta (exponent sums that cancel)", {
+    .m <- .extMap(.extUi(.mmMod()))
+    expect_named(.m, "THETA_4_")
+    expect_equal(.m$THETA_4_$etaDir, "ETA_3_")
+    expect_false(grepl("THETA", .m$THETA_4_$scale))
+    expect_length(.extMap(.extUi(.mmMod(), constCovs = character(0))), 0L)
+  })
+
+  test_that("the adjoint split sweeps no theta that reuses an eta", {
+    .ui <- .extUi(.mmMod())
+    .dir <- list(
+      dirs = c("ETA_1_", "ETA_2_", "ETA_3_", "THETA_4_"),
+      dirTh = 4L,
+      thStruct = "wt.km"
+    )
+    .m <- .foceiMuRefExtAdjMap(.ui, .dir$dirs, list(), "WT")
+    expect_named(.m, "THETA_4_")
+    # a scale that reads a theta stays with the forward model when the fit forms second-order columns
+    .ui2 <- .extUi(.extMod("cl <- tcl * exp(eta.cl)", tcl = 2.7))
+    .d2 <- c("ETA_1_", "ETA_2_", "ETA_3_", "THETA_2_")
+    expect_named(.foceiMuRefExtAdjMap(.ui2, .d2, list(), "WT", sweep = FALSE), "THETA_2_", ignore.order = TRUE)
+    expect_length(.foceiMuRefExtAdjMap(.ui2, .d2, list(), "WT", sweep = TRUE), 0L)
+  })
+
   test_that("reuse is refused when the identity cannot hold", {
     # time-varying covariate in the scale
     expect_length(.extMap(.extUi(.extMod(.mat, .matIni), constCovs = "WT")), 0L)
