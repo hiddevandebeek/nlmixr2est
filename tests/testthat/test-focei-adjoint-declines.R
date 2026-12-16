@@ -221,11 +221,40 @@ nmTest({
     .skipDisc()
     # (the augmented models are cached by their key, which a mock does not change)
     rm(list = ls(.foceiAnalyticAugCache, all.names = TRUE), envir = .foceiAnalyticAugCache)
-    testthat::local_mocked_bindings(.foceiAdjointBody = function(...) stop("boom of the build"), .package = "nlmixr2est")
+    testthat::local_mocked_bindings(
+      .foceiAdjointBody = function(...) stop("boom of the build"),
+      .package = "nlmixr2est"
+    )
     # (a model of its own: the outer model of the others is already built)
-    .own <- .mk(.ini, paste(sub("exp(tcl + eta.cl)", "1.01 * exp(tcl + eta.cl)", .pars, fixed = TRUE), .ode, sep = "\n"))
+    .own <- .mk(
+      .ini,
+      paste(sub("exp(tcl + eta.cl)", "1.01 * exp(tcl + eta.cl)", .pars, fixed = TRUE), .ode, sep = "\n")
+    )
     .f <- suppressMessages(nlmixr2(.own, .theo(), "focei", .ctl(TRUE)))
     # (nlmixr2 collects the warnings of a fit in its runInfo)
     expect_true(any(grepl("adjointGrad: internal error: boom of the build", .f$runInfo, fixed = TRUE)))
+  })
+  test_that("an error while the adjoint companion is built is an 'internal error' warning, a planned decline keeps its text", {
+    .skipDisc()
+    rm(list = ls(.foceiAnalyticAugCache, all.names = TRUE), envir = .foceiAnalyticAugCache)
+    rm(list = ls(.foceiHessianSweepCompCache, all.names = TRUE), envir = .foceiHessianSweepCompCache)
+    testthat::local_mocked_bindings(
+      .foceiAdjointInternalError = function(e) {
+        warning("seen: ", conditionMessage(e), call. = FALSE)
+        paste0("internal error: ", conditionMessage(e))
+      },
+      .package = "nlmixr2est"
+    )
+    .a <- .foceiAdjointWhy
+    .a$err <- NULL
+    # the join of the model's build fails: the condition is carried to the set-up, which warns with its text
+    .a$err <- simpleError("gcc said no")
+    expect_warning(.r <- .foceiAdjointBuildFailed(), "seen: gcc said no", fixed = TRUE)
+    expect_null(.r)
+    expect_identical(.a$build, "internal error: gcc said no")
+    # without a condition it is the planned text
+    .a$err <- NULL
+    expect_null(.foceiAdjointBuildFailed())
+    expect_identical(.a$build, "the adjoint companion did not build")
   })
 })

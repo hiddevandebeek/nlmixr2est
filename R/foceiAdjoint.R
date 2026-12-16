@@ -781,6 +781,8 @@
 #' @noRd
 .foceiAdjointSetup <- function(am, ui = NULL, sweepOnly = FALSE) {
   .a <- am$adj
+  .foceiAdjointWhy$err <- NULL
+  .foceiAdjointWhy$build <- NULL
   # a steady-state dose with a modeled rate() / dur(): rxode2 refuses a subject whose infusion is as long as the
   # interval (or longer), and the finite difference that takes over for a refused subject is not exact there
   .fa <- if (!is.null(ui)) rxode2::rxGetControl(ui, "adjointDataFacts", NULL)
@@ -795,10 +797,10 @@
     .foceiHessianSweepCompanion(am, .a$jacComp$text)
   }
   if (is.null(.comp) || is.null(.comp$trans) || is.null(.comp$n) || anyNA(.cs[.a$type == 2L])) {
-    return(NULL)
+    return(.foceiAdjointBuildFailed())
   }
   if (!.nlmixr2estCompileAsyncJoinAm(am)) {
-    return(NULL)
+    return(.foceiAdjointBuildFailed())
   }
   .cs[is.na(.cs)] <- 0L
   list(
@@ -889,6 +891,15 @@
   .m <- paste0("internal error: ", gsub("\\s+", " ", conditionMessage(e)))
   warning(paste0("adjointGrad: ", .m, "; using the forward analytic gradient"), call. = FALSE)
   .m
+}
+
+#' The adjoint's set-up did not build: an error of the build is an internal error (warned), else a planned decline
+#' @return `NULL`; the reason is in `.foceiAdjointWhy$build`
+#' @noRd
+.foceiAdjointBuildFailed <- function() {
+  .e <- .foceiAdjointWhy$err
+  .foceiAdjointWhy$build <- if (is.null(.e)) "the adjoint companion did not build" else .foceiAdjointInternalError(.e)
+  NULL
 }
 
 #' Say once that an `adjointGrad = TRUE` fit runs the forward gradient

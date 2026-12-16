@@ -596,7 +596,11 @@
         }
         .m
       },
-      error = function(e) NULL
+      error = function(e) {
+        # (the build's condition: .foceiAdjointSetup() says it, an error is not a planned decline)
+        .foceiAdjointWhy$err <- e
+        NULL
+      }
     )
     if (is.null(.m)) {
       return(NULL)

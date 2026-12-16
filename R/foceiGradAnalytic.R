@@ -1052,7 +1052,7 @@ rxUiGet.foceiOuter <- function(x, ...) {
     ) {
       return(.am)
     }
-    .why <- if (is.null(.am)) .foceiAnalyticWhy$detail else "the adjoint companion did not build"
+    .why <- if (is.null(.am)) .foceiAnalyticWhy$detail else .foceiAdjointWhy$build
     if (is.null(.why)) .why <- "the adjoint model build declined"
   }
   # the grid is decided once, here, from facts known at model-build time: the gradient reads only

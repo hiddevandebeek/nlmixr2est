@@ -93,7 +93,10 @@
       .nlmixr2estCompileAsyncJoin(am$augMod)
       TRUE
     },
-    error = function(e) FALSE
+    error = function(e) {
+      .foceiAdjointWhy$err <- e
+      FALSE
+    }
   )
 }
 
