@@ -3405,6 +3405,7 @@ struct AdjKeepLast {
   double stepTol = 1e-3;        // a solve is kept when it moves the etas less than this from the last one
   int stride = 0;
   std::atomic<int> nKept, nReplay, nTry;
+  int bytesPerSub = 0;         // the most the kept records of a gradient's subjects held, per subject
 };
 static AdjKeepLast _akl;
 // the stash flag of this thread's inner solve
@@ -13969,7 +13970,7 @@ Environment foceiOuter(Environment e){
   op_focei.nHessTolRelax=0;
   op_focei.nOuterFdInd=0;
   op_focei.nAdjSeeded=0;
-  _akl.nKept = 0; _akl.nTry = 0; _akl.nReplay = 0;
+  _akl.nKept = 0; _akl.nTry = 0; _akl.nReplay = 0; _akl.bytesPerSub = 0;
   op_focei.nShareGrad=0; op_focei.nShareHess=0;
   op_focei.nLapInfoSweep=0;
   op_focei.nLapInfoPenal=0;
@@ -16772,7 +16773,7 @@ void parHistData(Environment e, bool focei){
 // the adjoint route's counters: subjects seeded, and rxode2's reversal check
 static void foceiFinalizeAdjCounts(Environment e) {
   e["nAdjSeeded"] = IntegerVector::create(op_focei.nAdjSeeded);
-  e["nAdjKeep"] = IntegerVector::create(_akl.nKept.load(), _akl.nTry.load(), _akl.nReplay.load());
+  e["nAdjKeep"] = IntegerVector::create(_akl.nKept.load(), _akl.nTry.load(), _akl.nReplay.load(), _akl.bytesPerSub);
   e["nShareGrad"] = IntegerVector::create(op_focei.nShareGrad);
   e["nShareHess"] = IntegerVector::create(op_focei.nShareHess);
   e["nAdjCheck"] = IntegerVector::create(
@@ -25011,8 +25012,8 @@ static int adjKeepCbNone(int, int, int, const double *, const double *, const do
 static void adjKeepBegin() {
   _akl.on = false;
   const FoceiGradPooledSetup &G = _gradPooled;
-  SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));
-  if (nmAdjKeepCtl == NULL || !(TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 1)) return;
+  SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
+  if (nmAdjKeepCtl == NULL || (TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0)) return;
   if (!G.ok || !G.adjOn || G.isLL || G.adjMethod != 202 || G.neta <= 0 || op_focei.covFdDirect) return;
   if (rxInner.dydt_liblsoda == NULL || rxInner.dydt_liblsoda != rxVaeOuter.dydt_liblsoda ||
       rxInner.calc_lhs != rxVaeOuter.calc_lhs) return;   // the unified model serves both
@@ -25051,10 +25052,11 @@ static void adjKeepEnd() {
 static void adjKeepAllow(const std::vector<double> &thVals, const arma::mat &ebes, int nsub, int neta) {
   if (nmAdjKeepCtl == NULL || (int)_akl.have.size() != nsub || _akl.stride != neta + 1) return;
   const int one = 1;
-  static const bool noReplay = getenv("NLMIXR2EST_KEEP_NOREPLAY") != NULL;   // measurement: keep, never replay
-  bool same = !noReplay && (int)thVals.size() >= (int)_akl.theta.size();
+  bool same = (int)thVals.size() >= (int)_akl.theta.size();
   for (size_t t = 0; same && t < _akl.theta.size(); ++t) same = thVals[t] == _akl.theta[t];
+  long bytes = 0;
   for (int i = 0; i < nsub; ++i) {
+    bytes += nmAdjKeepCtl(6, i, NULL);
     bool ok = same && _akl.have[(size_t)i] && i < (int)op_focei.outerTolFactorPer.size();
     if (ok) {
       const double *k = &_akl.key[(size_t)i * (size_t)_akl.stride];
@@ -25065,6 +25067,7 @@ static void adjKeepAllow(const std::vector<double> &thVals, const arma::mat &ebe
     nmAdjKeepCtl(3, i, ok ? &one : NULL);
     _akl.allow[(size_t)i] = ok ? 1 : 0;
   }
+  _akl.bytesPerSub = std::max(_akl.bytesPerSub, (int)(bytes / std::max(nsub, 1)));
 }
 // the subjects whose kept record the solve took (it is spent: the slot is no longer kept)
 static void adjKeepCount(int nsub) {
