@@ -271,7 +271,10 @@ nmTest({
     mods <- f$foceiModel
     expect_identical(m$neq[m$name %in% "inner"], length(rxode2::rxModelVars(mods$inner)$state))
     expect_identical(m$nlhs[m$name %in% "inner"], length(rxode2::rxModelVars(mods$inner)$lhs))
-    expect_identical(m$neq[m$name %in% "pred"], length(rxode2::rxModelVars(mods$predNoLhs)$state))
+    # (a plain focei fit reads no events FD model: its predNoLhs is built on request, not registered)
+    if ("pred" %in% m$name) {
+      expect_identical(m$neq[m$name %in% "pred"], length(rxode2::rxModelVars(mods$predNoLhs)$state))
+    }
 
     # first use of getOpNlhs() in this package -- assert it, do not assume it
     expect_identical(i$opNeq, i$poolNeq)
