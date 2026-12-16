@@ -97,9 +97,12 @@ nmTest({
     skip_if_not_installed("nlmixr2data")
     skip_if_not(.covSweepOk())
     for (.foce in c("nonmem", "foce+")) {
-      .sw <- .covSweepFit(TRUE, covMethod = "r,s", interaction = FALSE, foce = .foce)
+      # sigdig = 6: with 3 the two routes stop at estimates 1e-5 apart, and R moves by 1e-3 over that
+      # step (omega.v is 0.016); at the same estimates the two R agree to 1e-7
+      .sw <- .covSweepFit(TRUE, covMethod = "r,s", interaction = FALSE, foce = .foce, sigdig = 6)
       .gr <- .covSweepFit(
         FALSE,
+        sigdig = 6,
         covMethod = "r,s",
         covGrad = TRUE,
         interaction = FALSE,
