@@ -9402,6 +9402,9 @@ struct FoceiGradPooledSetup : OuterCols {
   int adjNbase = 0, adjNout = 0, adjNp = 0, adjMethod = 0, adjJacN = 0;
   bool adjRefuseAll = false;   // a refused subject sends the fit to the forward gradient (no finite difference)
   t_dydt adjJacFn = nullptr;   // the Jacobian companion
+  // a function (R, main thread only) that builds the companion on first use (a trust fit never needs it): returns
+  // list(trans, state count); R_NilValue: the companion was built at set-up
+  Rcpp::RObject adjLazy;
   // the Laplace adjoint (an ll() fit with adjointGrad = TRUE): the adjoint model is the contracted model (x, S, sigma)
   // with the outputs (L, a_1 .. a_q, kappa); the weights W_kl (k <= l, l outer) are its last parameters (private to
   // a subject's solve, odeSwap.h), lapKap is the lhs column of kappa
@@ -9772,7 +9775,10 @@ static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
     G.adjBlk = _ivFrom(st["adjBlk"]);
     if (G.adjNbase <= 0 || G.adjBlk.size() % (size_t)G.adjNbase != 0) G.adjBlk.clear();
   }
-  G.adjOn = G.adjJacFn != nullptr && !G.adjJacRow.empty() && !G.adjH2.empty() && G.adjH2Dim.size() == 3;
+  if (G.adjJacFn == nullptr && st.containsElementNamed("adjLazy") && Rf_isFunction(st["adjLazy"])) {
+    G.adjLazy = st["adjLazy"];
+  }
+  G.adjOn = (G.adjJacFn != nullptr || !G.adjLazy.isNULL()) && !G.adjJacRow.empty() && !G.adjH2.empty() && G.adjH2Dim.size() == 3;
   if (G.adjOn) loadGradPooledSetupAdjLap(st, G);
 }
 // The sweep Hessian's flag and companion, then the adjoint gradient's layout
@@ -24944,6 +24950,20 @@ static void adjSeedPairSet(const FoceiGradPooledSetup &G) {
   nmAdjPairSet(G.adjBlk.data(), NULL, NULL, (int)(G.adjBlk.size() / (size_t)G.adjNbase), G.adjNbase, G.adjNbase, 0,
                G.adjNout, 3);
 }
+// The Jacobian companion of a lazily built set-up, built (by R, on the main thread, before the solve's parallel
+// region) the first time an adjoint gradient sweep needs it; false when it does not build
+static bool adjCompResolve(const FoceiGradPooledSetup &Gc) {
+  if (Gc.adjJacFn != nullptr) return true;
+  if (Gc.adjLazy.isNULL()) return false;
+  FoceiGradPooledSetup &G = const_cast<FoceiGradPooledSetup &>(Gc);   // the file-scope setup, never a temporary
+  Function f(G.adjLazy);
+  G.adjLazy = R_NilValue;
+  List r = f();
+  if (r.size() != 2) return false;
+  G.adjJacFn = companionDydt(as<CharacterVector>(r[0]));
+  G.adjJacN = as<int>(r[1]);
+  return G.adjJacFn != nullptr;
+}
 // THE engine call of the adjoint route (the seeded sweep): the subjects' forward solves of the adjoint model at
 // (theta, ebes) with the user's solver, and between each forward solve and its backward sweep adjCb, which reads
 // the outputs, hands the engine its seed sets and takes the quadratures of every set.
@@ -24951,6 +24971,7 @@ static void adjSeedPairSet(const FoceiGradPooledSetup &G) {
 static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &ebes,
                     const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                     std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, const AdjMode &mode) {
+  if (!adjCompResolve(G)) return 35;
   S.assign((size_t)nsub, AdjSub());
   std::vector<char> pre((size_t)nsub, 0);
   std::vector<int> ok((size_t)nsub, 0);

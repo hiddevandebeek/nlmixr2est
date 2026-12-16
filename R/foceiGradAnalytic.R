@@ -171,7 +171,7 @@
       })
       # adjointGrad: the engine's columns and companion
       .adjList <- if (!is.null(am$adj)) {
-        .a <- .foceiAdjointSetup(am, ui)
+        .a <- .foceiAdjointSetup(am, ui, lazy = !.isLL && .foceiAdjointCompLazy(ui))
         if (!is.null(.a) && !is.null(am$adj$lap)) {
           c(.a, list(lapKap = am$adj$lap$kap, lapCens = am$adj$lap$cens))
         } else {
@@ -1047,7 +1047,7 @@ rxUiGet.foceiOuter <- function(x, ...) {
     } else {
       .foceiLapAugModel(.ui, .dir, .adj)
     }
-    if (!is.null(.am) && !is.null(.foceiAdjointSetup(.am))) {
+    if (!is.null(.am) && !is.null(.foceiAdjointSetup(.am, lazy = is.null(.dirLL) && .foceiAdjointCompLazy(.ui)))) {
       return(.am)
     }
     .why <- if (is.null(.am)) .foceiAnalyticWhy$detail else "the adjoint companion did not build"

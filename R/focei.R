@@ -4935,7 +4935,9 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   # event-sensitivity shape.  The compiled companions of the outer and the sweep model ride in the bundle too, so
   # the on-disk cache holds them (their derivation is the expensive part of a sweep or adjoint model's set-up)
   .xtra <- list(
-    outerComp = .foceiHessianSweepCompanionOf(.outerAm),
+    outerComp = if (!(!is.null(.outerAm$adj) && is.null(.outerAm$adj$lap) && .foceiAdjointCompLazy(ui))) {
+      .foceiHessianSweepCompanionOf(.outerAm)
+    },
     outerSweep = .sweepAm$augMod,
     outerSweepMeta = if (!is.null(.sweepAm)) .sweepAm[setdiff(names(.sweepAm), "augMod")],
     outerSweepComp = .foceiHessianSweepCompanionOf(.sweepAm)

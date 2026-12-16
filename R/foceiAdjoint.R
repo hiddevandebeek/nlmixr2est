@@ -756,6 +756,20 @@
   c(paste0(inner$lhs, "=", .t), if (length(.yj)) paste0(names(.yj), "~", .yj))
 }
 
+#' Is the adjoint gradient's Jacobian companion built on first use instead of at set-up?
+#'
+#' A trust fit whose gradient comes from the sweep Hessian's own solve never runs the adjoint gradient sweep, so the
+#' companion (a compile of about a second) waits until a sweep needs it (a fallback, `covGrad`).
+#' @param ui model UI holding the fit's control
+#' @return logical(1)
+#' @noRd
+.foceiAdjointCompLazy <- function(ui) {
+  isTRUE(getOption("nlmixr2est.adjointLazyComp", TRUE)) &&
+    isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) &&
+    identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "trust") &&
+    .foceiHessianSweepServes(ui)
+}
+
 #' The adjoint route's part of the pooled gradient setup
 #'
 #' The lhs column of every covariate scale, the structural thetas' types and the compiled companion with
@@ -764,7 +778,7 @@
 #' @param ui model UI (the data's facts)
 #' @return list for the C++ loader, or NULL when the companion does not build
 #' @noRd
-.foceiAdjointSetup <- function(am, ui = NULL) {
+.foceiAdjointSetup <- function(am, ui = NULL, lazy = FALSE) {
   .a <- am$adj
   # a steady-state dose with a modeled rate() / dur(): rxode2 refuses a subject whose infusion is as long as the
   # interval (or longer), and the finite difference that takes over for a refused subject is not exact there
@@ -773,7 +787,13 @@
   .lhs <- rxode2::rxModelVars(am$augMod)$lhs
   .cs <- rep(NA_integer_, length(.a$type))
   .cs[.a$type == 2L] <- match(.a$cs, .lhs)
-  .comp <- .foceiHessianSweepCompanion(am, .a$jacComp$text)
+  # lazy: the Jacobian companion is compiled by the first adjoint gradient sweep that needs it (the engine calls
+  # `adjLazy` on the main thread), not at set-up
+  .comp <- if (lazy) {
+    list(trans = character(0), n = 0L)
+  } else {
+    .foceiHessianSweepCompanion(am, .a$jacComp$text)
+  }
   if (is.null(.comp) || is.null(.comp$trans) || is.null(.comp$n) || anyNA(.cs[.a$type == 2L])) {
     return(NULL)
   }
@@ -793,6 +813,12 @@
     adjBlk = as.integer(.a$blk),
     adjTrans = .comp$trans,
     adjN = .comp$n,
+    adjLazy = if (lazy) {
+      function() {
+        .c <- .foceiHessianSweepCompanion(am, .a$jacComp$text)
+        if (!is.null(.c)) list(.c$trans, as.integer(.c$n))
+      }
+    },
     adjJacRow = as.integer(.a$jacComp$row),
     adjJacCol = as.integer(.a$jacComp$col),
     adjJacVal = as.integer(.a$jacComp$val),
