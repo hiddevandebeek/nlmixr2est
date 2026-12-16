@@ -3580,14 +3580,33 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
 
 #' A `linCmt()` model the installed rxode2 cannot differentiate twice
 #'
-#' A modeled bioavailability counts too: `f()` is not a `linCmtB()` argument,
-#' so its second derivatives would read a finite 0 instead of falling back.
+#' A modeled bioavailability or initial amount counts too: neither `f()` nor
+#' `cmt(0)` is a `linCmtB()` argument, so their second derivatives would read a
+#' finite 0 instead of falling back.
 #' @param ui rxode2 ui
 #' @return logical
 #' @noRd
 .foceiLinCmtNoSecondOrder <- function(ui) {
   .foceiUsesLinCmt(ui) &&
-    (!.foceiLinCmtHasSecondOrder() || .foceiLinCmtDoseModeled(ui, "f"))
+    (!.foceiLinCmtHasSecondOrder() ||
+      .foceiLinCmtDoseModeled(ui, "f") ||
+      .foceiLinCmtIniModeled(ui))
+}
+
+#' Does a `linCmt()` model set an initial amount, `cmt(0)`, on a `linCmt()`
+#' compartment?
+#' @param ui rxode2 ui
+#' @return logical
+#' @noRd
+.foceiLinCmtIniModeled <- function(ui) {
+  .lin <- tryCatch(rxode2::.rxLinCmt(ui), error = function(e) character(0))
+  .lin <- grep("^rx__sens_", .lin, value = TRUE, invert = TRUE)
+  if (length(.lin) == 0L) {
+    return(FALSE)
+  }
+  .txt <- tryCatch(rxode2::rxModelVars(ui)$model[["normModel"]], error = function(e) "")
+  .re <- paste0("^(", paste(.lin, collapse = "|"), ")[(]0[)]")
+  any(grepl(.re, strsplit(.txt, "\n", fixed = TRUE)[[1]]))
 }
 
 #' Can the installed rxode2lincmt switch its second-order steps per thread?
@@ -5099,6 +5118,7 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     return(get(name, envir = spec$env, inherits = FALSE))
   }
   .envFun <- switch(spec$kind, focei = rxUiGet.foceiEnv, foce = rxUiGet.foceEnv, ebe = rxUiGet.getEBEEnv)
+  .llik <- FALSE
   .set <- if (identical(spec$plain, "tables") && name == "predOnly") {
     # the plain table model alone: its parameters come from the closed-form inner model the bundle holds
     .foceiPlainSet(spec$x, .envFun, innerModel = spec$innerLlik, only = "predOnly")
@@ -5106,30 +5126,15 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     .foceiEvalSet(spec, .envFun, name)
   } else if (name %in% .foceiLazyPlainNames) {
     .foceiPlainSet(spec$x, .envFun, hess2 = identical(name, "innerHess2"))
-  } else if (name %in% c("innerHess2Llik", "predOnlyLlik") && !is.null(spec$innerLlik)) {
-    # the one model only: not the whole closed-form set again
-    .foceiLlikSet(
-      spec$x,
-      .envFun,
-      skip = c(
-        if (name == "predOnlyLlik") "innerHess2" else "predOnly",
-        "outer",
-        "lapH",
-        "predNoLhs"
-      ),
-      innerModel = spec$innerLlik
-    )
   } else {
-    .foceiLlikSet(spec$x, .envFun, skip = character())
+    # the bundle already holds predNoLhsLlik; keep only the lazy models, so one build serves every name
+    .llik <- TRUE
+    .foceiLlikSet(spec$x, .envFun, skip = "predNoLhs")
   }
-  for (.n in names(.set)) {
+  for (.n in if (.llik) .foceiLazyLlikNames else names(.set)) {
     assign(.n, .set[[.n]], envir = spec$env)
   }
-  .ret <- if (exists(name, envir = spec$env, inherits = FALSE)) get(name, envir = spec$env, inherits = FALSE)
-  if (is.null(.ret)) {
-    assign(name, NULL, envir = spec$env)
-  }
-  .ret
+  get(name, envir = spec$env, inherits = FALSE)
 }
 
 #' Can the recipe build this model?
@@ -5548,7 +5553,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 25: the first-order adjoint model's companion (FOCE/FOCEI adjointGrad) is an operation list on jets.
   ## Version 26: sensPrune defaults to TRUE for every route, not only fast.
   ## Version 27: the companions are all compiled (no operation list on jets).
-  .cacheFormat <- 27L
+  ## Version 28: merge of main's version 18 (the ll() outer model carries the log-density arguments u).
+  .cacheFormat <- 28L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -5754,17 +5760,10 @@ rxUiGet.foceiModel <- function(x, ...) {
   nlmixr2global$carryCapWarnings <- NULL
   on.exit(nlmixr2global$carryCapWarnings <- NULL, add = TRUE)
   .ui <- x[[1]]
-  .iniDf <- get("iniDf", .ui)
   # the pred, inner and sensitivity models compile in the background
   # (rxode2.compile.async); all are joined before the bundle is cached
   .ret <- .nlmixr2estWithCompileAsync(
-    if (all(is.na(.iniDf$neta1))) {
-      rxUiGet.ebe(x, ...)
-    } else if (rxode2::rxGetControl(.ui, "interaction", 1L)) {
-      rxUiGet.focei(x, ...)
-    } else {
-      rxUiGet.foce(x, ...)
-    },
+    switch(.foceiModelKind(.ui), ebe = rxUiGet.ebe(x, ...), focei = rxUiGet.focei(x, ...), foce = rxUiGet.foce(x, ...)),
     cores = .nlmixr2estCompileCores(.ui)
   )
   attr(.ret, "carryCapWarnings") <- nlmixr2global$carryCapWarnings
