@@ -17,6 +17,7 @@
 // Requires rxomp.h.
 
 #include "rxomp.h"
+#include "nmDiag.h"
 
 // Flags.  Both exist because a region can need them, not as style knobs:
 //
@@ -70,6 +71,7 @@ static inline void nmForEach(int n, int cores, bool par, nmFlags flags, F&& body
         for (int i = 0; i < n; ++i) body(i);
       }
     }
+    nmDiagFlush();
     return;
   }
 #else
