@@ -85,16 +85,18 @@ nmTest({
       "outerTrustHessian = \"analytic\" without the sweep Hessian is not covered",
       outerTrustHessian = "analytic"
     )
-    # trust with the sweep Hessian serving: the adjoint gradient is no longer declined for it
-    .decline(
-      .base,
-      .d,
-      "outerTrustHessian = \"analytic\" without the sweep Hessian is not covered",
-      outerOpt = "trust",
-      outerTrustHessian = "analytic"
-    )
     .decline(.base, .d, "AGQ or Laplace (nAGQ > 0) is not covered", nAGQ = 3L)
     .decline(.base, .d, "detHessian = \"conditional\" is not covered", detHessian = "conditional")
+  })
+  test_that("trust with outerTrustHessian = 'analytic' is not declined when the sweep Hessian serves the fit", {
+    .skipDisc()
+    .d <- .theo()
+    .a <- .fit(.base, .d, TRUE, outerOpt = "trust", outerTrustHessian = "analytic")
+    .f <- .fit(.base, .d, FALSE, outerOpt = "trust", outerTrustHessian = "analytic")
+    # no decline is said: the sweep's own forward solve serves the gradient (so nAdjSeeded stays 0), and the fit is the forward fit
+    expect_false(any(grepl("adjointGrad", .a$msg)))
+    expect_equal(.a$fit$objf, .f$fit$objf, tolerance = 1e-6)
+    expect_equal(.a$fit$theta, .f$fit$theta, tolerance = 1e-4)
   })
   test_that("a linCmt() model, an estimated boxCox lambda and a model with ll() are declined and named", {
     .skipDisc()
