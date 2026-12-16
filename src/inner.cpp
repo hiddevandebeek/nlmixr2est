@@ -9435,6 +9435,13 @@ static FoceiGradPooledSetup _gradPooledHs;   // the sweep Hessian's view of an h
 // the solve pool's slot and function table of the model the sweep Hessian solves
 static inline int hsSlotOf(const FoceiGradPooledSetup &g) { return g.hsOwn ? odeSlotOuterCov : odeSlotOuter; }
 static inline rxSolveF *hsFnsOf(const FoceiGradPooledSetup &g) { return g.hsOwn ? &rxOuterCov : &rxVaeOuter; }
+// the slot and the functions a gradient view solves in (the sweep view: the sweep model's own)
+static inline int gradSlotOf(const FoceiGradPooledSetup &G) {
+  return &G == &_gradPooledHs ? odeSlotOuterCov : odeSlotOuter;
+}
+static inline rxSolveF *gradFnsOf(const FoceiGradPooledSetup &G) {
+  return &G == &_gradPooledHs ? &rxOuterCov : &rxVaeOuter;
+}
 static inline const FoceiGradPooledSetup &foceiHessianView() { return _gradPooled.hsOwn ? _gradPooledHs : _gradPooled; }
 
 static std::vector<int> _ivFrom(SEXP x) {
@@ -22294,7 +22301,7 @@ static bool foceEbeNewtonSolve(const FoceiGradPooledSetup &G, const std::vector<
                                std::vector<VaeOuterE> &Es, std::vector<AdjSub> &adjC) {
   if (keep != nullptr) keep->eta = etaOut;
   if (!G.adjOn) {
-    outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, etaOut, G, cores, op, nsub, neta, Es);
+    outerSolveFill(gradSlotOf(G), gradFnsOf(G), thVals, etaOut, G, cores, op, nsub, neta, Es);
     return true;
   }
   const int site = adjSolve(G, thVals, etaOut, Oi, cores, op, nsub, neta, Es, adjC,
@@ -25255,15 +25262,10 @@ static bool sweepShareTake(const std::vector<double> &theta, const arma::mat &et
 }
 // An adjointGrad FOCEI fit under trust with the sweep Hessian: the gradient comes from the Hessian's own forward solve
 // (the sweep view of the setup), so the point is solved once; false: the adjoint gradient stays (set from R)
-static inline int gradSlotOf(const FoceiGradPooledSetup &G) {
-  return &G == &_gradPooledHs ? odeSlotOuterCov : odeSlotOuter;
-}
-static inline rxSolveF *gradFnsOf(const FoceiGradPooledSetup &G) {
-  return &G == &_gradPooledHs ? &rxOuterCov : &rxVaeOuter;
-}
 static const FoceiGradPooledSetup &gradShareView() {
   const FoceiGradPooledSetup &G = _gradPooled;
-  if (!(_sweepShare.on || G.adjSweepOnly) || !G.adjOn || !G.hsOwn || G.isLL || G.interaction == 0 || G.nAGQ > 1) {
+  if (!(_sweepShare.on || G.adjSweepOnly) || !G.adjOn || !G.hsOwn || G.isLL || G.nAGQ > 1 ||
+      (G.interaction == 0 && !G.adjSweepOnly)) {
     return G;
   }
   const FoceiGradPooledSetup &H = _gradPooledHs;
@@ -25281,8 +25283,9 @@ static bool gradPooledSolveAll(const FoceiGradPooledSetup &G, const std::vector<
       op_focei.nGradReuseNewton++;
     } else {
       if (sweepShareSolve(G, thVals, ebesUse, cores, isFoce, Es)) return true;
-      if (&G == &_gradPooledHs) return declineHere(38);   // the sweep view has no outer solve of its own
-      outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, ebesUse, G, cores, op, nsub, neta, Es);
+      // the sweep view has an outer solve of its own for FOCE only (its sweep seeds are FOCEI's)
+      if (&G == &_gradPooledHs && !isFoce) return declineHere(38);
+      outerSolveFill(gradSlotOf(G), gradFnsOf(G), thVals, ebesUse, G, cores, op, nsub, neta, Es);
     }
     return true;
   }
@@ -25382,7 +25385,7 @@ static bool gradPooledCore(const FoceiGradPooledSetup &G,
     if (needE0) {
       E0s.resize((size_t)nsub);
       arma::mat zeroEta((unsigned int)nsub, (unsigned int)neta, arma::fill::zeros);
-      outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, zeroEta, G, cores, op, nsub, neta, E0s);
+      outerSolveFill(slotO, fnsO, thVals, zeroEta, G, cores, op, nsub, neta, E0s);
       for (int i = 0; i < nsub; ++i)
         if (!E0s[(size_t)i].ok) { op_focei.nDeclineE0++; foceSkip[(size_t)i] = 1; }
     }
