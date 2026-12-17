@@ -68,6 +68,10 @@
 
 ## Bug fixes
 
+- `setOfv()` (Gaussian quadrature) and other post-fit predictions on a general-likelihood `est = "saem"` fit
+  no longer crash R (segfault in `saem_do_pred`) when rxode2 has unloaded the fit's phi1 peer models; they are
+  now loaded and locked for the solve.
+
 - The analytic outer gradient and the analytic covariance step take Omega^-1 and its derivatives from one
   closed-form map (`src/omegaMap.cpp`) and no longer from rxode2's `rxSymInvCholCreate()` handle.  A zero inside
   an Omega block and an IOV block (`BLOCK SAME`) now get the analytic gradient instead of finite differences or

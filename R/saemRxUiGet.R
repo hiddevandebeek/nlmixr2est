@@ -73,6 +73,31 @@ rxUiGet.saemCovars <- function(x, ...) {
 #attr(rxUiGet.saemInPars, "desc") <- "get saemn mu-referenced non-time varying covariates"
 attr(rxUiGet.saemCovars, "rstudio") <- "char"
 
+#' Load and lock the general-likelihood peer models of a saem solve
+#'
+#' `saem_do_pred()` registers `opt$saemPhi1Pred` and `opt$saemPhi1Hess2` as
+#' odeSwap peers without loading them, so a peer whose library was unloaded
+#' since the fit (rxode2 unloads unlocked models) left dangling function
+#' pointers and the solve jumped into freed memory.
+#'
+#' @param opt saem `opt` list
+#' @return the peer models that were loaded and locked
+#' @noRd
+.saemLockPeers <- function(opt) {
+  .peers <- Filter(Negate(is.null), list(opt$saemPhi1Hess2, opt$saemPhi1Pred))
+  for (.p in .peers) {
+    rxode2::rxLoad(.p)
+    rxode2::rxLock(.p)
+  }
+  .peers
+}
+
+# Unlock the peers returned by .saemLockPeers()
+.saemUnlockPeers <- function(peers) {
+  for (.p in peers) rxode2::rxUnlock(.p)
+  invisible(NULL)
+}
+
 #' @export
 rxUiGet.saemFunctionModPredQuote <- function(x, ...) {
   .mod <- .nlmixr2estRxode2(rxUiGet.saemModel(x, ...), "rxSaem", ui = x[[1]])
@@ -82,8 +107,10 @@ rxUiGet.saemFunctionModPredQuote <- function(x, ...) {
     rxode2::rxLoad(.m)
     rxode2::rxLock(.m)
     rxode2::rxAllowUnload(FALSE)
+    .peers <- .saemLockPeers(c)
     on.exit({
       rxode2::rxUnlock(.m)
+      .saemUnlockPeers(.peers)
       rxode2::rxAllowUnload(TRUE)
       rxode2::rxSolveFree()
     })
