@@ -25104,8 +25104,8 @@ static bool adjKeepOptionOff() {
   SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
   return TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0;
 }
-// the solvers whose plain inner solve writes its accepted steps (rxode2's rxStepRec): dop853s, ros4s
-static bool adjKeepsPlainSteps(int m) { return m == 200 || m == 213; }
+// the solvers whose plain inner solve writes its accepted steps (rxode2's rxStepRec): dop853s, ros4s, radauiia5s
+static bool adjKeepsPlainSteps(int m) { return m == 200 || m == 213 || m == 236; }
 // liblsodaadj (202) keeps its forward record, the plain solvers the accepted steps of the inner solve: one model
 // serves both, and for 202 the registrations of the gradient's solve go with the record
 static bool adjKeepOneModel(const FoceiGradPooledSetup &G) {
