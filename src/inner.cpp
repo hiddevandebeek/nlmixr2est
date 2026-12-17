@@ -18362,6 +18362,48 @@ void impInnerParallelOff() {
 // itself, and the guarantee that it is unwound, live in odeSwap.
 void impSetInnerNeqOverride() { odeSwapPinAll(odeSlotInner); }
 
+// Resolves the theta-sensitivity offsets of the model in `slot`: the first d(f)/d(theta), d(V)/d(theta) and
+// d(lambda)/d(theta) columns (impThetaSensIdx[0] + 1), absent ones leave the offset alone, then checks the layout.
+static void thetaSensResolve(int slot) {
+  if (op_focei.impThetaSensIdx.size() == 0) return;
+  const std::string j0 = std::to_string(op_focei.impThetaSensIdx[0] + 1);
+  const int _if = odeSwapLhsIndex(slot, ("rx__sens_rx_pred__BY_THETA_" + j0 + "___").c_str());
+  const int _iv = odeSwapLhsIndex(slot, ("rx__sens_rx_r__BY_THETA_" + j0 + "___").c_str());
+  if (_if >= 0) op_focei.thetaSensOffset = _if;
+  if (_iv >= 0) op_focei.thetaSensDvOffset = _iv;
+  op_focei.thetaSensPredOffset = odeSwapLhsIndex(slot, "rx_pred_");
+  op_focei.thetaSensROffset = odeSwapLhsIndex(slot, "rx_r_");
+  // d(lambda)/d(theta): present only when the model emits it (an estimated transform-both-sides lambda)
+  op_focei.thetaSensLambdaOffset = odeSwapLhsIndex(slot, ("rx__sens_rx_lambda__BY_THETA_" + j0 + "___").c_str());
+  thetaSensCheckCols(slot);
+}
+// Every offset resets (a name that does not resolve would keep the PREVIOUS fit's offset), then the offsets come from
+// the combined build's inner model (#958: the theta columns ride it, nothing to register) or the thetaSens model.
+static void thetaSensWire(const List &model) {
+  op_focei.thetaSensOffset = -1;
+  op_focei.thetaSensDvOffset = -1;
+  op_focei.thetaSensPredOffset = -1;
+  op_focei.thetaSensROffset = -1;
+  op_focei.thetaSensLambdaOffset = -1;
+  op_focei.thetaSensNlhs = 0;
+  op_focei.thetaSensNeq = 0;
+  if (op_focei.combSens) {
+    op_focei.thetaSensNlhs = odeSwapNlhs(odeSlotInner);
+    thetaSensResolve(odeSlotInner);
+  } else if ((op_focei.isImpmap || op_focei.isAdvi || op_focei.thetaSensLoad) &&
+             model.containsElementNamed("thetaSens")) {
+    RObject ts = model["thetaSens"];
+    if (odeSwapRegister(odeSlotThetaSens, "thetaSens", ts, &rxThetaSens)) {
+      op_focei.thetaSensNeq = odeSwapNeq(odeSlotThetaSens);
+      op_focei.thetaSensNlhs = odeSwapNlhs(odeSlotThetaSens);
+      thetaSensResolve(odeSlotThetaSens);
+    }
+    // The pool is sized for the theta-sensitivity model (the largest); pin the inner solves to the inner state
+    // count via ind->neqOverride.
+    if (op_focei.thetaSensOffset >= 0 && op_focei.innerNeq > 0) impSetInnerNeqOverride();
+  }
+}
+
 // Retained for imp.h's declaration.  The pin is now released by
 // rxOptionsFreeFocei(), which runs at BOTH setup start and teardown, so it
 // cannot be skipped by an early return or a missing call site.
@@ -18660,72 +18702,7 @@ Environment foceiFitCpp_(Environment e){
       // guarded by `if (_iv >= 0)`, so a fit whose firstV name does not resolve
       // would otherwise keep the PREVIOUS fit's offset -- which impThetaSensCollect's
       // `< 0` guard cannot catch, and reads land in the wrong lhs columns.
-      op_focei.thetaSensOffset = -1;
-      op_focei.thetaSensDvOffset = -1;
-      op_focei.thetaSensPredOffset = -1;
-      op_focei.thetaSensROffset = -1;
-      op_focei.thetaSensLambdaOffset = -1;
-      op_focei.thetaSensNlhs = 0;
-      op_focei.thetaSensNeq = 0;
-      if (op_focei.combSens) {
-        // #958 combined build: the INNER model carries the theta-sensitivity
-        // columns (appended after the FOCEi block), so every offset resolves
-        // against odeSlotInner and there is no separate model to register or
-        // pin around (the inner IS the largest peer).
-        op_focei.thetaSensNeq = 0;
-        op_focei.thetaSensNlhs = odeSwapNlhs(odeSlotInner);
-        if (op_focei.impThetaSensIdx.size() > 0) {
-          std::string j0 = std::to_string(op_focei.impThetaSensIdx[0] + 1);
-          std::string firstF = "rx__sens_rx_pred__BY_THETA_" + j0 + "___";
-          std::string firstV = "rx__sens_rx_r__BY_THETA_" + j0 + "___";
-          int _if = odeSwapLhsIndex(odeSlotInner, firstF.c_str());
-          int _iv = odeSwapLhsIndex(odeSlotInner, firstV.c_str());
-          if (_if >= 0) op_focei.thetaSensOffset = _if;
-          if (_iv >= 0) op_focei.thetaSensDvOffset = _iv;
-          op_focei.thetaSensPredOffset = odeSwapLhsIndex(odeSlotInner, "rx_pred_");
-          op_focei.thetaSensROffset = odeSwapLhsIndex(odeSlotInner, "rx_r_");
-          std::string firstL = "rx__sens_rx_lambda__BY_THETA_" + j0 + "___";
-          op_focei.thetaSensLambdaOffset =
-            odeSwapLhsIndex(odeSlotInner, firstL.c_str());
-          thetaSensCheckCols(odeSlotInner);
-        }
-      } else if ((op_focei.isImpmap || op_focei.isAdvi || op_focei.thetaSensLoad) &&
-      model.containsElementNamed("thetaSens")) {
-        RObject ts = model["thetaSens"];
-        if (odeSwapRegister(odeSlotThetaSens, "thetaSens", ts, &rxThetaSens)) {
-          op_focei.thetaSensNeq = odeSwapNeq(odeSlotThetaSens);
-          // The model outputs rx__sens_rx_pred__BY_THETA_j___ (d(f)/d(theta)) and
-          // rx__sens_rx_r__BY_THETA_j___ (d(V)/d(theta)) for each estimated non-mu
-          // theta j (1-based), in two ascending, contiguous blocks.  Record the lhs
-          // offsets of the first of each (impThetaSensIdx[0] + 1).
-          op_focei.thetaSensNlhs = odeSwapNlhs(odeSlotThetaSens);
-          op_focei.thetaSensPredOffset = -1;
-          op_focei.thetaSensROffset = -1;
-          if (op_focei.impThetaSensIdx.size() > 0) {
-            std::string j0 = std::to_string(op_focei.impThetaSensIdx[0] + 1);
-            std::string firstF = "rx__sens_rx_pred__BY_THETA_" + j0 + "___";
-            std::string firstV = "rx__sens_rx_r__BY_THETA_" + j0 + "___";
-            // -1 (absent) only overwrites an offset the old scan also left unset
-            int _if = odeSwapLhsIndex(odeSlotThetaSens, firstF.c_str());
-            int _iv = odeSwapLhsIndex(odeSlotThetaSens, firstV.c_str());
-            if (_if >= 0) op_focei.thetaSensOffset = _if;
-            if (_iv >= 0) op_focei.thetaSensDvOffset = _iv;
-            op_focei.thetaSensPredOffset = odeSwapLhsIndex(odeSlotThetaSens, "rx_pred_");
-            op_focei.thetaSensROffset = odeSwapLhsIndex(odeSlotThetaSens, "rx_r_");
-            // d(lambda)/d(theta): present only when the model emits it (an estimated
-            // transform-both-sides lambda), absent -> -1 and the DV-side term is skipped
-            std::string firstL = "rx__sens_rx_lambda__BY_THETA_" + j0 + "___";
-            op_focei.thetaSensLambdaOffset =
-              odeSwapLhsIndex(odeSlotThetaSens, firstL.c_str());
-            thetaSensCheckCols(odeSlotThetaSens);
-          }
-        }
-        // The pool is sized for the theta-sensitivity model (the largest); pin the
-        // inner solves to the inner state count via ind->neqOverride.
-        if (op_focei.thetaSensOffset >= 0 && op_focei.innerNeq > 0) {
-          impSetInnerNeqOverride();
-        }
-      }
+      thetaSensWire(model);
       // fast=TRUE ll(): load the 2nd-order model (rxHess2, peer of rxInner) and record its
       // ODE state count + lhs width + the lhs offset of the first exact-Hessian column
       // rx__d2pred_1_1__.  calcEtaHessian re-solves it per subject at eta*; the cheap
@@ -19360,62 +19337,7 @@ RObject vaeInnerSetup_(Environment e) {
   // the outer population gradient -- mirrors the impmap full-fit path (which sets
   // these in foceiFitCpp_, a code path vaeInnerSetup_ does not go through).
   // all offsets, for the stale-read reason in foceiFitCpp_ above
-  op_focei.thetaSensOffset = -1;
-  op_focei.thetaSensDvOffset = -1;
-  op_focei.thetaSensPredOffset = -1;
-  op_focei.thetaSensROffset = -1;
-  op_focei.thetaSensLambdaOffset = -1;
-  op_focei.thetaSensNlhs = 0;
-  op_focei.thetaSensNeq = 0;
-  if (op_focei.combSens) {
-    // #958 combined build: the INNER model carries the theta columns
-    // (appended after the FOCEi block); resolve against odeSlotInner --
-    // there is no separate model to register or pin around.
-    op_focei.thetaSensNeq = 0;
-    op_focei.thetaSensNlhs = odeSwapNlhs(odeSlotInner);
-    if (op_focei.impThetaSensIdx.size() > 0) {
-      std::string j0 = std::to_string(op_focei.impThetaSensIdx[0] + 1);
-      std::string firstF = "rx__sens_rx_pred__BY_THETA_" + j0 + "___";
-      std::string firstV = "rx__sens_rx_r__BY_THETA_" + j0 + "___";
-      int _if = odeSwapLhsIndex(odeSlotInner, firstF.c_str());
-      int _iv = odeSwapLhsIndex(odeSlotInner, firstV.c_str());
-      if (_if >= 0) op_focei.thetaSensOffset = _if;
-      if (_iv >= 0) op_focei.thetaSensDvOffset = _iv;
-      op_focei.thetaSensPredOffset = odeSwapLhsIndex(odeSlotInner, "rx_pred_");
-      op_focei.thetaSensROffset = odeSwapLhsIndex(odeSlotInner, "rx_r_");
-      std::string firstL = "rx__sens_rx_lambda__BY_THETA_" + j0 + "___";
-      op_focei.thetaSensLambdaOffset =
-        odeSwapLhsIndex(odeSlotInner, firstL.c_str());
-      thetaSensCheckCols(odeSlotInner);
-    }
-  } else if ((op_focei.isImpmap || op_focei.isAdvi || op_focei.thetaSensLoad) &&
-      model.containsElementNamed("thetaSens")) {
-    RObject ts = model["thetaSens"];
-    if (odeSwapRegister(odeSlotThetaSens, "thetaSens", ts, &rxThetaSens)) {
-      op_focei.thetaSensNeq = odeSwapNeq(odeSlotThetaSens);
-      op_focei.thetaSensNlhs = odeSwapNlhs(odeSlotThetaSens);
-      op_focei.thetaSensPredOffset = -1;
-      op_focei.thetaSensROffset = -1;
-      if (op_focei.impThetaSensIdx.size() > 0) {
-        std::string j0 = std::to_string(op_focei.impThetaSensIdx[0] + 1);
-        std::string firstF = "rx__sens_rx_pred__BY_THETA_" + j0 + "___";
-        std::string firstV = "rx__sens_rx_r__BY_THETA_" + j0 + "___";
-        int _if = odeSwapLhsIndex(odeSlotThetaSens, firstF.c_str());
-        int _iv = odeSwapLhsIndex(odeSlotThetaSens, firstV.c_str());
-        if (_if >= 0) op_focei.thetaSensOffset = _if;
-        if (_iv >= 0) op_focei.thetaSensDvOffset = _iv;
-        op_focei.thetaSensPredOffset = odeSwapLhsIndex(odeSlotThetaSens, "rx_pred_");
-        op_focei.thetaSensROffset = odeSwapLhsIndex(odeSlotThetaSens, "rx_r_");
-        std::string firstL = "rx__sens_rx_lambda__BY_THETA_" + j0 + "___";
-        op_focei.thetaSensLambdaOffset =
-          odeSwapLhsIndex(odeSlotThetaSens, firstL.c_str());
-        thetaSensCheckCols(odeSlotThetaSens);
-      }
-    }
-    if (op_focei.thetaSensOffset >= 0 && op_focei.innerNeq > 0) {
-      impSetInnerNeqOverride();
-    }
-  }
+  thetaSensWire(model);
   // nonMuTheta="grad": the augmented outer-gradient model was DECLARED before
   // foceiSetup_ so it could size the shared pool.  Bind its entry points now --
   // declaring is metadata only, and vaeOuterSolve_ solves through rxVaeOuter, so
@@ -20146,68 +20068,86 @@ static bool fdRowFlagged(const std::vector<char> &isOutlier, const std::vector<i
   return row < isOutlier.size() && isOutlier[row] != 0;
 }
 
-static void fdThetaLanczos(const arma::vec &theta, int j, const std::vector<double> &hPer,
-                           const std::vector<char> &isOutlier, const std::vector<int> &thK,
-                           int m, std::vector<double> &dOut) {
-  const size_t nFd = _fdThIds.size();
+// Lanczos / Richardson walks shared by the theta and omega flavors: `leg(x, out)` collects one leg
+// at the signed step x (a multiple of the per-row step for theta, the shared step for omega), and
+// `hOf(r)` is the row's step.  The leg order and the step recurrence are what the row math expects.
+template <class LegFn, class HFn>
+static void fdLanczosGrid(size_t nFd, const std::vector<char> &isOutlier, const std::vector<int> &kMap,
+                          int m, LegFn leg, HFn hOf, std::vector<double> &dOut) {
   dOut.assign(nFd, NA_REAL);
   if (m < 1 || nFd == 0) return;
-  std::vector< std::vector<double> > leg((size_t)(2 * m));
+  std::vector< std::vector<double> > legs((size_t)(2 * m));
   int idx = 0;
   for (int k = -m; k <= m; ++k) {
     if (k == 0) continue;
-    fdThetaLegPer(theta, j, hPer, (double)k, leg[(size_t)idx]);
-    if (leg[(size_t)idx].size() != nFd) return;
+    leg((double)k, legs[(size_t)idx]);
+    if (legs[(size_t)idx].size() != nFd) return;
     idx++;
   }
   for (size_t r = 0; r < nFd; ++r) {
-    if (!fdRowFlagged(isOutlier, thK, r) || !(hPer[r] > 0.0)) continue;
+    if (!fdRowFlagged(isOutlier, kMap, r) || !(hOf(r) > 0.0)) continue;
     double d = NA_REAL;
-    if (fdLanczosRow(leg, r, m, hPer[r], d)) dOut[r] = d;
+    if (fdLanczosRow(legs, r, m, hOf(r), d)) dOut[r] = d;
   }
+}
+
+// `leg(x, out)` is called with +x then -x, x = s0, s0/v, ...
+template <class LegFn, class HFn>
+static void fdRichardsonGrid(size_t nFd, const std::vector<char> &isOutlier, const std::vector<int> &kMap,
+                             int rN, double v, double s0, LegFn leg, HFn hOf, std::vector<double> &dOut) {
+  dOut.assign(nFd, NA_REAL);
+  if (rN < 1 || !(v > 1.0) || nFd == 0) return;
+  std::vector< std::vector<double> > up((size_t)rN), dn((size_t)rN);
+  double sc = s0;
+  for (int i = 0; i < rN; ++i) {
+    leg( sc, up[(size_t)i]);
+    leg(-sc, dn[(size_t)i]);
+    if (up[(size_t)i].size() != nFd || dn[(size_t)i].size() != nFd) return;
+    sc /= v;
+  }
+  for (size_t r = 0; r < nFd; ++r) {
+    if (!fdRowFlagged(isOutlier, kMap, r) || !(hOf(r) > 0.0)) continue;
+    double d = NA_REAL;
+    if (fdRichardsonRow(up, dn, r, rN, v, hOf(r), d)) dOut[r] = d;
+  }
+}
+
+static void fdThetaLanczos(const arma::vec &theta, int j, const std::vector<double> &hPer,
+                           const std::vector<char> &isOutlier, const std::vector<int> &thK,
+                           int m, std::vector<double> &dOut) {
+  fdLanczosGrid(_fdThIds.size(), isOutlier, thK, m,
+                [&](double k, std::vector<double> &o) { fdThetaLegPer(theta, j, hPer, k, o); },
+                [&](size_t r) { return hPer[r]; }, dOut);
 }
 
 static void fdThetaRichardson(const arma::vec &theta, int j, const std::vector<double> &hPer,
                               const std::vector<char> &isOutlier, const std::vector<int> &thK,
                               int rN, double v, std::vector<double> &dOut) {
-  const size_t nFd = _fdThIds.size();
-  dOut.assign(nFd, NA_REAL);
-  if (rN < 1 || !(v > 1.0) || nFd == 0) return;
-  std::vector< std::vector<double> > up((size_t)rN), dn((size_t)rN);
-  double sc = 1.0;
-  for (int i = 0; i < rN; ++i) {
-    fdThetaLegPer(theta, j, hPer,  sc, up[(size_t)i]);
-    fdThetaLegPer(theta, j, hPer, -sc, dn[(size_t)i]);
-    if (up[(size_t)i].size() != nFd || dn[(size_t)i].size() != nFd) return;
-    sc /= v;
-  }
-  for (size_t r = 0; r < nFd; ++r) {
-    if (!fdRowFlagged(isOutlier, thK, r) || !(hPer[r] > 0.0)) continue;
-    double d = NA_REAL;
-    if (fdRichardsonRow(up, dn, r, rN, v, hPer[r], d)) dOut[r] = d;
-  }
+  fdRichardsonGrid(_fdThIds.size(), isOutlier, thK, rN, v, 1.0,
+                   [&](double x, std::vector<double> &o) { fdThetaLegPer(theta, j, hPer, x, o); },
+                   [&](size_t r) { return hPer[r]; }, dOut);
 }
 
-// Theta counterpart of fdOmegaTvDeriv: one grid walked once, every outlier subject evaluated
-// at each point in parallel, feeding the shared tvDerivFromSamples.  Replaces the
-// per-subject fdTvDeriv loop, which paid N+1 solves per outlier subject serially.
-static void fdThetaTvDeriv(const arma::vec &theta, int j,
-                           const std::vector<char> &isOutlier,
-                           const std::vector<int> &thK,
-                           double span, int N, double alphaFixed, int iters,
-                           std::vector<double> &dOut) {
-  const size_t nFd = _fdThIds.size();
+// The shared TV-derivative sampling loop of the theta and omega passes: one grid walked once,
+// `leg(x, out)` filling the per-subject values of the flagged set at grid point x, feeding the
+// shared tvDerivFromSamples.  `kMap` maps a flagged-set position to its row of `isOutlier`;
+// non-outliers keep their central difference and are never evaluated by tvDerivFromSamples.
+template <class LegFn>
+static void fdTvDerivGrid(size_t nFd, const std::vector<char> &isOutlier,
+                          const std::vector<int> &kMap, double span, int N,
+                          double alphaFixed, int iters, LegFn leg,
+                          std::vector<double> &dOut) {
   dOut.assign(nFd, NA_REAL);
   if (!R_finite(span) || span <= 0 || N < 6 || nFd == 0) return;
   const int n1 = N + 1;
   const double dx = 2.0 * span / (double)N;
   std::vector< std::vector<double> > samples((size_t)n1);
   for (int i = 0; i < n1; ++i) {
-    fdThetaLeg(theta, j, -span + (double)i * dx, samples[(size_t)i]);
+    leg(-span + (double)i * dx, samples[(size_t)i]);
     if (samples[(size_t)i].size() != nFd) return;
   }
   for (size_t r = 0; r < nFd; ++r) {
-    const size_t row = (size_t)thK[r];
+    const size_t row = (size_t)kMap[r];
     if (row >= isOutlier.size() || !isOutlier[row]) continue;
     arma::vec f((size_t)n1);
     bool ok = true;
@@ -20219,6 +20159,18 @@ static void fdThetaTvDeriv(const arma::vec &theta, int j,
     if (!ok) continue;
     dOut[r] = tvDerivFromSamples(f, dx, N, alphaFixed, iters);
   }
+}
+
+// Theta counterpart of fdOmegaTvDeriv: one grid walked once, every outlier subject evaluated
+// at each point in parallel, feeding the shared tvDerivFromSamples.  Replaces the
+// per-subject fdTvDeriv loop, which paid N+1 solves per outlier subject serially.
+static void fdThetaTvDeriv(const arma::vec &theta, int j,
+                           const std::vector<char> &isOutlier,
+                           const std::vector<int> &thK,
+                           double span, int N, double alphaFixed, int iters,
+                           std::vector<double> &dOut) {
+  fdTvDerivGrid(_fdThIds.size(), isOutlier, thK, span, N, alphaFixed, iters,
+                [&](double x, std::vector<double> &o) { fdThetaLeg(theta, j, x, o); }, dOut);
 }
 
 // Sample median of `v`, which this destroys.  The FD outlier passes used v[n/2], the upper
@@ -20501,43 +20453,19 @@ struct FdOmegaRestore {
 static void fdOmegaLanczos(int q, double h, const std::vector<char> &isOutlier,
                            const std::vector<int> &omK, int m,
                            int fdCores, bool fdParallel, std::vector<double> &dOut) {
-  const size_t nFd = _fdOmIds.size();
-  dOut.assign(nFd, NA_REAL);
-  if (m < 1 || nFd == 0 || !(h > 0.0)) return;
-  std::vector< std::vector<double> > leg((size_t)(2 * m));
-  int idx = 0;
-  for (int k = -m; k <= m; ++k) {
-    if (k == 0) continue;
-    fdOmegaLeg(q, (double)k * h, fdCores, fdParallel, leg[(size_t)idx]);
-    if (leg[(size_t)idx].size() != nFd) return;
-    idx++;
-  }
-  for (size_t r = 0; r < nFd; ++r) {
-    if (!fdRowFlagged(isOutlier, omK, r)) continue;
-    double d = NA_REAL;
-    if (fdLanczosRow(leg, r, m, h, d)) dOut[r] = d;
-  }
+  if (!(h > 0.0)) { dOut.assign(_fdOmIds.size(), NA_REAL); return; }
+  fdLanczosGrid(_fdOmIds.size(), isOutlier, omK, m,
+                [&](double k, std::vector<double> &o) { fdOmegaLeg(q, k * h, fdCores, fdParallel, o); },
+                [&](size_t) { return h; }, dOut);
 }
 
 static void fdOmegaRichardson(int q, double h, const std::vector<char> &isOutlier,
                               const std::vector<int> &omK, int rN, double v,
                               int fdCores, bool fdParallel, std::vector<double> &dOut) {
-  const size_t nFd = _fdOmIds.size();
-  dOut.assign(nFd, NA_REAL);
-  if (rN < 1 || !(v > 1.0) || nFd == 0 || !(h > 0.0)) return;
-  std::vector< std::vector<double> > up((size_t)rN), dn((size_t)rN);
-  double hh = h;
-  for (int i = 0; i < rN; ++i) {
-    fdOmegaLeg(q,  hh, fdCores, fdParallel, up[(size_t)i]);
-    fdOmegaLeg(q, -hh, fdCores, fdParallel, dn[(size_t)i]);
-    if (up[(size_t)i].size() != nFd || dn[(size_t)i].size() != nFd) return;
-    hh /= v;
-  }
-  for (size_t r = 0; r < nFd; ++r) {
-    if (!fdRowFlagged(isOutlier, omK, r)) continue;
-    double d = NA_REAL;
-    if (fdRichardsonRow(up, dn, r, rN, v, h, d)) dOut[r] = d;
-  }
+  if (!(h > 0.0)) { dOut.assign(_fdOmIds.size(), NA_REAL); return; }
+  fdRichardsonGrid(_fdOmIds.size(), isOutlier, omK, rN, v, h,
+                   [&](double x, std::vector<double> &o) { fdOmegaLeg(q, x, fdCores, fdParallel, o); },
+                   [&](size_t) { return h; }, dOut);
 }
 
 // Omega counterpart of fdTvDeriv's sampling loop, feeding the same tvDerivFromSamples.
@@ -20554,29 +20482,9 @@ static void fdOmegaTvDeriv(int q, const std::vector<char> &isOutlier,
                            double span, int N, double alphaFixed, int iters,
                            int fdCores, bool fdParallel,
                            std::vector<double> &dOut) {
-  const size_t nFd = _fdOmIds.size();
-  dOut.assign(nFd, NA_REAL);
-  if (!R_finite(span) || span <= 0 || N < 6 || nFd == 0) return;
-  const int n1 = N + 1;
-  const double dx = 2.0 * span / (double)N;
-  std::vector< std::vector<double> > samples((size_t)n1);
-  for (int i = 0; i < n1; ++i) {
-    fdOmegaLeg(q, -span + (double)i * dx, fdCores, fdParallel, samples[(size_t)i]);
-    if (samples[(size_t)i].size() != nFd) return;
-  }
-  for (size_t r = 0; r < nFd; ++r) {
-    const size_t row = (size_t)omK[r];
-    if (row >= isOutlier.size() || !isOutlier[row]) continue;
-    arma::vec f((size_t)n1);
-    bool ok = true;
-    for (int i = 0; i < n1; ++i) {
-      const double v = samples[(size_t)i][r];
-      if (!R_finite(v)) { ok = false; break; }
-      f[(size_t)i] = v;
-    }
-    if (!ok) continue;
-    dOut[r] = tvDerivFromSamples(f, dx, N, alphaFixed, iters);
-  }
+  fdTvDerivGrid(_fdOmIds.size(), isOutlier, omK, span, N, alphaFixed, iters,
+                [&](double x, std::vector<double> &o) { fdOmegaLeg(q, x, fdCores, fdParallel, o); },
+                dOut);
 }
 
 // The POINT a per-individual difference is taken at.
@@ -32822,63 +32730,76 @@ static bool hsCorrectionPop(const FoceiGradPooledSetup &g, int id, const std::ve
   hsCorrection(corr0, hsDirScale(g, p0.a, p0.aR, (int)src.size()), Q0, src, p0.nobs, nullptr, nullptr, &del, &p0.AR);
   return true;
 }
+// The set-up the two sweep entry points share: the layout's sizes, the solve's options and the per-subject buffers
+struct HsSweepBuf {
+  int nDir, nmf, ndir; rx_solving_options *op;
+  std::vector<char> pre; std::vector<int> ok, par;
+  std::vector<arma::vec> gam, del; std::vector<arma::mat> Q;
+  HsSweepBuf(const FoceiGradPooledSetup &g, int ns)
+    : nDir((int)g.hsTan.size() / g.hsNz), nmf(nDir - g.nsg), ndir(g.nd + g.nsg), op(getSolvingOptions(rx)),
+      pre((size_t)ns, 0), ok((size_t)ns, 0), par((size_t)nDir), gam((size_t)ns), del((size_t)ns), Q((size_t)ns) {
+    for (int d = 0; d < nDir; ++d) par[(size_t)d] = d;
+  }
+};
+// Registers the seeded sweep's callback, Jacobian, pair seeds and recording layout with the engine for
+// its lifetime; the destructor restores the layout and clears every registration.
+struct HsSweepReg {
+  rx_solving_options *op; int lay[16];
+  HsSweepReg(const FoceiGradPooledSetup &g, rx_solving_options *op_, HsCtx *X, const std::vector<int> &par)
+    : op(op_), lay{1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1} {
+    nmAdjSeedKSet(hsCb, X, 1);
+    nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
+    nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
+    nmAdjPairSet(g.hsTan.data(), par.data(), NULL, (int)par.size(), g.hsNz, g.hsNeq, g.hsDim[1], g.hsDim[2], 2);
+    nmAdjLayoutSwap(op, lay);
+  }
+  ~HsSweepReg() {
+    nmAdjLayoutSwap(op, lay);
+    nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
+    nmAdjJacSet(NULL, 0, 0, NULL, NULL);
+  }
+  HsSweepReg(const HsSweepReg &) = delete;
+  HsSweepReg &operator=(const HsSweepReg &) = delete;
+};
 // The solve and the sweep: base (expanded, as FoceiHessianModel::solve leaves it) and per subject the correction
 // the arrays lack, over the nd + nsg directions of the expanded layout
 static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vector<double> &theta,
                                    const arma::mat &eta, int cores, std::vector<VaeOuterE> &base,
                                    std::vector<arma::mat> &corr, const std::vector<VaeOuterE> *pop,
                                    std::vector<arma::mat> &corr0) {
-  const int ns = (int)base.size(), ne = g.neta, nz = g.hsNz, nDir = (int)g.hsTan.size() / nz;
-  const int nmf = nDir - g.nsg, ndir = g.nd + g.nsg;
-  rx_solving_options *op = getSolvingOptions(rx);
-  std::vector<char> pre((size_t)ns, 0);
-  std::vector<int> ok((size_t)ns, 0), par((size_t)nDir);
-  std::vector<arma::vec> gam((size_t)ns), del((size_t)ns);
-  std::vector<arma::mat> Q((size_t)ns);
-  for (int d = 0; d < nDir; ++d) par[(size_t)d] = d;
-  HsCtx X{&g, op, &base, &pre, &ok, &gam, &del, &Q, pop, false};
+  const int ns = (int)base.size(), ne = g.neta;
+  HsSweepBuf B(g, ns);
+  HsCtx X{&g, B.op, &base, &B.pre, &B.ok, &B.gam, &B.del, &B.Q, pop, false};
   std::vector<VaeOuterE> pop2;
   std::vector<char> pre2((size_t)ns, 0);
   std::vector<int> ok2((size_t)ns, 0);
   std::vector<arma::mat> Q0((size_t)ns);
-  HsCtx X2{&g, op, &pop2, &pre2, &ok2, &gam, &del, &Q0, pop, true};
+  HsCtx X2{&g, B.op, &pop2, &pre2, &ok2, &B.gam, &B.del, &Q0, pop, true};
   {
-    struct Reg {
-      rx_solving_options *op; int lay[16];
-      ~Reg() {
-        nmAdjLayoutSwap(op, lay);
-        nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
-        nmAdjJacSet(NULL, 0, 0, NULL, NULL);
-      }
-    } reg{op, {1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1}};
-    nmAdjSeedKSet(hsCb, &X, 1);
-    nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
-    nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
-    nmAdjPairSet(g.hsTan.data(), par.data(), NULL, nDir, nz, g.hsNeq, g.hsDim[1], g.hsDim[2], 2);
-    nmAdjLayoutSwap(op, reg.lay);   // liblsoda with its steps recorded; every state of the solve is a base state
-    outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, eta, g, cores, op, ns, ne, base, -1, &pre);
-    if (pop != nullptr && std::find(ok.begin(), ok.end(), 0) == ok.end()) {
+    HsSweepReg reg(g, B.op, &X, B.par);   // liblsoda with its steps recorded; every state of the solve is a base state
+    outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, eta, g, cores, B.op, ns, ne, base, -1, &B.pre);
+    if (pop != nullptr && std::find(B.ok.begin(), B.ok.end(), 0) == B.ok.end()) {
       // FOCE (R0 frozen at eta = 0): the second sweep, over the trajectory at eta = 0, seeded with the weight
       // of R0 that the first one formed
       pop2.assign((size_t)ns, VaeOuterE());
       nmAdjSeedKSet(hsCb, &X2, 1);
-      outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, arma::mat(ns, ne, arma::fill::zeros), g, cores, op, ns, ne,
+      outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, arma::mat(ns, ne, arma::fill::zeros), g, cores, B.op, ns, ne,
                      pop2, -1, &pre2);
     }
   }
   corr.assign((size_t)ns, arma::mat());
   corr0.assign((size_t)ns, arma::mat());
-  const std::vector<int> src = hsSrc(g, nmf, ndir);
+  const std::vector<int> src = hsSrc(g, B.nmf, B.ndir);
   for (int id = 0; id < ns; ++id) {
     const VaeOuterE &e = base[(size_t)id];
-    if (!ok[(size_t)id] || !pre[(size_t)id] || !e.ok) {
+    if (!B.ok[(size_t)id] || !B.pre[(size_t)id] || !e.ok) {
       foceiHessianWhy = "the engine refused subject " + std::to_string(id + 1) +
         " in the backward sweep (the solve failed or a quadrature was not finite)";
       return false;
     }
-    hsCorrection(corr[(size_t)id], hsDirScale(g, e.a, e.aR, ndir), Q[(size_t)id], src, e.nobs, &gam[(size_t)id], &e.A,
-                 pop != nullptr ? nullptr : &del[(size_t)id], &e.AR);
-    if (pop != nullptr && !hsCorrectionPop(g, id, ok2, pre2, (*pop)[(size_t)id], Q0[(size_t)id], src, del[(size_t)id],
+    hsCorrection(corr[(size_t)id], hsDirScale(g, e.a, e.aR, B.ndir), B.Q[(size_t)id], src, e.nobs,
+                 &B.gam[(size_t)id], &e.A, pop != nullptr ? nullptr : &B.del[(size_t)id], &e.AR);
+    if (pop != nullptr && !hsCorrectionPop(g, id, ok2, pre2, (*pop)[(size_t)id], Q0[(size_t)id], src, B.del[(size_t)id],
                                            corr0[(size_t)id])) return false;
   }
   return true;
@@ -32890,42 +32811,24 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
 static bool foceiHessianSweepSubject(const FoceiGradPooledSetup &g, const std::vector<double> &theta,
                                      const arma::mat &eta, int id, int kind, const arma::vec *sg, const arma::vec *sd,
                                      const arma::mat *sa, const arma::mat *sb, VaeOuterE &Eout, arma::mat &T) {
-  const int ns = (int)eta.n_rows, ne = g.neta, nz = g.hsNz, nDir = (int)g.hsTan.size() / nz;
-  const int nmf = nDir - g.nsg, ndir = g.nd + g.nsg;
-  rx_solving_options *op = getSolvingOptions(rx);
-  std::vector<char> pre((size_t)ns, 0);
-  std::vector<int> ok((size_t)ns, 0), par((size_t)nDir);
-  std::vector<arma::vec> gam((size_t)ns), del((size_t)ns);
-  std::vector<arma::mat> Q((size_t)ns);
+  const int ns = (int)eta.n_rows, ne = g.neta;
+  HsSweepBuf B(g, ns);
   std::vector<VaeOuterE> Es((size_t)ns);
-  for (int d = 0; d < nDir; ++d) par[(size_t)d] = d;
-  HsCtx X{&g, op, &Es, &pre, &ok, &gam, &del, &Q, nullptr, false};
+  HsCtx X{&g, B.op, &Es, &B.pre, &B.ok, &B.gam, &B.del, &B.Q, nullptr, false};
   X.agq = kind; X.sg = sg; X.sd = sd; X.sa = sa; X.sb = sb;
   {
-    struct Reg {
-      rx_solving_options *op; int lay[16];
-      ~Reg() {
-        nmAdjLayoutSwap(op, lay);
-        nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
-        nmAdjJacSet(NULL, 0, 0, NULL, NULL);
-      }
-    } reg{op, {1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1}};
-    nmAdjSeedKSet(hsCb, &X, 1);
-    nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
-    nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
-    nmAdjPairSet(g.hsTan.data(), par.data(), NULL, nDir, nz, g.hsNeq, g.hsDim[1], g.hsDim[2], 2);
-    nmAdjLayoutSwap(op, reg.lay);
-    outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, eta, g, 1, op, ns, ne, Es, id, &pre);
+    HsSweepReg reg(g, B.op, &X, B.par);
+    outerSolveFill(odeSlotOuter, &rxVaeOuter, theta, eta, g, 1, B.op, ns, ne, Es, id, &B.pre);
   }
   const VaeOuterE &e = Es[(size_t)id];
-  if (!ok[(size_t)id] || !pre[(size_t)id] || !e.ok) {
+  if (!B.ok[(size_t)id] || !B.pre[(size_t)id] || !e.ok) {
     foceiHessianWhy = "the engine refused subject " + std::to_string(id + 1) +
       " in the backward sweep of an AGQ " + (kind == 1 ? "node" : "mode") +
       " (the solve failed or a quadrature was not finite)";
     return false;
   }
-  hsCorrection(T, hsDirScale(g, e.a, e.aR, ndir), Q[(size_t)id], hsSrc(g, nmf, ndir), e.nobs, &gam[(size_t)id], &e.A,
-               &del[(size_t)id], &e.AR);
+  hsCorrection(T, hsDirScale(g, e.a, e.aR, B.ndir), B.Q[(size_t)id], hsSrc(g, B.nmf, B.ndir), e.nobs,
+               &B.gam[(size_t)id], &e.A, &B.del[(size_t)id], &e.AR);
   Eout = e;
   return true;
 }
