@@ -177,6 +177,8 @@ nmTest({
         ": a solve that runs out of steps gives the right gradient or an announced one; every dead subject is counted and named"
       ), {
         .skipM(.method)
+        # (the re-solve of the gradient is what runs out of steps here: no kept record of the objective's solve)
+        withr::local_options(nlmixr2est.adjKeepLast = FALSE)
         .ref <- .one(.method, FALSE, 50000L)
         # the step counts of the plain solve: the ten short subjects, then all twelve
         .m0 <- .stepsNeeded(.method, .d[.d$ID > 2L, ])
