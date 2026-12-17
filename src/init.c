@@ -144,6 +144,7 @@ SEXP _nlmixr2est_nlmixr2Hess_(SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_nlmixr2Unscaled_(SEXP, SEXP);
 
 SEXP _nlmixr2est_saem_fit(SEXP);
+SEXP _nlmixr2est_foceiLhsStoreN_(SEXP);
 SEXP _nlmixr2est_saemLhsStoreN_(SEXP);
 SEXP _nlmixr2est_saem_do_pred(SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_saemPhi1RefineN_(void);
@@ -444,6 +445,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_nlmixr2Unscaled_", (DL_FUNC) &_nlmixr2est_nlmixr2Unscaled_, 2},
   {"_nlmixr2est_setSilentErr", (DL_FUNC) &_nlmixr2est_setSilentErr, 1},
   {"_nlmixr2est_saem_fit", (DL_FUNC) &_nlmixr2est_saem_fit, 1},
+  {"_nlmixr2est_foceiLhsStoreN_", (DL_FUNC) &_nlmixr2est_foceiLhsStoreN_, 1},
   {"_nlmixr2est_saemLhsStoreN_", (DL_FUNC) &_nlmixr2est_saemLhsStoreN_, 1},
   {"_nlmixr2est_saem_do_pred", (DL_FUNC) &_nlmixr2est_saem_do_pred, 3},
   {"_nlmixr2est_saemPhi1RefineN_", (DL_FUNC) &_nlmixr2est_saemPhi1RefineN_, 0},

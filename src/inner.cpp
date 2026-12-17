@@ -3024,6 +3024,50 @@ arma::vec shi21ThetaGeneral(arma::vec &theta, int id, int w) {
 }
 static inline int innerOpt1(int id, int likId);   // defined below; used by shi21LikTheta
 
+// rxode2 keeps each record's lhs row from its solve (rxLhsStoreSet/Get); likInner0()'s
+// walk reads those rows instead of running calc_lhs a second time on every record.
+// off: options(nlmixr2est.lhsStoreFocei = FALSE)
+static bool _lhsStoreFocei = false;
+static std::atomic<long> _lhsStoreFoceiN(0);
+
+// Turn the store on for this solve (it is off after every rxSolve() set-up)
+static void lhsStoreFoceiEnsure(rx_solve *rx) {
+  _lhsStoreFocei = false;
+  if (nmLhsStoreSet == NULL || nmLhsStoreGet == NULL || rx == NULL) return;
+  SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.lhsStoreFocei"));
+  if (o != R_NilValue && Rf_isLogical(o) && Rf_length(o) == 1 && LOGICAL(o)[0] == 0) return;
+  int w = 0;
+  nmLhsStoreGet(rx, 0, &w);
+  _lhsStoreFocei = w > 0 || nmLhsStoreSet(rx, 1) > 0;
+}
+
+// The rows of the subject's plain inner solve, or NULL when the walk must run calc_lhs.
+// The CMT test keeps rx_yj_/rx_lambda_ (set by calc_lhs, read after it) constant over
+// the observation rows, so the values left from the solve are the walk's.
+static const double *lhsStoreRows(rx_solve *rx, rx_solving_options *op,
+                                  rx_solving_options_ind *ind, int rxId, const OdeSwapScope *g) {
+  if (!_lhsStoreFocei || g == NULL || g->usesScratch() || odeSwapCmtDelta(odeSlotInner) != 0)
+    return NULL;
+  int cmt0 = -1;
+  for (int j = 0; j < getIndNallTimes(ind); ++j) {
+    int kk = getIndIx(ind, j);
+    if (getIndEvid(ind, kk) != 0) continue;
+    int c = getIndCmt(op, ind, kk);
+    if (cmt0 < 0) cmt0 = c;
+    else if (c != cmt0) return NULL;
+  }
+  int w = 0;
+  const double *s = nmLhsStoreGet(rx, rxId, &w);
+  return (s != NULL && w == getRxNlhs(rx)) ? s : NULL;
+}
+
+//[[Rcpp::export]]
+double foceiLhsStoreN_(bool reset) {
+  double ret = (double)_lhsStoreFoceiN.load();
+  if (reset) _lhsStoreFoceiN.store(0);
+  return ret;
+}
+
 // Phase 8D2: what shi21Central() differences for the per-individual d(llik)/d(theta)
 // fallback.  Unlike shi21ThetaGeneral above -- which solves the PRED model at a fixed
 // eta and returns per-observation f or V -- this RE-OPTIMIZES the subject with
@@ -3777,6 +3821,13 @@ double likInner0(double *eta, int id) {
       // model's own translated table.  Restored on every exit path below.
       OdeSwapCmtScope _cmtScope(predSolve ? dSlot : odeSlotInner, op, ind);
       LhsWalk lhsWalk;
+      // the plain inner solve ran calc_lhs on every record: read its rows
+      const double *lhsRows = NULL;
+      const int lhsW = getRxNlhs(rx);
+      if (!predSolve && !op_focei.freezeOde && !densityOnly && fInd->doFD == 0) {
+        lhsRows = lhsStoreRows(rx, op, ind, _rxId, neqGuard.get());
+        if (lhsRows != NULL) _lhsStoreFoceiN.fetch_add(1, std::memory_order_relaxed);
+      }
       for (j = 0; j < getIndNallTimes(ind); ++j) {
         setIndIdx(ind, j);
         kk = getIndIx(ind, j);
@@ -3784,7 +3835,8 @@ double likInner0(double *eta, int id) {
         dv0 = getIndDv(ind, kk);
         // predSolve reads through the scope (which may need a private buffer);
         // the plain inner solve reads rxode2's slice as before.
-        double *lhs = neqGuard ? neqGuard->lhs() : getIndLhs(ind);
+        double *lhs = lhsRows != NULL ? const_cast<double*>(lhsRows + (size_t)j * lhsW) :
+          (neqGuard ? neqGuard->lhs() : getIndLhs(ind));
         if (isDose(getIndEvid(ind, kk))) {
           llikObs[kk] = NA_REAL;
           // Need to calculate for advan sensitivities
@@ -3792,7 +3844,7 @@ double likInner0(double *eta, int id) {
             lhsWalkRecord(ind, j, lhsWalk);
             odeLhs(dModel, _rxId, curT, getOpIndSolve(op, ind, j), lhs);
           }
-          else {
+          else if (lhsRows == NULL) {
             lhsWalkRecord(ind, j, lhsWalk);
             odeLhs(rxInner, _rxId, curT, getOpIndSolve(op, ind, j), lhs);
           }
@@ -3807,8 +3859,10 @@ double likInner0(double *eta, int id) {
             rowF = lhs[dOffF];
             rowR = lhs[dOffR];
           } else {
-            lhsWalkRecord(ind, j, lhsWalk);
-            odeLhs(rxInner, _rxId, curT, getOpIndSolve(op, ind, j), lhs);
+            if (lhsRows == NULL) {
+              lhsWalkRecord(ind, j, lhsWalk);
+              odeLhs(rxInner, _rxId, curT, getOpIndSolve(op, ind, j), lhs);
+            }
             rowF = lhs[op_focei.predOffset];
             rowR = lhs[op_focei.predOffset + op_focei.neta + 1];
           }
@@ -7521,6 +7575,7 @@ static void innerOptEtaStatsReset(bool doParallel) {
 void innerOpt() {
   _foceiLik0Theta.clear();
   rx = getRxSolve_();
+  lhsStoreFoceiEnsure(rx);
   rx_solving_options *op = getSolvingOptions(rx);
   // Inner solves can follow an augmented outer solve in the same objective.
   // Install the inner event-sensitivity shape before any per-subject workers
