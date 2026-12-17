@@ -25145,8 +25145,7 @@ static void adjKeepBegin() {
   _akl.lastEta.assign((size_t)nsub * (size_t)G.neta, 0.0);
   _akl.nSolve.assign((size_t)nsub, 0);
   SEXP st = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepStep"));
-  // (dop853: the last moves are tiny, so 1e-5: fewer kept solves, all still replayed)
-  _akl.stepTol = TYPEOF(st) == REALSXP && Rf_length(st) == 1 ? REAL(st)[0] : (G.adjMethod == 200 ? 1e-5 : 1e-3);
+  _akl.stepTol = TYPEOF(st) == REALSXP && Rf_length(st) == 1 ? REAL(st)[0] : 1e-3;
   _akl.theta.assign(op_focei.fullTheta, op_focei.fullTheta + op_focei.ntheta);
   nmAdjKeepCtl(0, nsub, NULL);
   nmAdjKeepCtl(1, 0, lay);
