@@ -24,7 +24,9 @@ NULL
     },
     solver = function(x) {
       .n <- .foceiAdjointSolver(x$ui)
-      if (!identical(.n, "liblsoda")) paste0("the '", .n, "' solver is not covered (liblsoda only)")
+      if (is.na(.foceiAdjointEngine(.n))) {
+        paste0("the '", .n, "' solver is not covered (", paste(names(.foceiAdjointEngines), collapse = ", "), " only)")
+      }
     },
     etaPolish = function(x) {
       if (!identical(as.character(rxode2::rxGetControl(x$ui, "etaPolish", "none")), "none")) {
