@@ -50,12 +50,14 @@ nmTest({
     })
   }
 
-  .lhsStoreCheck <- function(model, fast) {
+  .lhsStoreCheck <- function(model, fast, read = TRUE) {
     .off <- .lhsStoreFocei(model, nlmixr2data::theo_sd, FALSE, fast)
     expect_equal(.off$n, 0)
     .on <- .lhsStoreFocei(model, nlmixr2data::theo_sd, TRUE, fast)
-    skip_if(.on$n == 0, "rxode2 without rxLhsStoreSet()")
-    expect_gt(.on$n, 0)
+    if (read) {
+      skip_if(.on$n == 0, "rxode2 without rxLhsStoreSet()")
+      expect_gt(.on$n, 0)
+    }
     expect_identical(.on$objf, .off$objf)
     expect_identical(.on$theta, .off$theta)
     expect_identical(.on$omega, .off$omega)
@@ -68,9 +70,11 @@ nmTest({
     .lhsStoreCheck(.lhsStoreLinCmt, TRUE)
   })
 
-  test_that("ODE FOCEi: the stored lhs rows give the same fit", {
+  # an ODE inner model can be a peer of the installed one: rxode2 then keeps no rows, so the
+  # old read runs and the fit must not change
+  test_that("ODE FOCEi: the fit does not change with the option", {
     skip_on_cran()
-    .lhsStoreCheck(.lhsStoreOde, FALSE)
-    .lhsStoreCheck(.lhsStoreOde, TRUE)
+    .lhsStoreCheck(.lhsStoreOde, FALSE, read = FALSE)
+    .lhsStoreCheck(.lhsStoreOde, TRUE, read = FALSE)
   })
 })
