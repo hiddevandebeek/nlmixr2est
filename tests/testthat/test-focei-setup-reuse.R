@@ -61,3 +61,47 @@ test_that(".foceiOuterDirs is kept per fit and follows the model", {
   expect_identical(nlmixr2est:::.foceiOuterDirs(.ui, "focei"), .d1)
   expect_identical(.d3, nlmixr2est:::.foceiOuterDirsBuild(.ui, "vae"))
 })
+
+test_that(".foceiOuterDirs keeps its answer when the set-up writes its bookkeeping into the control", {
+  skip_on_cran()
+  .one <- function() {
+    ini({
+      tka <- log(1)
+      tcl <- log(2)
+      tv <- log(10)
+      eta.cl ~ 0.1
+      eta.v ~ 0.1
+      add.sd <- 0.1
+    })
+    model({
+      ka <- exp(tka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d/dt(depot) <- -ka * depot
+      d/dt(central) <- ka * depot - cl/v * central
+      cp <- central/v
+      cp ~ add(add.sd)
+    })
+  }
+  .ui <- rxode2::rxUiDecompress(rxode2::rxode2(.one))
+  rxode2::rxAssignControlValue(.ui, "rxControl", rxode2::rxControl(method = "liblsoda"))
+  .d1 <- nlmixr2est:::.foceiOuterDirs(.ui, "focei")
+  .k1 <- get0(".nmOuterDirsCache", envir = .ui, inherits = FALSE)$key
+  expect_false(is.null(.d1))
+  # what the adjoint and mu-reference set-up write between the calls
+  rxode2::rxAssignControlValue(.ui, "adjointGrad", TRUE)
+  rxode2::rxAssignControlValue(.ui, "adjointPassed", TRUE)
+  rxode2::rxAssignControlValue(.ui, "adjointDataFacts", list(a = 1))
+  rxode2::rxAssignControlValue(.ui, "foceiMuModel", "lin")
+  rxode2::rxAssignControlValue(.ui, "foceiMuGroupTheta", 1L)
+  rxode2::rxAssignControlValue(.ui, "etaPolish", "none")
+  rxode2::rxAssignControlValue(.ui, "foceiLinCmtCarryN", 3L)
+  rxode2::rxAssignControlValue(.ui, "neta", 2L)
+  rxode2::rxAssignControlValue(.ui, "rxControl", rxode2::rxControl(method = "liblsoda", atol = 1e-9))
+  expect_identical(nlmixr2est:::.foceiOuterDirs(.ui, "focei"), .d1)
+  expect_identical(get0(".nmOuterDirsCache", envir = .ui, inherits = FALSE)$key, .k1)
+  # a control the direction set reads is part of the key
+  rxode2::rxAssignControlValue(.ui, "fo", TRUE)
+  expect_null(nlmixr2est:::.foceiOuterDirs(.ui, "focei"))
+  expect_false(identical(get0(".nmOuterDirsCache", envir = .ui, inherits = FALSE)$key, .k1))
+})
