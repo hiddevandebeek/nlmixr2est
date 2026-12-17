@@ -9992,9 +9992,15 @@ static void adjRefusedStop() {
   if (op_focei.adjRefusedSite == 38)
     stop("adjointGrad: the second-order sensitivities of the adjoint solve are inconsistent (an observation at a zero "
          "prediction under an error variance that depends on the prediction, for one)");
+  // site 114: the refused subject's own finite difference came back without a value.  For a Laplace subject that is
+  // the usual cause: the inner search stopped where its Hessian is not positive definite (a flat ridge, not a mode),
+  // the objective took its nearPD branch there, and the profile has no smooth difference to take
+  const char *why = _gradPooled.adjRefuseAll ? ": modeled rate or duration at a steady state, not differenced" :
+    op_focei.adjRefusedSite == 114 ?
+    ": the finite difference of the refused subject has no value (its inner Hessian is not positive definite at its "
+    "eta, so the objective is not smooth there)" : "";
   stop("adjointGrad: rxode2 declined %d subject(s) at run time (site #%d%s)", op_focei.adjRefusedSubjects,
-       op_focei.adjRefusedSite,
-       _gradPooled.adjRefuseAll ? ": modeled rate or duration at a steady state, not differenced" : "");
+       op_focei.adjRefusedSite, why);
 }
 
 // The gradient is asked at the point the outer search holds, which is the lowest evaluation so far whenever
