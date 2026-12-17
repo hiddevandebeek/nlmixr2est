@@ -62,7 +62,7 @@ nmTest({
     )
     .d[order(.d$ID, .d$TIME, -.d$EVID), ]
   }
-  .ctl <- function(adj, it = 0L, sigdig = 8) {
+  .ctl <- function(adj, it = 0L, sigdig = 10) {
     foceiControl(
       print = 0L,
       covMethod = "",
