@@ -8,6 +8,10 @@
   there with only the optimizer's "relative convergence" message.  `omegaCollapseWarn = NA` disables it.
   Neither bound message is raised for a fit whose outer optimizer ignores bounds, nor for an
   omega well past the bound.
+- A `linCmt()` fit with `fast = TRUE` now warns once per session when the installed
+  rxode2lincmt has no `linCmtModelHess()` (older than nlmixr2/rxode2lincmt#47) or the
+  installed rxode2 has no `.rxLinCmtBd2()`, naming the package to update: the analytic
+  gradient is then switched off and each gradient is about 30 times slower.
 
 - `est = "agq"` now accepts a `laplaceControl()` and keeps its settings (`nAGQ`,
   tolerances, `maxOuterIterations`, `rxControl`, ...) instead of silently
