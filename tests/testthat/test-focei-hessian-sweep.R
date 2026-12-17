@@ -510,7 +510,7 @@ nmTest({
     expect_match(.msg, "analytical outer Hessian unavailable (status -4): ", fixed = TRUE)
   })
 
-  test_that("the trust curvature supplier warns with the reason and keeps BFGS for the rest of the fit", {
+  test_that("the trust curvature supplier warns with the reason and uses finite differences for the rest of the fit", {
     .n <- 0L
     .ctl <- list(
       outerTrustHessian = "auto",
@@ -527,7 +527,7 @@ nmTest({
     .cur <- .trustOuterCurvature(.ctl, function(x) sum(x^2), function(x) 2 * x, 1e-3, c(-1, -1), c(1, 1))
     expect_warning(
       .cur$hessian(c(0.1, 0.2), c(0.2, 0.4)),
-      "the engine refused subject 3 in the backward sweep; trust continues with BFGS for the rest of the fit",
+      "the engine refused subject 3 in the backward sweep; trust continues with finite differences of the gradient for the rest of the fit",
       fixed = TRUE
     )
     expect_silent(.cur$hessian(c(0.1, 0.2), c(0.2, 0.4)))

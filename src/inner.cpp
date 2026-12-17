@@ -16303,10 +16303,10 @@ static bool foceiFdFullGradDiff(const FdFullCtx &c, const std::vector<int> &row,
 }
 static bool foceiFdFullSweepR(const FdFullCtx &c, const std::vector<int> &row, const std::vector<double> &x0,
                               bool needS, arma::mat &R, arma::mat &S, std::string &why);
-// options(nlmixr2est.outerHessianSweep = TRUE): the covariance's R from the sweep when the fit has its model
+// options(nlmixr2est.outerHessianSweep), on unless FALSE: the covariance's R from the sweep when the fit has its model
 static bool foceiCovSweepAsked() {
   SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.outerHessianSweep"));
-  return TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 1;
+  return TYPEOF(o) != LGLSXP || Rf_length(o) != 1 || LOGICAL(o)[0] != 0; // on unless FALSE
 }
 static bool foceiFdFullGradRS(const FdFullCtx &c, const std::vector<double> &x0,
                               std::vector<double> &h, bool needS, arma::mat &R, arma::mat &S) {

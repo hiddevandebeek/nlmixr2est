@@ -402,18 +402,3 @@ int nmTrustBfgsUpdate(int n, double *H, const double *s, const double *y,
   }
   return 1;
 }
-
-SEXP _nlmixr2est_trustBfgsUpdate(SEXP bS, SEXP sS, SEXP yS) {
-  rxProtectGuard;
-  int n = Rf_length(sS);
-  if (TYPEOF(bS) != REALSXP || TYPEOF(sS) != REALSXP || TYPEOF(yS) != REALSXP ||
-      Rf_length(yS) != n || Rf_length(bS) != n * n) {
-    rxUPAll();
-    Rf_errorcall(R_NilValue, _("trustBfgsUpdate: bad arguments"));
-  }
-  SEXP ret = rxP(Rf_duplicate(bS));
-  double *Hs = (double*)R_alloc(2 * (size_t)n + 1, sizeof(double));
-  nmTrustBfgsUpdate(n, REAL(ret), REAL(sS), REAL(yS), Hs, Hs + n);
-  rxUPAll();
-  return ret;
-}

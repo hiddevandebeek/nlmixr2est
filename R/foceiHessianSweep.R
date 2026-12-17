@@ -1,6 +1,15 @@
+#' Is the sweep Hessian switched on?
+#'
+#' On unless `options(nlmixr2est.outerHessianSweep = FALSE)` (an internal switch for tests).
+#' @return logical(1)
+#' @noRd
+.foceiOuterHessianSweepOn <- function() {
+  isTRUE(getOption("nlmixr2est.outerHessianSweep", TRUE))
+}
+
 #' Is the trust-region outer Hessian formed by one backward sweep?
 #'
-#' Internal switch `options(nlmixr2est.outerHessianSweep = TRUE)`: the third-order contractions (and
+#' The third-order contractions (and
 #' the theta-theta second-order ones) of the exact outer Hessian come from one seeded reverse sweep
 #' of liblsoda's recorded steps with pair quadratures, over the minimal second-order model, instead of
 #' finite differences of the full second-order model along every eta.  Needs an rxode2 with the
@@ -8,7 +17,7 @@
 #' @return logical
 #' @noRd
 .foceiHessianSweep <- function() {
-  isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) &&
+  .foceiOuterHessianSweepOn() &&
     all(.rxode2Optional()[c("adjSeedKSet", "adjPairSet", "adjJacSet", "adjJac2Set", "adjLayoutSwap")]) &&
     "jac" %in% names(formals(rxode2::.rxAdjointExpand))
 }
@@ -71,7 +80,7 @@
 #' @return list(ask, why)
 #' @noRd
 .foceiHessianSweepPlan <- function(ui, caller = .analyticGradCaller(ui), dirLL = NULL) {
-  .ask <- isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) &&
+  .ask <- .foceiOuterHessianSweepOn() &&
     .foceiHessianSweepOpt(ui) &&
     .foceiOuterWantsHessian(ui) &&
     identical(caller, "focei") &&

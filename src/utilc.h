@@ -15,7 +15,6 @@ extern "C" {
   SEXP dfCbindList(SEXP lst);
   int nmTrustBfgsUpdate(int n, double *H, const double *s, const double *y,
                         double *Hs, double *r);
-  SEXP _nlmixr2est_trustBfgsUpdate(SEXP bS, SEXP sS, SEXP yS);
 
 #if defined(__cplusplus)
 }

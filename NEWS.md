@@ -61,15 +61,6 @@
 
 ## Performance
 
-- `foceiControl(fast = TRUE)` with `outerOpt = "trust"`: `outerTrustHessian = "auto"`
-  now uses the damped-BFGS update instead of the analytic outer Hessian at every
-  iteration (warfarin PK/PD 139 to 39 s, a 5-state model from more than 30 min to
-  509 s; the same objective).  `"analytic"` is unchanged.  The new `"hybrid"`
-  reseeds the BFGS update from the analytic Hessian on its first curvature call and
-  every `outerTrustHybridEvery` (default 5) after.  When the BFGS or hybrid matrix
-  leaves the Newton decrement at the end of a run in doubt, a finite-difference
-  Hessian (for `"hybrid"`, the exact one) decides, so a fit is not reported as
-  stopped short of a stationary point because of the approximation.
 - FOCEi-family set-up is shorter: the model function is evaluated without the byte-code compiler's JIT, the pruned
   symengine environment is derived once per model and shared by every inner, outer, sweep and Hessian build, the
   outer-direction table is memoised per fit, and the sweep model and the `adjointGrad` plain models are compiled
@@ -486,7 +477,7 @@
   once per fit (`fit$env$nAdjCheck`).  Without the check slots such a subject
   is declined as before.
 
-- With `options(nlmixr2est.outerHessianSweep = TRUE)` (off by default), `outerOpt = "trust"` (or a custom
+- `outerOpt = "trust"` always uses its exact outer Hessian (`outerTrustHessian = "auto"`); the damped-BFGS update is gone, and `"bfgs"` now means `"auto"` for trust.  The sweep below is on by default (`options(nlmixr2est.outerHessianSweep = FALSE)` is an internal switch that turns it off). `outerOpt = "trust"` (or a custom
   `outerOpt` function that reads `control$hessian`) forms its exact outer Hessian of a FOCEI fit, or of a FOCE fit with the variance frozen at eta = 0 (`foce = "nonmem"`; a second seeded sweep over the solve at eta = 0), or of a `foce = "foce+"` fit, or of an AGQ fit (`nAGQ > 1` with interaction: one seeded sweep per quadrature node
   and one at the mode) or a fit with `innerHessian = "conditional"` (liblsoda) from one seeded reverse sweep over the
   recorded steps of one solve of the minimal second-order model, with rxode2's pair quadratures, instead of
@@ -500,7 +491,7 @@
   steady-state doses (`ss = 1` and `ss = 2`, boluses and infusions, any number per subject), replace and multiply records,
   EVID 2, missing-DV and MDV = 1 records, and models whose bioavailability, lag time, rate or duration reads an
   eta (boluses and infusions; such a model keeps the full second-order grid and the sweep runs on it).  If the engine refuses a subject at run time, the Hessian call fails with the
-  reason and `trust` continues with its BFGS update for the rest of the fit (a warning names the reason).
+  reason and `trust` continues with finite differences of the gradient for the rest of the fit (a warning names the reason).
   The Hessian call does not re-evaluate the objective when it is asked at the theta of the last objective
   evaluation: the EBEs of that evaluation are reused (the removed inner solves are about half the time of a call
   on a 5-state, 4-eta model).  Only the sweep route does this; without the option the Hessian is formed as before.

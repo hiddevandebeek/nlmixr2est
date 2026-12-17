@@ -339,8 +339,8 @@
 
 #' Say once when the covariance's R from the sweep was asked for and did not serve
 #'
-#' `options(nlmixr2est.outerHessianSweep = TRUE)` takes the covariance's R from the one-sweep exact
-#' Hessian (`fit$env$covRSweep` is `TRUE` when it served, and `fit$env$covRSource` names the route);
+#' The sweep (on unless `options(nlmixr2est.outerHessianSweep = FALSE)`) takes the covariance's R from the
+#' one-sweep exact Hessian (`fit$env$covRSweep` is `TRUE` when it served, and `fit$env$covRSource` names the route);
 #' a fit the sweep does not cover, or a run-time refusal, keeps the covariance routes it had.
 #' @param .ret focei fit environment
 #' @param .control the fit's `foceiControl()`
@@ -354,7 +354,7 @@
   } else {
     "finite-difference"
   }
-  if (!isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE))) {
+  if (!.foceiOuterHessianSweepOn()) {
     return(invisible(.src))
   }
   if (isTRUE(.ret$covRSweep)) {
