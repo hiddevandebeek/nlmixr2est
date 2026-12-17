@@ -24,6 +24,7 @@ nmTest({
   }
 
   .fit <- function(combSens) {
+    .testSeed(42) # restores the seeds when this scope ends
     rxode2::rxSetSeed(42)
     suppressWarnings(suppressMessages(nlmixr2(
       .mod,
@@ -62,6 +63,7 @@ nmTest({
 
   test_that("sir=TRUE weights every sample with the pred-only model", {
     .n0 <- .densityN()
+    .testSeed(42) # restores the seeds when this scope ends
     rxode2::rxSetSeed(42)
     .f <- suppressWarnings(suppressMessages(nlmixr2(
       .mod,
@@ -97,6 +99,7 @@ nmTest({
       })
     }
     .n0 <- .densityN()
+    .testSeed(42) # restores the seeds when this scope ends
     rxode2::rxSetSeed(42)
     # the pred model carries fewer linCmt() states than the inner model, so
     # its solve was refused and the covariance step aborted the fit
@@ -141,6 +144,7 @@ nmTest({
     .dd <- rbind(.dose, .cp, .eff)
     .dd <- .dd[order(.dd$ID, .dd$TIME, -.dd$EVID), ]
     .fit2 <- function(combSens) {
+      .testSeed(42) # restores the seeds when this scope ends
       rxode2::rxSetSeed(42)
       suppressWarnings(suppressMessages(nlmixr2(
         .mod2,

@@ -882,8 +882,8 @@ nmTest({
     # Data GENERATED from the shared-theta structure: theo_sd would force cl = v = exp(tx) and
     # converge to a near-singular point where the cov itself declines, which is not what this
     # tests.  Seeded so the reference is stable.
+    .testSeed(1L) # restores R's and rxode2's seed when the test ends
     rxode2::rxSetSeed(1L)
-    set.seed(1L)
     sim <- rxode2::rxode2({ka <- exp(log(1.5)); cl <- exp(1 + eta.cl); v <- exp(1 + eta.v)
       d/dt(depot) <- -ka * depot; d/dt(center) <- ka * depot - cl / v * center; cp <- center / v})
     ev <- rxode2::et(amt = 100) |> rxode2::et(c(0.25, 0.5, 1, 2, 4, 6, 8, 12, 16, 24)) |> rxode2::et(id = 1:24)
