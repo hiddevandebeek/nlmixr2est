@@ -208,7 +208,8 @@ nmTest({
     # event-sensitivity shape when it was the last model loaded (a heap corruption, or another objective)
     .on <- .lapSweepProbe(one, .d)
     .off <- .lapSweepProbe(one, .d, opt = list(nlmixr2est.outerHessianSweep = FALSE), ref = "none")
-    expect_identical(.on$f, .off$f)
+    # the inner modes converge to sigdig 10, so two routes agree to about 1e-11 relative, not bit for bit
+    expect_equal(.on$f, .off$f, tolerance = 1e-9)
     expect_true(is.matrix(.on$h) && all(is.finite(.on$h)))
     expect_gte(.on$n, 1L)
     expect_lt(.rel(.on$h, .on$fd), 1e-6)
