@@ -2575,8 +2575,8 @@
         rxode2::rxFromSE(.l)
       }
       # the large second-order expressions: their text is written once all are known, with their common sub-expressions
-      # shared (the expanded text of each repeats the residual SD's zero guard); until then a token.  (Not the
-      # first-order columns: the adjoint expansion reads those as text.)
+      # shared (the expanded text of each repeats the residual SD's zero guard); until then a token.  (The first-order
+      # columns of the prediction too, unless the adjoint expansion is to read them as plain lines.)
       .tokAcc <- new.env(parent = emptyenv())
       .tokAcc$later <- list()
       .toRxL <- function(.l) {
@@ -2588,6 +2588,7 @@
         .tokAcc$later[[length(.tokAcc$later) + 1L]] <- .l
         sprintf("@@SE%d@@", length(.tokAcc$later))
       }
+      .toRx1 <- function(.l) if (is.null(adj)) .toRxL(.l) else .toRx(.l)
       # state-sensitivity chains only for model directions .mfDirs (a sigma or covariate-reuse
       # direction contributes no integrated state chain -- sigma has d(state)/dsigma=0, and a
       # covariate direction's columns are emitted by scaling below, not via .g1/.g2).
@@ -2749,7 +2750,7 @@
       # model directions first (they define the columns the covariate columns scale), covariate
       # directions after -- rxode2 evaluates assignments in order.
       .fL1 <- c(
-        vapply(.mfDirs, function(.p) paste0("rx_f1_", .p, "=", .toRx(.g1(.pred, .p))), character(1)),
+        vapply(.mfDirs, function(.p) paste0("rx_f1_", .p, "=", .toRx1(.g1(.pred, .p))), character(1)),
         vapply(.covDirs, function(.cd) .emitScaled1("rx_f1_", "", .cd), character(1))
       )
       .p2mod <- !(.P2$i %in% .covDirs) & !(.P2$j %in% .covDirs)
@@ -2878,7 +2879,7 @@
         .p2m <- !(.P2$i %in% .covDirs) & !(.P2$j %in% .covDirs)
         for (.i in seq_len(.nA)) {
           .nd <- .lapU$nodes[[.i]]
-          .lapL <- c(.lapL, paste0(.lapU$syms[.i], " ~ ", .toRx(.nd)))
+          .lapL <- c(.lapL, paste0(.lapU$syms[.i], " ~ ", .toRx1(.nd)))
           .p1 <- paste0("rx_u", .i, "f1_")
           if (.triv[.i]) {
             .lapL <- c(.lapL, paste0(.p1, symengine::get_str(.nd), "=1"))
@@ -2887,7 +2888,7 @@
           .p2 <- paste0("rx_u", .i, "f2_")
           .lapL <- c(
             .lapL,
-            vapply(.mfDirs, function(.p) paste0(.p1, .p, "=", .toRx(.g1(.nd, .p))), character(1)),
+            vapply(.mfDirs, function(.p) paste0(.p1, .p, "=", .toRx1(.g1(.nd, .p))), character(1)),
             vapply(.covDirs, function(.cd) .emitScaled1(.p1, "", .cd), character(1)),
             vapply(
               which(.p2m),

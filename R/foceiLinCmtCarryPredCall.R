@@ -11,7 +11,17 @@
 .rxFoceiCarryFindLinCmtB <- function(expr) {
   .acc <- new.env(parent = emptyenv())
   .acc$calls <- list()
+  # (a node met again, by hash and equality, holds the calls already found: the graph is walked once, not as a tree)
+  .seen <- new.env(hash = TRUE, parent = emptyenv())
   .walk <- function(x) {
+    .h <- as.character(symengine::get_hash(x))
+    .prev <- .seen[[.h]]
+    for (.p in .prev) {
+      if (isTRUE(.p == x)) {
+        return(invisible())
+      }
+    }
+    .seen[[.h]] <- c(.prev, list(x))
     .nm <- tryCatch(symengine::get_name(x), error = function(e) NULL)
     if (identical(.nm, "linCmtB")) {
       .acc$calls[[length(.acc$calls) + 1L]] <- x
