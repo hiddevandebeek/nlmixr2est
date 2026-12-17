@@ -242,7 +242,10 @@ nmTest({
         c(tf = -0.2, trate = log(40)),
         .eF,
         .ev(rate = -1),
-        "an eta in the bioavailability of a modeled-rate or modeled-duration infusion is not covered"
+        "an eta in the bioavailability of a modeled-rate or modeled-duration infusion is not covered",
+        # the infusion stop (F * amt / rate = 1.2 to 3.5 over the etas) moves with eta.f: no observation inside that range, where
+        # the objective has a kink and the inner optimum of a subject lands on either side of it with the solver's rounding
+        c(0.25, 0.5, 0.75, 5, 6, 8, 11, 13, 20, 26)
       ),
       mDurF = list(
         "f(center) <- exp(tf + eta.f); dur(center) <- exp(tdur)",
@@ -271,7 +274,7 @@ nmTest({
       for (.nm in c(FALSE, TRUE)) {
         for (.c in .infCases()) {
           .mod <- .infMod(.c[[1]], .c[[2]], .c[[3]], nl = .nm)
-          .dat <- .infData(.mod, .c[[4]])
+          .dat <- if (length(.c) > 5L) .infData(.mod, .c[[4]], tobs = .c[[6]]) else .infData(.mod, .c[[4]])
           for (.h in c("focei", "conditional")) {
             .info <- paste(.m, if (.nm) "nonlinear" else "linear", .h, .c[[1]])
             .a <- .infFit(.mod, .dat, TRUE, .m, .h, tol = .tol)

@@ -126,6 +126,13 @@ nmTest({
       return(list(again = 0L, failed = 0L, err = NA_real_, stopped = TRUE, info = ""))
     }
     .again <- sum(grepl("the fit starts again", .a$msg))
+    # a subject the objective itself replaces by the penalty constant (its own solve died) has no gradient on any route: the
+    # fit says so (the penalty warning) and the adjoint gradient is the forward gradient of the same objective
+    .pen <- !is.null(.a$env$nPenalSubjGrad) && .a$env$nPenalSubjGrad > 0L && .again == 0L
+    if (.pen) {
+      expect_true(any(grepl("badSolveObjfAdj", .a$env$runInfo)), info = paste0(method, ", maxsteps ", ms))
+      ref <- .one(method, FALSE, ms)
+    }
     .fin <- all(is.finite(.a$g))
     .err <- if (.fin) max(abs(.a$g - ref$g)) / max(abs(ref$g)) else Inf
     .n <- .a$env$nAdjCheck

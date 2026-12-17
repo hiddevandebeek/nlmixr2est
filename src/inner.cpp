@@ -25394,6 +25394,26 @@ static bool adjNewtonKept(bool isFoce, const AdjKeep &adjKeep, int nsub, const s
     kept = foceSkip[(size_t)i] || arma::approx_equal(foceEta.row(i), adjKeep.eta.row(i), "absdiff", 0.0);
   return kept;
 }
+// the engines without rxode2's reversal check (dop853, ros4, radauiia5) count a subject they refused, and that the
+// per-subject finite difference serves, like a subject that failed the check: counted and named in the one message
+// (a subject the objective penalizes is not differenced: the penalty warning names it)
+static void adjRefusedCount(const FoceiGradPooledSetup &G, int nsub, const std::vector<char> &foceSkip,
+                            const std::vector<VaeOuterE> &Es) {
+  if (!G.adjChkTan.empty()) return;
+  std::vector<char> pen;
+  foceiPenalSubjects(nsub, pen);
+  for (int i = 0; i < nsub; ++i) {
+    if (!(foceSkip[(size_t)i] || !Es[(size_t)i].ok) || pen[(size_t)i]) continue;
+    op_focei.nAdjChkNeed++; op_focei.nAdjChkFailed++; op_focei.adjChkFailedIds.push_back(i);
+  }
+}
+static void adjRefusedSay(int n) {
+  if (op_focei.warnedAdjRefused) return;
+  op_focei.warnedAdjRefused = 1;
+  Rcpp::message(Rcpp::CharacterVector::create(
+    std::to_string(n) + " subject(s) refused by rxode2's adjoint solve at run time: adjointGrad uses a "
+    "per-subject finite difference of the objective for them and the adjoint gradient for the others"));
+}
 // a subject the engine refused (in any of the solves) has no adjoint pieces: it is flagged and takes the
 // per-subject finite difference of a failed subject below, the other subjects keep the adjoint gradient.  The site
 // to decline at (0: none)
@@ -25407,11 +25427,9 @@ static int adjRefusedFlag(const FoceiGradPooledSetup &G, bool needE0, int nsub, 
   // most subjects refused: the model is not for this route, the fit goes forward (as at any other decline)
   // (a modeled rate or duration at a steady state: the finite difference of its subject is not exact either)
   if (n * 4 > nsub || (n > 0 && G.adjRefuseAll)) { op_focei.adjRefusedSubjects = n; site = 33; }
-  else if (n > 0 && !op_focei.warnedAdjRefused) {
-    op_focei.warnedAdjRefused = 1;
-    Rcpp::message(Rcpp::CharacterVector::create(
-      std::to_string(n) + " subject(s) refused by rxode2's adjoint solve at run time: adjointGrad uses a "
-      "per-subject finite difference of the objective for them and the adjoint gradient for the others"));
+  else if (n > 0) {
+    adjRefusedCount(G, nsub, foceSkip, Es);
+    adjRefusedSay(n);
   }
   return site;
 }
