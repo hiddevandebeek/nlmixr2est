@@ -38,6 +38,10 @@
   finite-difference Hessian when the BFGS matrix leaves it in doubt, so a
   fit is not reported as stopped short of a stationary point because of the
   approximation.
+- The eta-derivative text of the closed-form log-density route (`dnorm()`, `dt()`, `dcauchy()` in the model) is
+  written on one shared expression graph (`rxode2:::.rxSeShare()`), so common sub-expressions appear once as
+  temporaries.  On the warfarin model the inner text shrinks from 46k to 12k characters and the inner Hessian text
+  from 59k to 32k.  Objective and estimates are unchanged.
 
 - The forward analytic gradient of `ll()` / Laplace fits (`fast = TRUE`) of a model with a random effect in an initial
   value now carries the third-order eta block as well, so the derivative of the inner Hessian is exact instead of
