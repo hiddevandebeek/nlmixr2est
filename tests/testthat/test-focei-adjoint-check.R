@@ -84,9 +84,12 @@ nmTest({
     expect_equal(.r$fit$env$nOuterFdInd, 0L)
     expect_gt(.r$fit$env$nAdjSeeded, 0L)
     expect_equal(length(.chkMsg(.r)), 1L)
-    # the gradient equals the forward one (the same solver) to the solver tolerance
-    .g1 <- .foceiGradDirect(.r$fit)
-    .f0 <- suppressMessages(suppressWarnings(nlmixr2(.stiff, .d, "focei", .ctl(FALSE, iter = 3L, etaPolish = "none"))))
+    # the gradient equals the forward one (the same solver) to the solver tolerance. The comparison runs at rtol 1e-6: at
+    # the 1e-5 of the fit above liblsoda can take one inaccurate step on the stiff effect compartment (one subject's
+    # objective off by 0.01 on this data, the forward solve of the same subject within 3e-5), which no tolerance-sized
+    # bound covers; a frozen-eta central difference at 1e-11 confirms the forward gradient there
+    .g1 <- .foceiGradDirect(.fitMsg(.ctl(TRUE, iter = 3L, tol = 1e-6))$fit)
+    .f0 <- suppressMessages(suppressWarnings(nlmixr2(.stiff, .d, "focei", .ctl(FALSE, iter = 3L, tol = 1e-6, etaPolish = "none"))))
     .g0 <- .foceiGradDirect(.f0)
     expect_lt(max(abs(.g1 - .g0)) / max(abs(.g0)), 1e-3)
   })
