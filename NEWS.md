@@ -60,9 +60,10 @@
 
 ## Bug fixes
 
-- An outer optimizer added with `foceiOuterOptRegister(gradient = TRUE)` now gets the
-  full second-order grid under `fast = TRUE`, as `outerOpt = <function>` does, so its
-  `control$hessian` returns the exact outer Hessian instead of failing.
+- `foceiOuterOptRegister()` has a new argument `hessian = FALSE`.  With `hessian = TRUE` and
+  `fast = TRUE` the fit builds the full second-order grid for the optimizer, as for
+  `outerOpt = <function>`, so its `control$hessian` returns the exact outer Hessian.  Without
+  it, `control$hessian` stops with a hint to register the optimizer with `hessian = TRUE`.
 
 - The analytic outer gradient and the analytic covariance step take Omega^-1 and its derivatives from one
   closed-form map (`src/omegaMap.cpp`) and no longer from rxode2's `rxSymInvCholCreate()` handle.  A zero inside

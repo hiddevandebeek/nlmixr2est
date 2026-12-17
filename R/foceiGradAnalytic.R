@@ -941,11 +941,11 @@
   .opt <- rxode2::rxGetControl(ui, "outerOptTxt", "")
   .cur <- rxode2::rxGetControl(ui, "outerTrustHessian", "auto")
   # nlminb leaves "auto" to its BFGS approximation (see .nlminb()), "fd" differences the
-  # gradient; a custom or user-registered optimizer is handed control$hessian whatever
+  # gradient; a custom optimizer (or one registered with hessian = TRUE) is handed control$hessian whatever
   # outerTrustHessian says
   isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
     (.opt == "custom" ||
-      .foceiOuterOptUserGradient(.opt) ||
+      .foceiOuterOptUserHessian(.opt) ||
       (.opt %in% c("trust", "nlminb") && (is.null(.cur) || .cur == "analytic" || (.cur == "auto" && .opt == "trust"))))
 }
 
