@@ -28088,9 +28088,8 @@ extern "C" int nlmixr2FoceiDims(int *nid, int *neta, int *ntheta,
   }
 }
 
-// R_ToplevelExec callback: updateTheta() rebuilds Omega through the R-side
-// rxSymInv handle, so an R error is possible and must be contained rather
-// than longjmping through the caller.
+// R_ToplevelExec callback: updateTheta() can raise an R error (Rcpp::stop), which must be
+// contained rather than longjmping through the caller.
 struct foceiSetThetaData {
   const double *theta;
   bool ok;
