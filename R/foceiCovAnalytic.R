@@ -3111,7 +3111,7 @@
         .pastLines <- character(0)
       }
       # (the temporaries of the shared text follow the lines they read: after the prediction; the adjoint expansion
-      # reads the temporaries named `rx_lapsh_<k>__` as model lines (.foceiAdjointBody()), any other name as a parameter)
+      # reads the `rx_lapsh_<k>__` temporaries as model lines (.foceiAdjointBody()), others as parameters)
       .shared <- rxode2:::.rxSeShare(.tokAcc$later, if (is.null(adj)) "rx_expr_s" else "rx_lapsh_")
       .modTxt <- paste(
         c(
