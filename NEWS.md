@@ -94,6 +94,9 @@
   parameters were inflated, e.g. a proportional error of 1.0 instead of 0.1): the exact-Newton model of
   `nonMuThetaOpt = "newton"` put its sensitivity states ahead of the `linCmt()` compartments, so the dose went
   to a sensitivity state.  That model now solves the linear part as ODEs, numbered as in the saem model.
+- A fit that is retried after an rxode2 cache reset or after "maximal number of DLLs reached" now starts the
+  retry from the saved copy of its environment.  The retry bookkeeping was copied into the fit instead, so the
+  retry stopped with "need 'ui' object".
 - The analytic outer gradient and the analytic covariance step take Omega^-1 and its derivatives from one
   closed-form map (`src/omegaMap.cpp`) and no longer from rxode2's `rxSymInvCholCreate()` handle.  A zero inside
   an Omega block and an IOV block (`BLOCK SAME`) now get the analytic gradient instead of finite differences or
