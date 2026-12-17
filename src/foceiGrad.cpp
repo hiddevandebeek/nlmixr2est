@@ -1257,49 +1257,14 @@ arma::mat foceiRSubjectFoceFR_(const arma::mat& a, const arma::cube& A, const ar
   return R;
 }
 
-void foceiHessianSweepSeedsFoce(const arma::mat& a, const arma::cube& A,
-                                const arma::ivec& censv, const arma::vec& limv,
-                                const arma::vec& fv, const arma::vec& yv, const arma::vec& R0v,
-                                const arma::mat& Oi, int neta,
-                                arma::vec& gam, arma::vec& del, arma::mat& alpha) {
-  const int nobs = (int)a.n_rows;
-  vec res = yv - fv;
-  vec rf = -res / R0v, rR = 0.5 * (1.0 / R0v - square(res) / square(R0v));
-  vec rff = 1.0 / R0v, rfR = res / square(R0v), rRR = 0.5 * (-1.0 / square(R0v) + 2.0 * square(res) / pow(R0v, 3));
-  vec rffR = -1.0 / square(R0v), rfRR = -2.0 * res / pow(R0v, 3), rRRR = arma::zeros<arma::vec>(nobs), rfff;
-  censScoreCoefs(censv, limv, fv, yv, R0v, nobs, rf, rR, rff, rfR, rRR, rffR, rfRR, rRRR, rfff);
-  vec iR = 1.0 / R0v;
-  mat ae = a.cols(0, neta - 1);
-  mat Hf = Oi, Ht = Oi + ae.t() * (ae.each_col() % iR);
-  for (int l = 0; l < neta; l++) for (int m = 0; m < neta; m++) {
-    double v = 0.0;
-    for (int o = 0; o < nobs; o++) v += rff[o] * a(o, l) * a(o, m) + rf[o] * A(o, l, m);
-    Hf(l, m) += v;
-  }
-  mat Hti = inv(Ht);
-  vec Cen(neta);
-  for (int l = 0; l < neta; l++) {
-    mat D(neta, neta, fill::zeros);
-    for (int m = 0; m < neta; m++) for (int n = 0; n < neta; n++) {
-      double v = 0.0;
-      for (int o = 0; o < nobs; o++) v += (A(o, m, l) * a(o, n) + a(o, m) * A(o, n, l)) * iR[o];
-      D(m, n) = v;
-    }
-    Cen[l] = 0.5 * trace(Hti * D);
-  }
-  vec lam = solve(Hf.t(), Cen);
-  mat Ha = ae * Hti;
-  vec la = ae * lam;
-  gam = rf - la % rff;
-  del = rR - 0.5 * sum(Ha % ae, 1) % square(iR) - la % rfR;
-  alpha = Ha.each_col() % iR - rf * lam.t();
-}
-
-void foceiHessianSweepSeedsFocePlus(const arma::mat& a, const arma::cube& A, const arma::mat& aR,
-                                    const arma::ivec& censv, const arma::vec& limv,
-                                    const arma::vec& fv, const arma::vec& yv, const arma::vec& Rv,
-                                    const arma::mat& Oi, int neta,
-                                    arma::vec& gam, arma::vec& del, arma::mat& alpha) {
+// Shared body of the two Hessian-sweep seed kernels.  aRe == nullptr: frozen-R FOCE;
+// otherwise the R-dependent FOCE+ kernel, which adds the aRe terms to Hf, to the Cen
+// trace matrix D and to the right-hand side of the lambda solve.
+static void foceiSeedsImpl(const arma::mat& a, const arma::cube& A, const arma::mat* aRe,
+                           const arma::ivec& censv, const arma::vec& limv,
+                           const arma::vec& fv, const arma::vec& yv, const arma::vec& Rv,
+                           const arma::mat& Oi, int neta,
+                           arma::vec& gam, arma::vec& del, arma::mat& alpha) {
   const int nobs = (int)a.n_rows;
   vec res = yv - fv;
   vec rf = -res / Rv, rR = 0.5 * (1.0 / Rv - square(res) / square(Rv));
@@ -1307,11 +1272,12 @@ void foceiHessianSweepSeedsFocePlus(const arma::mat& a, const arma::cube& A, con
   vec rffR = -1.0 / square(Rv), rfRR = -2.0 * res / pow(Rv, 3), rRRR = arma::zeros<arma::vec>(nobs), rfff;
   censScoreCoefs(censv, limv, fv, yv, Rv, nobs, rf, rR, rff, rfR, rRR, rffR, rfRR, rRRR, rfff);
   vec iR = 1.0 / Rv;
-  mat ae = a.cols(0, neta - 1), aRe = aR.cols(0, neta - 1);
+  mat ae = a.cols(0, neta - 1);
   mat Hf = Oi, Ht = Oi + ae.t() * (ae.each_col() % iR);
   for (int l = 0; l < neta; l++) for (int m = 0; m < neta; m++) {
     double v = 0.0;
-    for (int o = 0; o < nobs; o++) v += rff[o] * a(o, l) * a(o, m) + rf[o] * A(o, l, m) + rfR[o] * a(o, l) * aRe(o, m);
+    for (int o = 0; o < nobs; o++)
+      v += rff[o] * a(o, l) * a(o, m) + rf[o] * A(o, l, m) + (aRe ? rfR[o] * a(o, l) * (*aRe)(o, m) : 0.0);
     Hf(l, m) += v;
   }
   mat Hti = inv(Ht);
@@ -1321,18 +1287,35 @@ void foceiHessianSweepSeedsFocePlus(const arma::mat& a, const arma::cube& A, con
     for (int m = 0; m < neta; m++) for (int n = 0; n < neta; n++) {
       double v = 0.0;
       for (int o = 0; o < nobs; o++)
-        v += (A(o, m, l) * a(o, n) + a(o, m) * A(o, n, l)) * iR[o] - a(o, m) * a(o, n) * aRe(o, l) * iR[o] * iR[o];
+        v += (A(o, m, l) * a(o, n) + a(o, m) * A(o, n, l)) * iR[o] -
+          (aRe ? a(o, m) * a(o, n) * (*aRe)(o, l) * iR[o] * iR[o] : 0.0);
       D(m, n) = v;
     }
     Cen[l] = 0.5 * trace(Hti * D);
   }
-  vec gPhi = aRe.t() * rR;
-  vec lam = solve(Hf.t(), gPhi + Cen);
+  if (aRe) Cen += aRe->cols(0, neta - 1).t() * rR;
+  vec lam = solve(Hf.t(), Cen);
   mat Ha = ae * Hti;
   vec la = ae * lam;
   gam = rf - la % rff;
   del = rR - 0.5 * sum(Ha % ae, 1) % square(iR) - la % rfR;
   alpha = Ha.each_col() % iR - rf * lam.t();
+}
+
+void foceiHessianSweepSeedsFoce(const arma::mat& a, const arma::cube& A,
+                                const arma::ivec& censv, const arma::vec& limv,
+                                const arma::vec& fv, const arma::vec& yv, const arma::vec& R0v,
+                                const arma::mat& Oi, int neta,
+                                arma::vec& gam, arma::vec& del, arma::mat& alpha) {
+  foceiSeedsImpl(a, A, nullptr, censv, limv, fv, yv, R0v, Oi, neta, gam, del, alpha);
+}
+
+void foceiHessianSweepSeedsFocePlus(const arma::mat& a, const arma::cube& A, const arma::mat& aR,
+                                    const arma::ivec& censv, const arma::vec& limv,
+                                    const arma::vec& fv, const arma::vec& yv, const arma::vec& Rv,
+                                    const arma::mat& Oi, int neta,
+                                    arma::vec& gam, arma::vec& del, arma::mat& alpha) {
+  foceiSeedsImpl(a, A, &aR, censv, limv, fv, yv, Rv, Oi, neta, gam, del, alpha);
 }
 
 // Batched (f,R) FOCE observed-information R summed over ALL subjects in one OpenMP call.
