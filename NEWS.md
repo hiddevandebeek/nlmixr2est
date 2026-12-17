@@ -697,8 +697,9 @@
   `options(nlmixr2est.saemLhsStore = FALSE)` restores the old read (#1350).
 - FOCEi reads each record's `calc_lhs()` row from the one rxode2 computed during
   the inner solve (`rxLhsStoreSet()`), instead of evaluating the model a second time
-  on every record: about 11 % fewer instructions per objective on `linCmt()` models,
-  identical objective.  `options(nlmixr2est.lhsStoreFocei = FALSE)` restores the old read.
+  on every record: about 11 % fewer instructions per objective on `linCmt()` models
+  and ODE models (a solve with a transformed endpoint whose transform changes between
+  records still evaluates the model), identical objective.  `options(nlmixr2est.lhsStoreFocei = FALSE)` restores the old read.
 
 - `addCondDist(fit)` samples each subject's conditional distribution of the
   etas at the final estimates of a fit from any estimation method and stores

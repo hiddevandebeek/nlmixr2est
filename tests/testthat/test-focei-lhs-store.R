@@ -70,11 +70,44 @@ nmTest({
     .lhsStoreCheck(.lhsStoreLinCmt, TRUE)
   })
 
-  # an ODE inner model can be a peer of the installed one: rxode2 then keeps no rows, so the
-  # old read runs and the fit must not change
-  test_that("ODE FOCEi: the fit does not change with the option", {
+  test_that("ODE FOCEi: the stored lhs rows give the same fit", {
     skip_on_cran()
-    .lhsStoreCheck(.lhsStoreOde, FALSE, read = FALSE)
+    .lhsStoreCheck(.lhsStoreOde, FALSE)
+    # the fast fit solves the inner model on a re-based CMT table: no rows are read
     .lhsStoreCheck(.lhsStoreOde, TRUE, read = FALSE)
+  })
+
+  # lambda changes from record to record with a time-varying covariate: the walk needs each
+  # record's own value, which the solve left only for the last record
+  test_that("a covariate-dependent lambda is read per record, not from the last one", {
+    skip_on_cran()
+    .tv <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+        eta.v ~ 0.1
+        prop.sd <- 0.1
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        lam <- 0.2 + 0.5 * TV
+        d / dt(depot) <- -ka * depot
+        d / dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ prop(prop.sd) + boxCox(lam)
+      })
+    }
+    .d <- nlmixr2data::theo_sd
+    .d$TV <- .d$TIME / 24
+    .off <- .lhsStoreFocei(.tv, .d, FALSE, FALSE)
+    .on <- .lhsStoreFocei(.tv, .d, TRUE, FALSE)
+    expect_equal(.on$n, 0)
+    expect_identical(.on$objf, .off$objf)
+    expect_identical(.on$theta, .off$theta)
   })
 })
