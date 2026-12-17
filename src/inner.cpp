@@ -3058,7 +3058,31 @@ static const double *lhsStoreRows(rx_solve *rx, rx_solving_options *op,
   }
   int w = 0;
   const double *s = nmLhsStoreGet(rx, rxId, &w);
-  return (s != NULL && w == getRxNlhs(rx)) ? s : NULL;
+  if (s == NULL || w != getRxNlhs(rx)) return NULL;
+  _lhsStoreFoceiN.fetch_add(1, std::memory_order_relaxed);
+  return s;
+}
+
+// likInner0(): the stored rows when the subject was just solved with the plain inner model
+static const double *lhsStoreRowsLik(bool predSolve, bool densityOnly, const focei_ind *fInd,
+                                     rx_solve *rx, rx_solving_options *op,
+                                     rx_solving_options_ind *ind, int rxId, const OdeSwapScope *g) {
+  if (predSolve || densityOnly || op_focei.freezeOde || fInd->doFD != 0) return NULL;
+  return lhsStoreRows(rx, op, ind, rxId, g);
+}
+
+// Row j's lhs: the stored one, else the walk's buffer
+static inline double *lhsStoreRowAt(const double *rows, int j, int w, double *dflt) {
+  return rows == NULL ? dflt : const_cast<double*>(rows + (size_t)j * w);
+}
+
+// The walk's calc_lhs for record j, unless the row was stored
+static inline void odeLhsUnlessStored(const double *rows, rx_solving_options_ind *ind, int j,
+                                      LhsWalk &w, rxSolveF &f, int id, double t, double *st,
+                                      double *lhs) {
+  if (rows != NULL) return;
+  lhsWalkRecord(ind, j, w);
+  odeLhs(f, id, t, st, lhs);
 }
 
 //[[Rcpp::export]]
@@ -3822,12 +3846,9 @@ double likInner0(double *eta, int id) {
       OdeSwapCmtScope _cmtScope(predSolve ? dSlot : odeSlotInner, op, ind);
       LhsWalk lhsWalk;
       // the plain inner solve ran calc_lhs on every record: read its rows
-      const double *lhsRows = NULL;
+      const double *lhsRows = lhsStoreRowsLik(predSolve, densityOnly, fInd, rx, op, ind, _rxId,
+                                              neqGuard.get());
       const int lhsW = getRxNlhs(rx);
-      if (!predSolve && !op_focei.freezeOde && !densityOnly && fInd->doFD == 0) {
-        lhsRows = lhsStoreRows(rx, op, ind, _rxId, neqGuard.get());
-        if (lhsRows != NULL) _lhsStoreFoceiN.fetch_add(1, std::memory_order_relaxed);
-      }
       for (j = 0; j < getIndNallTimes(ind); ++j) {
         setIndIdx(ind, j);
         kk = getIndIx(ind, j);
@@ -3835,8 +3856,7 @@ double likInner0(double *eta, int id) {
         dv0 = getIndDv(ind, kk);
         // predSolve reads through the scope (which may need a private buffer);
         // the plain inner solve reads rxode2's slice as before.
-        double *lhs = lhsRows != NULL ? const_cast<double*>(lhsRows + (size_t)j * lhsW) :
-          (neqGuard ? neqGuard->lhs() : getIndLhs(ind));
+        double *lhs = lhsStoreRowAt(lhsRows, j, lhsW, neqGuard ? neqGuard->lhs() : getIndLhs(ind));
         if (isDose(getIndEvid(ind, kk))) {
           llikObs[kk] = NA_REAL;
           // Need to calculate for advan sensitivities
@@ -3844,9 +3864,9 @@ double likInner0(double *eta, int id) {
             lhsWalkRecord(ind, j, lhsWalk);
             odeLhs(dModel, _rxId, curT, getOpIndSolve(op, ind, j), lhs);
           }
-          else if (lhsRows == NULL) {
-            lhsWalkRecord(ind, j, lhsWalk);
-            odeLhs(rxInner, _rxId, curT, getOpIndSolve(op, ind, j), lhs);
+          else {
+            odeLhsUnlessStored(lhsRows, ind, j, lhsWalk, rxInner, _rxId, curT,
+                               getOpIndSolve(op, ind, j), lhs);
           }
         } else if (foceiIsObsRecord(ind, kk)) {
           // f and R: the pred model's lhs is only as wide as that model (or the
@@ -3859,10 +3879,8 @@ double likInner0(double *eta, int id) {
             rowF = lhs[dOffF];
             rowR = lhs[dOffR];
           } else {
-            if (lhsRows == NULL) {
-              lhsWalkRecord(ind, j, lhsWalk);
-              odeLhs(rxInner, _rxId, curT, getOpIndSolve(op, ind, j), lhs);
-            }
+            odeLhsUnlessStored(lhsRows, ind, j, lhsWalk, rxInner, _rxId, curT,
+                               getOpIndSolve(op, ind, j), lhs);
             rowF = lhs[op_focei.predOffset];
             rowR = lhs[op_focei.predOffset + op_focei.neta + 1];
           }
