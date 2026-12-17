@@ -4871,11 +4871,21 @@ static int _lagMode = 0;
 static bool _lagAuto = false;          // option unset: the multiplier is stored only where the correction applies
 static std::vector<double> _lagU;      // nsub x neta, row i = u of subject i
 static std::vector<char> _lagHave;
+// log det H of subject i at the gradient call that gave u; the multiplier belongs to that point only
+static std::vector<double> _lagPi;
+// log det H of the last objective evaluation (the gradient call's, if it gives none)
+static std::vector<double> _lagPiLast;
+static std::vector<double> _lagLpPend; // laplaceAdjointH: the score kept until the batched log det H is known
+static std::vector<char> _lagPend;
 // the correction 0.5 u' lp the last objective evaluation of each subject added to its lik
 static std::vector<double> _lagCorr;
 static void lagReserve(int nsub, int neta) {
   if (_lagU.size() != (size_t)nsub * (size_t)neta) {
     _lagU.assign((size_t)nsub * (size_t)neta, 0.0);
+    _lagPi.assign((size_t)nsub, NA_REAL);
+    _lagPiLast.assign((size_t)nsub, NA_REAL);
+    _lagLpPend.assign((size_t)nsub * (size_t)neta, 0.0);
+    _lagPend.assign((size_t)nsub, 0);
     _lagHave.assign((size_t)nsub, 0);
   }
   if (_lagCorr.size() != (size_t)nsub) _lagCorr.assign((size_t)nsub, 0.0);
@@ -4890,14 +4900,16 @@ static void lagDrop(int i) {
   if ((size_t)i < _lagHave.size()) _lagHave[(size_t)i] = 0;
   if ((size_t)i < _lagCorr.size()) _lagCorr[(size_t)i] = 0.0;
 }
-static void lagStore(int i, const arma::vec &u) {
+static void lagStore(int i, const arma::vec &u, double logDetH = NA_REAL) {
   if ((int)u.n_elem != (int)op_focei.neta || !u.is_finite() || (size_t)(i + 1) * u.n_elem > _lagU.size()) return;
   std::copy(u.begin(), u.end(), &_lagU[(size_t)i * u.n_elem]);
   _lagHave[(size_t)i] = 1;
+  if ((size_t)i < _lagPi.size()) _lagPi[(size_t)i] = R_FINITE(logDetH) ? logDetH : _lagPiLast[(size_t)i];
 }
 // a Laplace objective evaluation of the subject starts without a correction
 static void lagCorrReset(int likId, int id) {
   if (likId == 0 && (size_t)id < _lagCorr.size()) _lagCorr[(size_t)id] = 0.0;
+  if (likId == 0 && (size_t)id < _lagPend.size()) _lagPend[(size_t)id] = 0;
 }
 // whether this evaluation takes the correction; if so lagLp is the inner score at eta, before the Hessian's finite
 // differences move lp
@@ -4906,13 +4918,26 @@ static bool lagScoreTake(int likId, const focei_ind *fInd, arma::vec &lagLp) {
   if (lagUse) lagLp = arma::vec(fInd->lp, op_focei.neta);
   return lagUse;
 }
+// The stored multiplier u = Hf^-1 (d log det H / d eta) belongs to the point of its gradient call.  Where log det H is
+// more than a factor e away from there (another basin, a nearly singular Hessian) u is not this point's multiplier, and
+// u'lp is then no first-order term: a correction of more than 1e-3 from it is stale and left out (a smaller one does
+// no harm, so a fit's path is unchanged wherever the multiplier was good).
+static bool lagStale(int id, double logDetH, const arma::vec &lp) {
+  if ((size_t)id >= _lagPi.size() || !_lagHave[(size_t)id]) return false;
+  if (!R_FINITE(_lagPi[(size_t)id]) || !R_FINITE(logDetH) || std::fabs(logDetH - _lagPi[(size_t)id]) <= 1.0)
+    return false;
+  const arma::vec u(&_lagU[(size_t)id * op_focei.neta], op_focei.neta);
+  return std::fabs(0.5 * arma::dot(u, lp)) > 1e-3;
+}
 // Laplace = one node of the adaptive rule: the same Laplace objective, the same first-order mode error
-static void lagCorrApply(bool lagUse, const arma::vec &lagLp, int id, double &lik) {
+static void lagCorrApply(bool lagUse, const arma::vec &lagLp, int id, double &lik, double logDetH) {
+  if (lagUse && (size_t)id < _lagPiLast.size()) _lagPiLast[(size_t)id] = logDetH;
   if (lagUse && (_aqn == 0 || (_aqn == 1 && op_focei.aqCenter == 0)) && lagLp.is_finite()) {
     double corr = 0.0;
     {
       if ((size_t)(id + 1) * op_focei.neta <= _lagU.size() && _lagHave[(size_t)id])
-        corr = 0.5 * arma::dot(arma::vec(&_lagU[(size_t)id * op_focei.neta], op_focei.neta), lagLp);
+        corr = lagStale(id, logDetH, lagLp) ? 0.0 :
+          0.5 * arma::dot(arma::vec(&_lagU[(size_t)id * op_focei.neta], op_focei.neta), lagLp);
     }
     if (R_FINITE(corr)) {
       lik += corr;
@@ -4921,6 +4946,12 @@ static void lagCorrApply(bool lagUse, const arma::vec &lagLp, int id, double &li
   }
 }
 
+// laplaceAdjointH: the score waits for the batched log det H (lapObjHApply takes the correction then)
+static void lagPendStore(bool lagUse, const arma::vec &lagLp, int id) {
+  if (!lagUse || (size_t)id >= _lagPend.size() || !lagLp.is_finite()) return;
+  std::copy(lagLp.begin(), lagLp.end(), &_lagLpPend[(size_t)id * op_focei.neta]);
+  _lagPend[(size_t)id] = 1;
+}
 // laplaceAdjointH: the mode's log|H| comes from one batched sweep after the subject loop (lapObjHFinish), so this
 // leaves the likelihood without it; true when it did (lik is then the subject's likelihood so far, to be returned)
 static bool lapObjHDeferred(int likId, int id, focei_ind *fInd, bool lagUse, const arma::vec &lagLp, double &lik) {
@@ -4937,8 +4968,8 @@ static bool lapObjHDeferred(int likId, int id, focei_ind *fInd, bool lagUse, con
     lik = log(exp(lik));
   }
   lik += curLogDetOmegaInv5();
-  // the multiplier of the last gradient call, as the full evaluation adds it
-  lagCorrApply(lagUse, lagLp, id, lik);
+  // the multiplier of the last gradient call: added by lapObjHApply, once log det H is known
+  lagPendStore(lagUse, lagLp, id);
   lik += fInd->tbsLik;
   fInd->lik[0] = lik;
   fInd->lapHPend = 1;
@@ -5184,7 +5215,7 @@ double LikInner2(double *eta, int likId, int id) {
       //lik = 0.5*op_focei.neta * M_LN2 + det_Ginv_5 + log(slik);
       lik = log(slik) + logH0diag + curLogDetOmegaInv5();
     }
-    lagCorrApply(lagUse, lagLp, id, lik);
+    lagCorrApply(lagUse, lagLp, id, lik, -2.0 * logH0diag);
   }
   lik += fInd->tbsLik;
   if (likId == 0){
@@ -18756,6 +18787,7 @@ static void lagModeFromOption() {
     _lagAuto = false; _lagMode = (int)Rf_asInteger(lo_);
   }
   _lagU.clear(); _lagHave.clear(); _lagCorr.clear();
+  _lagPi.clear(); _lagPiLast.clear(); _lagLpPend.clear(); _lagPend.clear();
 }
 // laplaceAdjointH: the first-order inner system of the sweep model (when the bundle carries one)
 static void lapHDeclare(const List &model) {
@@ -23930,7 +23962,15 @@ static bool lapObjHApply(int id, const std::vector<double> &q, const arma::mat &
   if (_finalObfCalc) std::copy(H.begin(), H.end(), op_focei.gH + id * neta * neta);
   double logH0diag = 0.0;
   for (unsigned int j = H0.n_rows; j--;) logH0diag -= _safe_log(H0(j, j));
+  const bool pend = (size_t)id < _lagPend.size() && _lagPend[(size_t)id];
+  const arma::vec lpP = pend ? arma::vec(&_lagLpPend[(size_t)id * neta], neta) : arma::vec();
+  if (pend) _lagPend[(size_t)id] = 0;
   fInd->lik[0] += logH0diag;
+  if (pend) {
+    double lk = 0.0;
+    lagCorrApply(true, lpP, id, lk, -2.0 * logH0diag);
+    fInd->lik[0] += lk;
+  }
   op_focei.nLapObjH++;
   return true;
 }
@@ -24073,7 +24113,7 @@ static bool lapAdjSubjects(const FoceiGradPooledSetup &G, const arma::mat &ebes,
     arma::mat eP;
     arma::vec lagU;
     lapAdjSubject(G, S[(size_t)i], Es[(size_t)i], ebes.row(i).t(), Oi, dOiEst, tr28, gi, eP, lagOn ? &lagU : nullptr);
-    if (lagOn) lagStore(i, lagU);
+    if (lagOn) lagStore(i, lagU, -arma::log_det_sympd(S[(size_t)i].Hi));
     if (!gi.is_finite()) return declineHere(35);
     gInd.col(i) = gi;
     if (gradWantEtaP) etaPCov.slice(i) = eP;
