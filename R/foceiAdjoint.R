@@ -587,8 +587,7 @@
 #' @param outs names of the seeded outputs (`NULL`: the kernel's f, R and their eta derivatives)
 #' @return list(text, ...) the expansion's metadata, or the reason it declines (character)
 #' @noRd
-.foceiAdjointBody <- function(modTxt, st, mfDirs, dose, pastLines, split, mtime = character(0),
-                              outs = NULL) {
+.foceiAdjointBody <- function(modTxt, st, mfDirs, dose, pastLines, split, mtime = character(0), outs = NULL) {
   modTxt <- .foceiUnbracket(modTxt)
   dose <- .foceiUnbracket(dose)
   .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
@@ -828,7 +827,12 @@
     }
   }
   if (!is.null(.pool)) {
-    .pool <- c(.pool, setdiff(extra, .pool))
+    # (the closed-form peers read DV ahead of CMT: the order of their text)
+    .pool <- append(
+      .pool,
+      setdiff(extra, .pool),
+      after = if (is.na(.at <- match("CMT", .pool))) length(.pool) else .at - 1L
+    )
   }
   .pool
 }

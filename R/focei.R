@@ -6999,6 +6999,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
 .laplaceGaussInScope <- function(ui, control) {
   .doseProp <- "(^|[^A-Za-z0-9_.])(delay|matExp|indLin)\\("
   !isTRUE(as.logical(control$fast)) &&
+    # (the objective's Hessian from one sweep reads the log-density form)
+    !.foceiLapHOn() &&
     all(ui$predDf$distribution == "norm") &&
     all(grepl("add", as.character(ui$predDf$errType))) &&
     identical(as.integer(control$nAGQ), 1L) &&
