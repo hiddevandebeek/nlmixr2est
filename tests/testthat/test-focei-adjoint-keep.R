@@ -31,7 +31,7 @@ nmTest({
       })
     }
   }
-  .fit <- function(keep, step = 1e-3) {
+  .fit <- function(keep, step = 1e-3, method = NULL) {
     withr::local_options(list(nlmixr2est.adjKeepLast = keep, nlmixr2est.adjKeepStep = step))
     .d <- nlmixr2data::theo_sd
     .d$EVID[.d$EVID == 101] <- 1L
@@ -46,7 +46,8 @@ nmTest({
         adjointGrad = TRUE,
         outerOpt = "nlminb",
         maxOuterIterations = 12L,
-        sigdig = 6
+        sigdig = 6,
+        rxControl = if (is.null(method)) rxode2::rxControl() else rxode2::rxControl(method = method)
       )
     )))
   }
@@ -68,5 +69,17 @@ nmTest({
     .off <- .fit(FALSE)
     expect_gt(unlist(.on$env$nAdjKeep)[3], 0)
     expect_identical(.on$objf, .off$objf)
+  })
+  test_that("dop853: the gradient reverses the accepted steps of the inner solve, the same fit", {
+    .skipAdj()
+    .on <- .fit(TRUE, method = "dop853")
+    .off <- .fit(FALSE, method = "dop853")
+    expect_gt(unlist(.on$env$nAdjSeeded)[1], 0)
+    .k <- unlist(.on$env$nAdjKeep)
+    expect_gt(.k[3], 0)
+    expect_equal(.k[2], .k[3])
+    expect_equal(unlist(.off$env$nAdjKeep)[3], 0)
+    # (the kept steps are the objective's own, the re-solve's are the sweep's: equal to the solver's tolerance)
+    expect_equal(.on$objf, .off$objf, tolerance = 1e-5)
   })
 })

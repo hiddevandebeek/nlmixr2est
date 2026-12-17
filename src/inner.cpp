@@ -3395,7 +3395,7 @@ static inline int likInner0DensityMode() {
 // adjKeepLast: the inner solves of an adjointGrad fit keep their forward record (rxode2AdjKeepCtl), one slot per
 // subject, for the gradient's solve at the same (theta, eta, tolerance factor) to replay
 struct AdjKeepLast {
-  bool on = false;
+  bool on = false, reg = false;   // reg: the gradient's seed registrations are set (liblsoda's record)
   std::vector<double> theta;   // the structural thetas of this objective's inner phase
   std::vector<double> key;     // per subject: its etas, then the tolerance factor the kept solve ran with
   std::vector<char> have;      // a kept solve of this subject has its key
@@ -25103,8 +25103,11 @@ static int adjKeepCbNone(int, int, int, const double *, const double *, const do
 static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
   if (nmAdjKeepCtl == NULL || (TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0)) return false;
-  if (!G.ok || !G.adjOn || G.isLL || G.adjMethod != 202 || G.neta <= 0 || op_focei.covFdDirect) return false;
+  if (!G.ok || !G.adjOn || G.isLL || (G.adjMethod != 202 && G.adjMethod != 200) || G.neta <= 0 || op_focei.covFdDirect)
+    return false;
   if (G.adjSweepOnly) return false;   // a trust fit served by the sweep never runs the gradient's adjoint solve
+  // dop853: the inner solve's own accepted steps are kept (rxode2's rxStepRec); the model serving both is the same one
+  if (G.adjMethod == 200) return rxInner.dydt != NULL && rxInner.dydt == rxVaeOuter.dydt && rxInner.calc_lhs == rxVaeOuter.calc_lhs;
   return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
@@ -25140,13 +25143,15 @@ static void adjKeepBegin() {
   _akl.theta.assign(op_focei.fullTheta, op_focei.fullTheta + op_focei.ntheta);
   nmAdjKeepCtl(0, nsub, NULL);
   nmAdjKeepCtl(1, 0, lay);
-  adjKeepRegister(G);
+  _akl.reg = G.adjMethod == 202;
+  if (_akl.reg) adjKeepRegister(G);   // (liblsoda's record depends on the seed registrations; dop853's does not)
   _akl.on = true;
 }
 static void adjKeepEnd() {
   if (!_akl.on) return;
   _akl.on = false;
   nmAdjKeepCtl(1, 0, NULL);
+  if (!_akl.reg) return;
   nmAdjSeedKSet(NULL, NULL, 0);
   nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
   nmAdjJacSet(NULL, 0, 0, NULL, NULL);
