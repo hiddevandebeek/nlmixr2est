@@ -307,7 +307,14 @@
 .foceiAdjointSolver <- function(ui) {
   .m <- rxode2::rxGetControl(ui, "rxControl", rxode2::rxControl())$method
   .t <- rxode2::odeMethodToInt(NULL)
-  if (is.character(.m)) .m else names(.t)[match(.m, .t)]
+  if (is.character(.m)) {
+    return(.m)
+  }
+  # an adjoint method name (dop853s) is solved as its plain method (dop853): the fit's own solver
+  if (length(.m) == 1L && !is.na(.m) && .m >= 200L && (.m - 200L) %in% .t) {
+    .m <- .m - 200L
+  }
+  names(.t)[match(.m, .t)]
 }
 
 #' The adjoint engines: the fit's solver (`rxControl(method =)`) and the rxode2 method that runs it forward and
