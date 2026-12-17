@@ -25100,16 +25100,22 @@ static int adjKeepCbNone(int, int, int, const double *, const double *, const do
                          const double *, int, int, int, double *, double *, int *, void *) { return 1; }
 // is the fit of the kind whose inner solves can keep their forward record for the gradient's solve: the adjoint
 // route on liblsodaadj, one model serving both (the unified one), options(nlmixr2est.adjKeepLast) not FALSE
-static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
+static bool adjKeepOptionOff() {
   SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
-  if (nmAdjKeepCtl == NULL || (TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0)) return false;
-  if (!G.ok || !G.adjOn || G.isLL || (G.adjMethod != 202 && G.adjMethod != 200) || G.neta <= 0 || op_focei.covFdDirect)
-    return false;
+  return TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0;
+}
+// liblsodaadj (202) keeps its forward record, dop853s (200) the accepted steps of the inner dop853 solve (rxode2's
+// rxStepRec): one model serves both, and for 202 the registrations of the gradient's solve go with the record
+static bool adjKeepOneModel(const FoceiGradPooledSetup &G) {
+  if (G.adjMethod == 200) return rxInner.dydt != NULL && rxInner.dydt == rxVaeOuter.dydt;
+  return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda;
+}
+static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
+  if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
+  if (!G.ok || !G.adjOn || G.isLL || (G.adjMethod != 202 && G.adjMethod != 200)) return false;
+  if (G.neta <= 0 || op_focei.covFdDirect) return false;
   if (G.adjSweepOnly) return false;   // a trust fit served by the sweep never runs the gradient's adjoint solve
-  // dop853: the inner solve's own accepted steps are kept (rxode2's rxStepRec); the model serving both is the same one
-  if (G.adjMethod == 200) return rxInner.dydt != NULL && rxInner.dydt == rxVaeOuter.dydt && rxInner.calc_lhs == rxVaeOuter.calc_lhs;
-  return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
-    rxInner.calc_lhs == rxVaeOuter.calc_lhs;
+  return adjKeepOneModel(G) && rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
 // the registrations of the gradient's solve, so that the kept record has the form that solve asks for
 static void adjKeepRegister(const FoceiGradPooledSetup &G) {
@@ -25139,7 +25145,7 @@ static void adjKeepBegin() {
   _akl.lastEta.assign((size_t)nsub * (size_t)G.neta, 0.0);
   _akl.nSolve.assign((size_t)nsub, 0);
   SEXP st = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepStep"));
-  // (dop853: the inner solve's last moves are tiny, so the default is 1e-5: the kept solves are fewer, all still replayed)
+  // (dop853: the last moves are tiny, so 1e-5: fewer kept solves, all still replayed)
   _akl.stepTol = TYPEOF(st) == REALSXP && Rf_length(st) == 1 ? REAL(st)[0] : (G.adjMethod == 200 ? 1e-5 : 1e-3);
   _akl.theta.assign(op_focei.fullTheta, op_focei.fullTheta + op_focei.ntheta);
   nmAdjKeepCtl(0, nsub, NULL);
