@@ -246,10 +246,10 @@ nmTest({
 
   test_that("Laplace sweep Hessian: penalized subjects of a poorly started two-endpoint model are named, the matrix is the rest's", {
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
-    # at these start values the inner Hessian of subject 1 is not positive definite (the saturating effect is far from
-    # its data): the objective takes the constant penalty for it, and the matrix is the second derivative of the
-    # objective, so it is the matrix of the other subject alone.  The fit says so.  (The forward analytic gradient adds
-    # the penalized subject's terms, which is why a difference of that gradient is no reference for this case.)
+    # subject 1 is penalized on purpose: its dose is so large that the solve overflows (no finite likelihood), so the
+    # objective takes the constant penalty for it, and the matrix is the second derivative of the objective, so it is
+    # the matrix of the other subject alone.  The fit says so.  (The forward analytic gradient adds the penalized
+    # subject's terms, which is why a difference of that gradient is no reference for this case.)
     one <- function() {
       ini({
         tka <- 0.5
@@ -276,7 +276,9 @@ nmTest({
       })
     }
     .w <- nlmixr2data::warfarin
-    .two <- .lapSweepProbe(one, .w[.w$id %in% c(1, 4), ])
+    .d <- .w[.w$id %in% c(1, 4), ]
+    .d$amt[.d$id == 1 & !is.na(.d$amt) & .d$amt > 0] <- 1e200
+    .two <- .lapSweepProbe(one, .d)
     .rest <- .lapSweepProbe(one, .w[.w$id == 4, ])
     expect_gte(.two$n, 1L)
     expect_identical(.two$pen, 1L)
