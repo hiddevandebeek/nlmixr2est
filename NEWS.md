@@ -19,6 +19,15 @@
 
 ## Performance
 
+- `foceiControl(fast = TRUE)` with `outerOpt = "trust"`: `outerTrustHessian = "auto"`
+  now uses the damped-BFGS update instead of the analytic outer Hessian at every
+  iteration (warfarin PK/PD 139 to 39 s, a 5-state model from more than 30 min to
+  509 s; the same objective).  `outerTrustHessian = "analytic"` is
+  unchanged.  The end-point check of the Newton decrement uses a
+  finite-difference Hessian when the BFGS matrix leaves it in doubt, so a
+  fit is not reported as stopped short of a stationary point because of the
+  approximation.
+
 - The forward analytic gradient of `ll()` / Laplace fits (`fast = TRUE`) of a model with a random effect in an initial
   value now carries the third-order eta block as well, so the derivative of the inner Hessian is exact instead of
   differenced.
