@@ -42,6 +42,10 @@
   written on one shared expression graph (`rxode2:::.rxSeShare()`), so common sub-expressions appear once as
   temporaries.  On the warfarin model the inner text shrinks from 46k to 12k characters and the inner Hessian text
   from 59k to 32k.  Objective and estimates are unchanged.
+- FOCEi-family set-up is shorter: the model function is evaluated without the byte-code compiler's JIT, the pruned
+  symengine environment is derived once per model and shared by every inner, outer, sweep and Hessian build, the
+  outer-direction table is memoised per fit, and the sweep model and the `adjointGrad` plain models are compiled
+  at `-O1` (the inner model keeps the default).  The fit and its estimates are unchanged.
 
 - The forward analytic gradient of `ll()` / Laplace fits (`fast = TRUE`) of a model with a random effect in an initial
   value now carries the third-order eta block as well, so the derivative of the inner Hessian is exact instead of
