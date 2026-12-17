@@ -6,6 +6,38 @@
   get0(name, envir = asNamespace("rxode2"), mode = "function", inherits = FALSE)
 }
 
+#' The pointer-table slots of the discrete adjoint that the rxode2 in use does not provide
+#' @return character vector of slot names (empty when all are there)
+#' @noRd
+.foceiAdjointMissingSlots <- function() {
+  .need <- c("adjLayout", "adjLayoutSwap", "adjSeedKSet", "adjPairSet", "adjJacSet", "adjJac2Set")
+  .have <- .rxode2Optional()
+  .need[!vapply(.need, function(.n) isTRUE(unname(.have[.n])), logical(1))]
+}
+
+.foceiAdjointWarned <- new.env(parent = emptyenv())
+
+#' Warn once per session that adjointGrad = TRUE runs the forward gradient for lack of rxode2 slots
+#'
+#' Without the slots the fit falls back to the forward gradient with only a message, so nothing shows that
+#' `nAdjSeeded` is 0.
+#' @return invisible `TRUE` when it warned
+#' @noRd
+.foceiAdjointWarnMissingSlots <- function() {
+  .miss <- .foceiAdjointMissingSlots()
+  if (length(.miss) == 0L || isTRUE(.foceiAdjointWarned$slots)) {
+    return(invisible(FALSE))
+  }
+  .foceiAdjointWarned$slots <- TRUE
+  warning(
+    "adjointGrad = TRUE needs an rxode2 whose pointer table has the slot(s) ",
+    paste(.miss, collapse = ", "),
+    "; the rxode2 in use lacks them, so the fit runs the forward gradient (no adjoint solves)",
+    call. = FALSE
+  )
+  invisible(TRUE)
+}
+
 #' Does the installed rxode2 carry what the adjoint gradient needs?
 #'
 #' The discrete adjoint: the seeded sweep over a solve's recorded steps (its entries in rxode2's pointer
@@ -15,8 +47,7 @@
 #' @noRd
 .foceiAdjointRxOk <- function() {
   .expand <- .nmRxFun(".rxAdjointExpand")
-  .need <- c("adjLayout", "adjLayoutSwap", "adjSeedKSet", "adjPairSet", "adjJacSet", "adjJac2Set")
-  all(.rxode2Optional()[.need]) &&
+  length(.foceiAdjointMissingSlots()) == 0L &&
     !is.null(.expand) &&
     all(c("jac", "hvp", "outputs", "hess", "outputs1") %in% names(formals(.expand))) &&
     !is.null(.nmRxFun(".rxAdjointVjpModel"))
@@ -953,6 +984,7 @@
   if (!isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) {
     return(invisible(NULL))
   }
+  .foceiAdjointWarnMissingSlots()
   rxode2::rxAssignControlValue(ui, "adjointDataFacts", .foceiAdjointFacts(ui, data))
   .dir <- tryCatch(if (.foceiLapAdjScope(ui)) .foceiOuterDirsLL(ui) else .foceiOuterDirs(ui), error = function(e) NULL)
   if (is.null(.foceiAdjointSplit(ui, .dir))) {
