@@ -5079,7 +5079,8 @@ static bool lapObjHDeferred(int likId, int id, focei_ind *fInd, bool lagUse, con
   }
   lik += curLogDetOmegaInv5();
   // the multiplier of the last gradient call, as the full evaluation adds it
-  lagCorrApply(lagUse, lagLp, id, lik);
+  // log|H| is not known yet (lapObjHFinish adds it): the multiplier is not checked for staleness here
+  lagCorrApply(lagUse, lagLp, id, lik, NA_REAL);
   lik += fInd->tbsLik;
   fInd->lik[0] = lik;
   fInd->lapHPend = 1;
