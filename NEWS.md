@@ -186,6 +186,10 @@
   a `dnorm()`/`dt()`/`dcauchy()` fit and with a bounded theta (such as a
   residual `add.sd`), where it fell back to a finite-difference Hessian.  It is
   built from the same log-density as the phi1 step's other models (#2034).
+- `fast = TRUE` FOCE (`interaction = FALSE`, `foce = "nonmem"`) with a variance that does not
+  depend on the prediction (e.g. additive error on a fixed `boxCox()` scale) now applies the
+  objective-Lagrangian mode correction (forward and `adjointGrad = TRUE` routes), so its objective
+  matches its analytic gradient (#2060).
 - An error refusing a model's priors named the internal variable `'.ui'`; it now
   names the model passed to `nlmixr2()`, e.g. `'withPrior'` (#1995).
 - A general-likelihood `est = "saem"` fit with an exact phi1 Hessian peer (`saemControl(phi1Hessian = TRUE)`)
