@@ -61,6 +61,32 @@
 
 ## Performance
 
+- FOCEI and Laplace with an analytic gradient: a subject whose mode is past the standardized-eta bound (`resetEtaP`) also
+  starts its inner optimization from the mode extrapolated with d eta-hat / d theta, when that step is itself in bound.
+
+- Laplace / `ll()` fits with `fast = TRUE` (and the conditional inner Hessian): the second-order inner model integrates each
+  pair of etas once instead of in both orders (5 states and 4 etas: 75 states instead of 105), so the inner Hessian at the
+  mode takes fewer operations; the Hessian is the same.
+
+- Laplace objective (`est = "laplace"`): fewer solves per evaluation.  With `adjointGrad = TRUE` the inner optimization
+  starts from the mode extrapolated with the gradient's d eta-hat / d theta and from the subject's exact inner Hessian of
+  the last evaluation, so the second-order inner model is solved once per subject, at the mode, instead of twice.  An
+  `ll()` fit no longer solves the model at eta = 0 for a residual variance it does not use.
+  `fit$env$nInnerSolves` counts the subject solves.
+
+- Laplace adjoint (`adjointGrad = TRUE`, `est = "laplace"`): the set-up no longer writes out, optimizes and compiles the
+  log-density's derivatives that the forward model and the second-order inner model only output.  The forward model
+  leaves L, its eta derivatives and kappa, and the second-order inner model its Hessian columns, to the engine, which
+  evaluates the log-density on jets at each observation from the solved states and their sensitivities (the Jacobian
+  companion already did).  A model the jets do not cover (an `if` block, a variable exponent, `sin()`, censored
+  observations) keeps the written-out lines, decided at set-up.
+- The Laplace adjoint gradient (`adjointGrad = TRUE` with `est = "laplace"`) no longer compiles the Jacobian companion of
+  its backward sweep.  A C function now forms the companion's entries at run time from one list of first derivatives of
+  the model, evaluated on forward jets along the Cholesky directions of the inner Hessian weights, so the model build
+  skips the symbolic expansion and its compile (theophylline with combined error: 41 s to 39 s; warfarin PK/PD: 118-127 s
+  to 81-83 s) and the gradient agrees with the compiled companion to 1e-10 or better in the whole vector (single small
+  elements to 1e-9 at solver tolerance 1e-10).  `options(nlmixr2est.laplaceJet = FALSE)` and the constructs the list does
+  not cover (more than 8 etas, an initial value that reads another state) keep the compiled companion.
 - `foceiControl(fast = TRUE)` with `outerOpt = "trust"`: `outerTrustHessian = "auto"`
   now uses the damped-BFGS update instead of the analytic outer Hessian at every
   iteration (warfarin PK/PD 139 to 39 s, a 5-state model from more than 30 min to
@@ -463,8 +489,8 @@
   or additional (`ADDL`) doses, a modeled rate or duration with steady-state
   doses, replace/multiply records, `linCmt()`, `delay()`, an `mtime()` or time
   switch that moves with a parameter (#1877), AGQ, ...) says why once and runs on
-  the forward gradient; an rxode2 that reports the dose cases fixed
-  (`rxode2:::.rxAdjointDoseFixes()`) covers `SS = 2`, a
+  the forward gradient; an rxode2 that
+  reports the dose cases fixed (`rxode2:::.rxAdjointDoseFixes()`) covers `SS = 2`, a
   lag time with steady-state or `ADDL` doses and a modeled rate or duration with
   steady-state doses (without an eta) too.  A subject
   rxode2 declines
@@ -485,6 +511,10 @@
   still fails takes the per-subject finite difference.  The counts are said
   once per fit (`fit$env$nAdjCheck`).  Without the check slots such a subject
   is declined as before.
+
+- With an rxode2 that has the one-pass adjoint sweep, the adjoint gradients and the one-sweep outer Hessian declare which
+  states of their models repeat the layout of the model's own states, so rxode2 sweeps adjoints of the model states only.
+  On five models the adjoint solve needs 17 to 45 percent fewer instructions.  An older rxode2 works as before.
 
 - `foceiControl(adjointGrad = TRUE)` also forms the exact Laplace gradient of `est = "laplace"` fits and of explicit `ll()`
   endpoints from the discrete adjoint.  The log-density is the model output; the adjoint model is

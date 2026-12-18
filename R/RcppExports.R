@@ -43,6 +43,21 @@ foceiRAllFoceFR_ <- function(a, A, Ath, aRe, aRc, ARe, ARc, dvSens, dvSens2, cen
     .Call(`_nlmixr2est_foceiRAllFoceFR_`, a, A, Ath, aRe, aRc, ARe, ARc, dvSens, dvSens2, censv, limv, fv, yv, R0v, ehat, obsOffset, Oi, dOi, d2Oi, d2LD, neta, ndir, ndirP, nom, dirP, ncores)
 }
 
+#' Evaluate an operation list on jets at nPts points (test entry)
+#' @param X inputs, (q + 2) x nIn x nPts, column-major
+#' @return outputs, (q + 2) x nOut x nPts
+#' @noRd
+foceiJetEval_ <- function(op, a, b, cst, nIn, out, X, q, nPts, guards, nThreads) {
+    .Call(`_nlmixr2est_foceiJetEval_`, op, a, b, cst, nIn, out, X, q, nPts, guards, nThreads)
+}
+
+#' The same list on plain numbers at nPts points (test entry)
+#' @param X inputs, nIn x nPts
+#' @noRd
+foceiJetEvalPlain_ <- function(op, a, b, cst, nIn, out, X, nPts, guards) {
+    .Call(`_nlmixr2est_foceiJetEvalPlain_`, op, a, b, cst, nIn, out, X, nPts, guards)
+}
+
 impSirIndex_ <- function(zk, sirN, u0) {
     .Call(`_nlmixr2est_impSirIndex_`, zk, sirN, u0)
 }
@@ -228,6 +243,15 @@ vaeInnerLik <- function(etaMat, cores, grad = FALSE, preds = FALSE) {
 
 vaeOuterSolve_ <- function(thVals, ebes, cols, cores, tol = NA_real_) {
     .Call(`_nlmixr2est_vaeOuterSolve_`, thVals, ebes, cols, cores, tol)
+}
+
+#' Load (or clear) the companion tables of the Laplace objective's inner Hessian sweep
+#' @param st list from `.foceiLapHSetup()`, or `NULL` to clear
+#' @return `TRUE` when the sweep is loaded
+#' @keywords internal
+#' @noRd
+foceiLapHLoad_ <- function(stN) {
+    .Call(`_nlmixr2est_foceiLapHLoad_`, stN)
 }
 
 #' Analytic outer gradient at a caller-supplied theta / eta / omega

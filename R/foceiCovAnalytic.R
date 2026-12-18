@@ -2386,6 +2386,8 @@
   # the ll() route (third) has its own symmetric layout (.symL below): the minimal grid is for FOCEI / FOCE
   minimal <- isTRUE(minimal) && !isTRUE(third) && order >= 2L && "symmetric" %in% names(formals(rxode2::.rxSens))
   .minAsked <- minimal
+  # (an ll() model's sweep runs over its own contracted model, not this one)
+  .hsAsk <- !isTRUE(third) && isTRUE(tryCatch(.foceiHessianSweepPlan(ui)$ask, error = function(e) FALSE))
   .key <- tryCatch(
     paste0(
       rxUiGet.foceiModelDigest(list(ui)),
@@ -2405,7 +2407,7 @@
       if (isTRUE(third) && order >= 2L) "|f3",
       if (isTRUE(llik)) "|llk",
       if (minimal) "|min",
-      if (minimal && .foceiHessianSweepPlan(ui)$ask) paste0("|hs", .foceiHessianSweepDoses(ui)),
+      if (minimal && .hsAsk) paste0("|hs", .foceiHessianSweepDoses(ui)),
       if (!is.null(adj)) {
         # the facts with their names: the per-compartment dose kinds differ only in which compartment holds them
         .fa <- unlist(adj$facts)
@@ -2510,7 +2512,8 @@
       }
       # modeled f()/alag()/rate()/dur(): the dose jumps need rxode2 to know the pair layout
       .dosed <- length(.foceiAnalyticDoseVars(.s)) > 0L
-      if (.dosed && minimal && !.foceiSymDoseOk()) {
+      # (the sweep Hessian runs a dosed model on the full grid)
+      if (.dosed && minimal && (!.foceiSymDoseOk() || .hsAsk)) {
         minimal <- FALSE
       }
       .etaM <- .e3t
@@ -3168,7 +3171,7 @@
       )
       # the sweep Hessian's companion of the minimal model
       # (a modeled dosing modifier keeps the full grid; the sweep then runs on it: its z is the leading block there too)
-      .hs <- if (!isTRUE(third) && (minimal || (.minAsked && .dosed)) && .foceiHessianSweepPlan(ui)$ask) {
+      .hs <- if ((minimal || (.minAsked && .dosed)) && .hsAsk) {
         tryCatch(
           .foceiHessianSweepBody(.modTxt, .st, .mfDirs, .fDirs, .covMap, .sigTh, .foceiHessianSweepDoses(ui)),
           error = function(e) NULL
@@ -3238,11 +3241,6 @@
       # precomputes solve-output column names/index maps; `cores` carries the fit's rxControl thread
       # count so the batched solves run parallel; `key` seeds the per-fit event-table reuse cache.
       .augMod <- local({
-        # the sweep model compiles at -O1: gcc -O3 takes much longer on it and the solve is as fast
-        if (!is.null(.hs)) {
-          .oO <- options(rxode2.compile.O = getOption("rxode2.compile.O", "1"))
-          on.exit(options(.oO))
-        }
         # joined here so a failed background build takes this tryCatch's fallback
         .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui))
       })

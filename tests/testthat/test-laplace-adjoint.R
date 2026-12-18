@@ -189,9 +189,10 @@ nmTest({
     .f <- .fit(.gaussMod, nlmixr2data::theo_sd, TRUE, iter = 1L)
     expect_gt(.f$env$nAdjSeeded, 0L)
     .s <- .f$env$.foceiGradPooledSetup
-    # 2 states, 2 etas: x, dx/deta, sigma = 2 * (2 + 2) base states (the full second-order block has 14) and the
-    # outputs L, a_1, a_2, kappa
-    expect_equal(.s$adjNbase, 8L)
+    # 2 states, 2 etas: x, dx/deta, sigma = 2 * (2 + 2) = 8 base states (the full second-order block has 14);
+    # sensPrune (the default with the fast gradient) drops the 2 structurally zero ones (d depot / d eta.cl, .v);
+    # the outputs are L, a_1, a_2, kappa
+    expect_equal(.s$adjNbase, 6L)
     expect_equal(.s$adjNout, 4L)
     # the weights W_kl (k <= l), the model's last parameters
     expect_identical(.foceiLapWNames(2L), c("rx_lw_1_1_", "rx_lw_1_2_", "rx_lw_2_2_"))
@@ -208,8 +209,11 @@ nmTest({
     on.exit(Sys.unsetenv("NLMIXR2EST_LAP_H_RECALC"), add = TRUE)
     .f2 <- .fit(.gaussMod, .d, TRUE, iter = 5L)
     expect_gt(.f2$env$nLapHRecalc, 0L)
-    expect_equal(.f2$objf, .f1$objf, tolerance = 1e-8)
-    expect_equal(.f2$theta, .f1$theta, tolerance = 1e-8)
+    # the counters above are the test of the mechanism (the first fit read the stored Hessian, the second
+    # recomputed it).  The two Hessians agree at the solver tolerance; after these five outer iterations that
+    # difference is 2e-7 .. 7e-7 in the objective (1e-9 .. 4e-9 relative) and 2e-8 .. 5e-8 in the thetas
+    expect_equal(.f2$objf, .f1$objf, tolerance = 1e-7)
+    expect_equal(.f2$theta, .f1$theta, tolerance = 2e-7)
   })
 
   test_that("two endpoints (Gaussian and count) and a covariate coefficient", {
@@ -795,5 +799,96 @@ nmTest({
     expect_equal(.g$adj$gradient, .g$fwd$gradient[names(.g$adj$gradient)], tolerance = 1e-6)
     # the covariate coefficients' entries are not zero (a dropped covariate scale would zero or mis-scale them)
     expect_true(all(abs(.g$adj$gradient[c("wcl", "wv")]) > 1e-8))
+  })
+
+  # the Jacobian companion as an operation list evaluated on jets (.foceiLapJetComp()) against the compiled one
+  .jetAndCompiled <- function(mod, dat) {
+    .one <- function(on) {
+      withr::local_options(list(nlmixr2est.laplaceJet = on))
+      # unpruned: the layout tables of the two companions are compared entry by entry
+      .f <- .fit(mod, dat, TRUE, sensPrune = FALSE)
+      .g <- nlmixr2ObjGrad(.f, theta = .f$theta * 1.02, omega = .f$omega * 1.1)
+      expect_gt(attr(.g, "nAdjSeeded"), 0L)
+      list(g = .g, s = .f$env$.foceiGradPooledSetup)
+    }
+    list(jet = .one(TRUE), compiled = .one(FALSE))
+  }
+  .expectJetIsCompiled <- function(r) {
+    expect_false(is.null(r$jet$s$adjJet))
+    expect_null(r$compiled$s$adjJet)
+    expect_equal(r$jet$g$objective, r$compiled$g$objective, tolerance = 1e-10)
+    # the two companions integrate the same system: they differ by the solver noise only
+    expect_equal(r$jet$g$gradient, r$compiled$g$gradient, tolerance = 1e-7)
+    # the same entries: the layout tables name the same rows and columns
+    .ent <- function(s) sort(unique(paste(s$adjJacRow, s$adjJacCol)))
+    expect_true(all(.ent(r$compiled$s) %in% .ent(r$jet$s)))
+  }
+
+  test_that("the companion on jets gives the compiled companion's gradient (combined error, bolus and infusion)", {
+    .skipAdj()
+    .comb <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        tc0 <- -1
+        eta.ka ~ 0.2
+        eta.cl ~ 0.3
+        eta.c0 ~ 0.1
+        add.sd <- 0.7
+        prop.sd <- 0.1
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center / (1 + center / 500)
+        center(0) <- exp(tc0 + eta.c0)
+        cp <- center / v
+        cp ~ add(add.sd) + prop(prop.sd)
+      })
+    }
+    .d <- nlmixr2data::theo_sd
+    .d$RATE <- 0
+    .b <- .d[!duplicated(.d$ID), ]
+    .d <- rbind(
+      .d,
+      transform(.b, TIME = 5.1, AMT = 60, EVID = 1, CMT = 1),
+      transform(.b, TIME = 3.3, AMT = 50, EVID = 1, CMT = 2, RATE = 20)
+    )
+    .expectJetIsCompiled(.jetAndCompiled(.comb, .d[order(.d$ID, .d$TIME, -.d$EVID), ]))
+  })
+
+  test_that("the companion on jets gives the compiled companion's gradient (ll() count endpoint)", {
+    .skipAdj()
+    .expectJetIsCompiled(.jetAndCompiled(.poisMod, .poisData()))
+  })
+
+  test_that("a model the jet list does not cover keeps the compiled companion", {
+    .skipAdj()
+    .sin <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        ts <- 0.1
+        eta.cl ~ 0.3
+        eta.v ~ 0.1
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center * (1 + ts * sin(center / 500))
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    .g <- .grads(.sin, nlmixr2data::theo_sd)
+    .expectAdjIsFwd(.g)
+    expect_null(.g$f1$env$.foceiGradPooledSetup$adjJet)
   })
 })
