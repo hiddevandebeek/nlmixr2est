@@ -114,6 +114,10 @@
   "foceiConstCovs",
   # what the data say the adjoint gradient needs (.foceiAdjointFacts())
   "adjointDataFacts",
+  # the sweep Hessian's data facts and its "said once" flag (.foceiHessianSweepPrepare(), R/foceiHessianSweep.R);
+  # the sweep is on by default, so every built control that is rebuilt (posthoc, refits) carries them
+  "hessianSweepFacts",
+  "hessianSweepSaid",
   # the arguments of an adjointGrad = TRUE call as passed: a decline of the route rebuilds the control without the flag
   "adjointPassed",
   # TRUE when the data is censored: the ll() outer model then carries
