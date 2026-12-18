@@ -82,6 +82,7 @@
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/foceiLikLoad.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/foceiLikRun.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/foceiLikUnload.html</loc></url>
+<url><loc>https://nlmixr2.github.io/nlmixr2est/reference/foceiOuterOptRegister.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/focepControl.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/foiControl.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/formatMinWidth.html</loc></url>
@@ -128,9 +129,13 @@
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2LikPenaltySpec.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2LikPenaltyUdf.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2Logo.html</loc></url>
+<url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2ModelAverage.html</loc></url>
+<url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2ModelAverageModel.html</loc></url>
+<url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2ModelAverageSim.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2NlmeControl.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2ObjGrad.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2Print.html</loc></url>
+<url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2Shrinkage.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2Validate.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2Version.html</loc></url>
 <url><loc>https://nlmixr2.github.io/nlmixr2est/reference/nlmixr2fix.html</loc></url>

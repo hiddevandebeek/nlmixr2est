@@ -113,6 +113,9 @@ qrpemControl()
 #> $covMethodDeferred
 #> [1] NA
 #> 
+#> $covMethodExplicit
+#> [1] TRUE
+#> 
 #> $covSolveTol
 #> NULL
 #> 
@@ -325,14 +328,14 @@ qrpemControl()
 #>     if (isTRUE(control$bobyqaStationary) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaStationary(fn, lower, upper, .ctl, .ret, 
 #>             tol = .tol, record = control$outerRecord, hold = control$outerHold)
 #>     }
 #>     if (isTRUE(control$scaleAdapt > 0L) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaAdapt(fn, lower, upper, .ctl, .ret, tol = .tol, 
 #>             maxLeg = control$scaleAdapt, record = control$outerRecord, 
 #>             hold = control$outerHold)
@@ -343,7 +346,7 @@ qrpemControl()
 #>     .ret$value <- .ret$fval
 #>     .ret
 #> }
-#> <bytecode: 0x5bacae1fe790>
+#> <bytecode: 0x55992a749e38>
 #> <environment: namespace:nlmixr2est>
 #> 
 #> $rhobeg
@@ -448,6 +451,9 @@ qrpemControl()
 #> $outerTrustRestarts
 #> [1] 3
 #> 
+#> $outerTrustHybridEvery
+#> [1] 5
+#> 
 #> $abstol
 #> [1] 0.001
 #> 
@@ -526,10 +532,25 @@ qrpemControl()
 #> $outerOptTxt
 #> [1] "bobyqa"
 #> 
+#> $outerOptGradient
+#> [1] FALSE
+#> 
+#> $outerOptBounded
+#> [1] TRUE
+#> 
+#> $outerOptFallback
+#> [1] "bobyqa"
+#> 
 #> $outerOptDefault
 #> [1] TRUE
 #> 
 #> $relTolDefault
+#> [1] TRUE
+#> 
+#> $covGradDefault
+#> [1] TRUE
+#> 
+#> $sensPruneDefault
 #> [1] TRUE
 #> 
 #> $rmatNorm
@@ -584,6 +605,9 @@ qrpemControl()
 #> [1] 4
 #> 
 #> $finalEtaTol
+#> [1] 1
+#> 
+#> $etaPriorWeight
 #> [1] 1
 #> 
 #> $aboveStartTol
@@ -675,6 +699,9 @@ qrpemControl()
 #> 
 #> $addProp
 #> [1] "combined2"
+#> 
+#> $propZero
+#> [1] "focei"
 #> 
 #> $badSolveObjfAdj
 #> [1] 100
@@ -1183,6 +1210,12 @@ qrpemControl()
 #> $lsodaSensBlock
 #> [1] FALSE
 #> 
+#> $band
+#> [1] "auto"
+#> 
+#> $ssReset
+#> [1] FALSE
+#> 
 #> attr(,"class")
 #> [1] "rxControl"
 #> attr(,"nlmixr2estSigdigTol")
@@ -1268,6 +1301,18 @@ qrpemControl()
 #> $agqCenter
 #> [1] "mode"
 #> 
+#> $agqCheck
+#> [1] FALSE
+#> 
+#> $agqCheckTol
+#> [1] 0.1
+#> 
+#> $agqRefine
+#> [1] FALSE
+#> 
+#> $agqRefineMax
+#> [1] 9
+#> 
 #> $sensMethod
 #> [1] "default"
 #> 
@@ -1286,11 +1331,44 @@ qrpemControl()
 #> $atolCheck
 #> [1] TRUE
 #> 
+#> $adjointGrad
+#> [1] FALSE
+#> 
 #> $zeroTheta
 #> [1] 0.001
 #> 
 #> $zeroThetaStep
 #> [1] 100
+#> 
+#> $covSaNBurn
+#> [1] 100
+#> 
+#> $covSaNEm
+#> [1] 100
+#> 
+#> $covSaNCov
+#> [1] 500
+#> 
+#> $covSaSeed
+#> [1] 99
+#> 
+#> $covSaWarmStart
+#> [1] TRUE
+#> 
+#> $covSaAutoStop
+#> [1] TRUE
+#> 
+#> $covImpNIter
+#> [1] 1
+#> 
+#> $covImpIsample
+#> [1] 300
+#> 
+#> $covImpSeed
+#> [1] 42
+#> 
+#> $covImpCrossLegs
+#> [1] 2
 #> 
 #> $impCov
 #> [1] TRUE
@@ -1373,11 +1451,11 @@ qrpemControl()
 #> $sirSample
 #> [1] 30
 #> 
-#> $combSens
-#> [1] TRUE
-#> 
 #> $covNewtonWarn
 #> [1] 1
+#> 
+#> $covCrossLegs
+#> [1] 2
 #> 
 #> attr(,"class")
 #> [1] "impmapControl"

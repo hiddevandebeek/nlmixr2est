@@ -36,6 +36,7 @@ lbfgsb3cControl(
   literalFix = TRUE,
   literalFixRes = TRUE,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   eventSens = c("jump", "fd"),
   sensMethod = c("default", "forward"),
   calcTables = TRUE,
@@ -239,6 +240,16 @@ lbfgsb3cControl(
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
 
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is: a residual
+  variance of 0 is taken as 1 and a tiny one is floored, as the FOCEi
+  likelihood always has, for every endpoint and estimation method.
+  \`"legacy"\` keeps each method's earlier handling (for example a
+  \`dnorm()\` endpoint's unguarded variance, or rxode2ll's
+  \`llikNorm()\` in the nlm family).
+
 - eventSens:
 
   Controls how dosing/event-parameter (\`alag\`, \`F\`, \`rate\`,
@@ -303,7 +314,9 @@ lbfgsb3cControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - sigdigTable:
 
@@ -400,31 +413,31 @@ print(fit2)
 #> ── nlmixr² log-likelihood lbfgsb3c ──
 #> 
 #>           OBJF      AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
-#> lPop -658.2519 1185.625 1200.348      -589.8126        3935.758        207.5884
+#> lPop -686.3927 1157.484 1172.208      -575.7422        1367.176        105.3915
 #> 
 #> ── Time (sec $time): ──
 #> 
 #>            setup optimize covariance preprocess postprocess table compress
-#> elapsed 0.179671 1.632252  2.697e-05      0.069        0.02  0.03    0.001
+#> elapsed 0.114235 1.221266 2.2707e-05      0.056       0.009 0.025    0.001
 #>              other
-#> elapsed 0.09805011
+#> elapsed 0.08847661
 #> 
 #> ── ($parFixed or $parFixedDf): ──
 #> 
 #>       Est.    SE  %RSE Back-transformed(95%CI)
-#> E0  -0.520 0.110  21.1 -0.520 (-0.736, -0.305)
-#> Em    7.95  3.96  49.7      7.95 (0.202, 15.7)
-#> E50   4.38  1.63  37.1       4.38 (1.19, 7.58)
+#> E0  -0.634 0.110  17.4 -0.634 (-0.849, -0.418)
+#> Em    7.23  2.34  32.3       7.23 (2.65, 11.8)
+#> E50   3.65 0.947  25.9       3.65 (1.80, 5.51)
 #> g     2.00 FIXED FIXED                    2.00
 #>  
 #>   Covariance Type ($covMethod): r
 #>   Some strong fixed parameter correlations exist ($cor) :
 #>      cor:Em,E0 cor:E50,E0 cor:E50,Em 
-#>     0.486      0.597      0.979  
+#>     0.379      0.554      0.958  
 #>  
 #> 
 #>   Information about run found ($runInfo):
-#>    • highly correlated estimates: Em/E50 (0.98) 
+#>    • highly correlated estimates: Em/E50 (0.96) 
 #>   Censoring ($censInformation): No censoring
 #>   Minimization message ($message):  
 #>     CONVERGENCE: REL_REDUCTION_OF_F_<=_FACTR*EPSMCH 
@@ -433,9 +446,9 @@ print(fit2)
 #> # A tibble: 1,000 × 5
 #>   ID      TIME    DV  IPRED      v
 #>   <fct>  <dbl> <dbl>  <dbl>  <dbl>
-#> 1 1     0.0343     0 -0.467 -0.520
-#> 2 1     0.0489     1 -0.986 -0.519
-#> 3 1     0.0501     0 -0.467 -0.519
+#> 1 1     0.0343     0 -0.426 -0.633
+#> 2 1     0.0489     0 -0.426 -0.632
+#> 3 1     0.0501     0 -0.426 -0.632
 #> # ℹ 997 more rows
 
 # you can also get the nlm output with fit2$lbfgsb3c
@@ -443,17 +456,17 @@ print(fit2)
 fit2$lbfgsb3c
 #> $par
 #>         E0         Em        E50 
-#> -0.5203094  7.9542417  4.3848589 
+#> -0.6336162  7.2256363  3.6540813 
 #> 
 #> $grad
 #>          E0          Em         E50 
-#>  0.02293042  0.04393320 -0.02259589 
+#> -0.27589441  0.06777218 -0.02646002 
 #> 
 #> $value
-#> [1] 589.8126
+#> [1] 575.7422
 #> 
 #> $counts
-#> [1] 16 16
+#> [1] 17 17
 #> 
 #> $convergence
 #> [1] 0
@@ -466,25 +479,25 @@ fit2$lbfgsb3c
 #> 
 #> $par.scaled
 #>        E0        Em       E50 
-#> -1.510155  2.727121  5.769718 
+#> -1.566808  2.362818  4.308163 
 #> 
 #> $hessian
 #>            E0        Em        E50
-#> E0  825.47069 55.892815 -41.565402
-#> Em   55.89282 10.066091  -6.550727
-#> E50 -41.56540 -6.550727   4.409652
+#> E0  800.75864 69.370353 -53.869671
+#> Em   69.37035 14.885418  -9.910243
+#> E50 -53.86967 -9.910243   7.000610
 #> 
 #> $cov.scaled
 #>              E0         Em        E50
-#> E0  0.003018639 0.05279949  0.1068896
-#> Em  0.052799488 3.91123200  6.3079914
-#> E50 0.106889611 6.30799141 10.6051096
+#> E0  0.003022928 0.02432169 0.05769183
+#> Em  0.024321687 1.36360639 2.11751166
+#> E50 0.057691833 2.11751166 3.58438727
 #> 
 #> $r
 #>            E0        Em        E50
-#> E0  825.47069 55.892815 -41.565402
-#> Em   55.89282 10.066091  -6.550727
-#> E50 -41.56540 -6.550727   4.409652
+#> E0  800.75864 69.370353 -53.869671
+#> Em   69.37035 14.885418  -9.910243
+#> E50 -53.86967 -9.910243   7.000610
 #> 
 
 # The nlm control has been modified slightly to include

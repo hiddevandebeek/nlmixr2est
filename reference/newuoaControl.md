@@ -33,6 +33,7 @@ newuoaControl(
   literalFix = TRUE,
   literalFixRes = TRUE,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   calcTables = TRUE,
   compress = FALSE,
   covMethod = c("r", ""),
@@ -223,6 +224,16 @@ newuoaControl(
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
 
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is: a residual
+  variance of 0 is taken as 1 and a tiny one is floored, as the FOCEi
+  likelihood always has, for every endpoint and estimation method.
+  \`"legacy"\` keeps each method's earlier handling (for example a
+  \`dnorm()\` endpoint's unguarded variance, or rxode2ll's
+  \`llikNorm()\` in the nlm family).
+
 - calcTables:
 
   This boolean is to determine if the foceiFit will calculate tables. By
@@ -268,7 +279,9 @@ newuoaControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - sigdigTable:
 
@@ -380,28 +393,28 @@ fit2 <- nlmixr(mod, dsn, est="newuoa")
 print(fit2)
 #> ── nlmixr² log-likelihood newuoa ──
 #> 
-#>           OBJF     AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
-#> lPop -691.0474 1152.83 1167.553      -573.4148        1512.204        122.7405
+#>           OBJF      AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
+#> lPop -681.2916 1162.585 1177.309      -578.2927        1109.163        108.8227
 #> 
 #> ── Time (sec $time): ──
 #> 
-#>             setup  optimize covariance preprocess postprocess table compress
-#> elapsed 0.1310718 0.1578724 1.5193e-05      0.059       0.008 0.024    0.001
+#>              setup  optimize covariance preprocess postprocess table compress
+#> elapsed 0.08995883 0.1173105 1.6562e-05      0.065       0.007  0.03        0
 #>              other
-#> elapsed 0.08704054
+#> elapsed 0.08371414
 #> 
 #> ── ($parFixed or $parFixedDf): ──
 #> 
 #>       Est.    SE  %RSE Back-transformed(95%CI)
-#> E0  -0.667 0.114  17.1 -0.667 (-0.891, -0.443)
-#> Em    7.20  2.45  34.1       7.20 (2.39, 12.0)
-#> E50   3.60 0.997  27.7       3.60 (1.64, 5.55)
+#> E0  -0.585 0.117  20.0 -0.585 (-0.815, -0.356)
+#> Em    6.42  2.05  31.9       6.42 (2.40, 10.4)
+#> E50   3.37 0.934  27.7       3.37 (1.54, 5.20)
 #> g     2.00 FIXED FIXED                    2.00
 #>  
 #>   Covariance Type ($covMethod): r
 #>   Some strong fixed parameter correlations exist ($cor) :
 #>      cor:Em,E0 cor:E50,E0 cor:E50,Em 
-#>     0.432      0.594      0.962  
+#>     0.448      0.622      0.956  
 #>  
 #> 
 #>   Information about run found ($runInfo):
@@ -412,17 +425,17 @@ print(fit2)
 #> # A tibble: 1,000 × 5
 #>   ID      TIME    DV  IPRED      v
 #>   <fct>  <dbl> <dbl>  <dbl>  <dbl>
-#> 1 1     0.0433     1 -1.08  -0.666
-#> 2 1     0.0522     0 -0.415 -0.665
-#> 3 1     0.0618     0 -0.415 -0.665
+#> 1 1     0.0433     0 -0.443 -0.584
+#> 2 1     0.0522     1 -1.03  -0.584
+#> 3 1     0.0618     0 -0.443 -0.583
 #> # ℹ 997 more rows
 
 # you can also get the nlm output with
 
 fit2$newuoa
-#> parameter estimates: -0.666815957657586, 7.20242417603238, 3.59612429106978 
-#> objective: 573.414827658232 
-#> number of function evaluations: 184 
+#> parameter estimates: -0.585421543440368, 6.42491907495242, 3.3737108162469 
+#> objective: 578.292749971806 
+#> number of function evaluations: 194 
 
 # The nlm control has been modified slightly to include
 # extra components and name the parameters

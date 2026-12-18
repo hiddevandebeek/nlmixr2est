@@ -49,6 +49,7 @@ nlmControl(
   literalFix = TRUE,
   literalFixRes = TRUE,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   calcTables = TRUE,
   compress = FALSE,
   covMethod = c("r", "nlm", ""),
@@ -351,6 +352,16 @@ nlmControl(
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
 
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is: a residual
+  variance of 0 is taken as 1 and a tiny one is floored, as the FOCEi
+  likelihood always has, for every endpoint and estimation method.
+  \`"legacy"\` keeps each method's earlier handling (for example a
+  \`dnorm()\` endpoint's unguarded variance, or rxode2ll's
+  \`llikNorm()\` in the nlm family).
+
 - calcTables:
 
   This boolean is to determine if the foceiFit will calculate tables. By
@@ -397,7 +408,9 @@ nlmControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - sigdigTable:
 
@@ -505,28 +518,28 @@ fit2 <- nlmixr(mod, dsn, est = "nlm")
 print(fit2)
 #> ── nlmixr² log-likelihood nlm ──
 #> 
-#>           OBJF      AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
-#> lPop -706.4225 1137.455 1152.178      -565.7273        193.7435        47.82939
+#>          OBJF      AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
+#> lPop -697.539 1146.338 1161.061       -570.169        562.4522         75.8186
 #> 
 #> ── Time (sec $time): ──
 #> 
-#>             setup  optimize covariance preprocess postprocess table compress
-#> elapsed 0.1320171 0.2108276 1.5564e-05      0.072       0.008 0.025    0.001
+#>              setup  optimize covariance preprocess postprocess table compress
+#> elapsed 0.08796649 0.1583564 1.6079e-05      0.057       0.008 0.022    0.001
 #>              other
-#> elapsed 0.08513971
+#> elapsed 0.09066106
 #> 
 #> ── ($parFixed or $parFixedDf): ──
 #> 
 #>       Est.    SE  %RSE Back-transformed(95%CI)
-#> E0  -0.721 0.132  18.3 -0.721 (-0.979, -0.463)
-#> Em    4.75 0.788  16.6       4.75 (3.21, 6.30)
-#> E50   2.37 0.465  19.6       2.37 (1.46, 3.28)
+#> E0  -0.611 0.120  19.7 -0.611 (-0.847, -0.376)
+#> Em    5.76  1.43  24.8       5.76 (2.96, 8.57)
+#> E50   3.10 0.739  23.8       3.10 (1.65, 4.55)
 #> g     2.00 FIXED FIXED                    2.00
 #>  
 #>   Covariance Type ($covMethod): r (nlm)
 #>   Some strong fixed parameter correlations exist ($cor) :
 #>      cor:Em,E0 cor:E50,E0 cor:E50,Em 
-#>     0.313      0.661      0.865  
+#>     0.406      0.630      0.933  
 #>  
 #> 
 #>   Censoring ($censInformation): No censoring
@@ -537,54 +550,54 @@ print(fit2)
 #> # A tibble: 1,000 × 5
 #>   ID      TIME    DV  IPRED      v
 #>   <fct>  <dbl> <dbl>  <dbl>  <dbl>
-#> 1 1     0.0358     0 -0.397 -0.720
-#> 2 1     0.0521     0 -0.397 -0.719
-#> 3 1     0.0610     0 -0.397 -0.718
+#> 1 1     0.0358     0 -0.434 -0.610
+#> 2 1     0.0521     0 -0.434 -0.610
+#> 3 1     0.0610     1 -1.04  -0.609
 #> # ℹ 997 more rows
 
 # you can also get the nlm output with fit2$nlm
 
 fit2$nlm
 #> $minimum
-#> [1] 565.7273
+#> [1] 570.169
 #> 
 #> $estimate
 #>         E0         Em        E50 
-#> -0.7208514  4.7527664  2.3712942 
+#> -0.6112569  5.7638022  3.0996128 
 #> 
 #> $gradient
-#> [1] -0.070079700 -0.079862382  0.006279579
+#> [1]  0.173879997 -0.004503373 -0.027775372
 #> 
 #> $code
 #> [1] 1
 #> 
 #> $iterations
-#> [1] 4
+#> [1] 7
 #> 
 #> $hessian
-#>           E0        Em       E50
-#> E0  779.0523 134.44084 -85.77550
-#> Em  134.4408  48.84903 -24.20764
-#> E50 -85.7755 -24.20764  14.05004
+#>            E0        Em        E50
+#> E0  790.96223  92.76226 -62.135099
+#> Em   92.76226  25.93320 -14.082083
+#> E50 -62.13510 -14.08208   8.406477
 #> 
 #> $scaleC
 #> [1] 2.0 2.0 0.5
 #> 
 #> $estimate.scaled
 #>        E0        Em       E50 
-#> -1.610426  1.126383  1.742588 
+#> -1.555628  1.631901  3.199226 
 #> 
 #> $cov.scaled
-#>              E0          Em        E50
-#> E0  0.004339438 0.008111421 0.04046791
-#> Em  0.008111421 0.155213026 0.31694589
-#> E50 0.040467913 0.316945888 0.86431552
+#>              E0         Em        E50
+#> E0  0.003610189 0.01744237 0.05590265
+#> Em  0.017442367 0.51095734 0.98485097
+#> E50 0.055902646 0.98485097 2.18192116
 #> 
 #> $r
-#>           E0        Em       E50
-#> E0  779.0523 134.44084 -85.77550
-#> Em  134.4408  48.84903 -24.20764
-#> E50 -85.7755 -24.20764  14.05004
+#>            E0        Em        E50
+#> E0  790.96223  92.76226 -62.135099
+#> Em   92.76226  25.93320 -14.082083
+#> E50 -62.13510 -14.08208   8.406477
 #> 
 
 # The nlm control has been modified slightly to include

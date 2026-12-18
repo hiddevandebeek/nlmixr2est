@@ -38,6 +38,7 @@ impmapControl(
   impSeed = 42L,
   covMethod = c("imp", "analytic", "r,s", "r", "s", "sa", ""),
   covNewtonWarn = 1,
+  covCrossLegs = 2L,
   qr = FALSE,
   qrShift = TRUE,
   qrRefresh = TRUE,
@@ -45,7 +46,7 @@ impmapControl(
   sir = FALSE,
   sirSample = NULL,
   muModel = c("lin", "none"),
-  combSens = TRUE
+  combSens = NULL
 )
 ```
 
@@ -62,7 +63,9 @@ impmapControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - ...:
 
@@ -569,6 +572,14 @@ impmapControl(
   is kept as \`fit\$covNewtonDecrement\`. Use \`NA\` or \`Inf\` to skip
   it.
 
+- covCrossLegs:
+
+  Points the \`covMethod = "imp"\` finite-difference Hessian takes for
+  each theta-theta cross term: \`2\` (default; the (+,+) and (-,-)
+  corners with the diagonal legs) or \`4\` (all four corners). A
+  \`covFallback\` to \`"imp"\` uses the \[impCovControl()\] defaults
+  instead.
+
 - qr:
 
   When \`TRUE\`, draw quasi-random (Sobol low-discrepancy) importance
@@ -663,20 +674,13 @@ impmapControl(
 
 - combSens:
 
-  When \`TRUE\` (the default) and there are non-mu (structural or
-  residual-error) thetas to estimate, carry their sensitivity columns on
-  the INNER model itself (the combined eta+theta sensitivity build,
-  \#958) instead of compiling and solving a separate, dedicated model
-  for them. With \`sir=FALSE\` (the default) the E-step's own per-sample
-  inner solve then supplies the M-step's Newton step directly, with no
-  second solve – roughly halving the ODE solving the theta-sensitivity
-  Newton step costs. Set \`FALSE\` to use the older two-model path
-  instead. (Earlier versions shipped \`FALSE\` as the default: on a
-  \`linCmt()\` model with a single non-mu structural theta,
-  \`combSens=TRUE\`/\`FALSE\` measurably disagreed – not \`combSens\`
-  moving the answer, but an unrelated pre-existing bug in how the shared
-  solve pool swapped between peer models, since fixed. The two now agree
-  on every fixture measured, so \`TRUE\` is the default.)
+  Where the sensitivity columns of the non-mu (structural or
+  residual-error) thetas live. \`TRUE\` carries them on the inner model
+  (the combined eta+theta build, \#958); \`FALSE\` uses a separate model
+  without eta sensitivities, which the E-step solves once per sample for
+  both the weight and the M-step's Newton step (#1704). \`NULL\` (the
+  default) uses \`FALSE\` when every endpoint is an untransformed
+  Gaussian, otherwise \`TRUE\`.
 
 ## Value
 
@@ -751,6 +755,9 @@ impmapControl()
 #> 
 #> $covMethodDeferred
 #> [1] NA
+#> 
+#> $covMethodExplicit
+#> [1] TRUE
 #> 
 #> $covSolveTol
 #> NULL
@@ -964,14 +971,14 @@ impmapControl()
 #>     if (isTRUE(control$bobyqaStationary) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaStationary(fn, lower, upper, .ctl, .ret, 
 #>             tol = .tol, record = control$outerRecord, hold = control$outerHold)
 #>     }
 #>     if (isTRUE(control$scaleAdapt > 0L) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaAdapt(fn, lower, upper, .ctl, .ret, tol = .tol, 
 #>             maxLeg = control$scaleAdapt, record = control$outerRecord, 
 #>             hold = control$outerHold)
@@ -982,7 +989,7 @@ impmapControl()
 #>     .ret$value <- .ret$fval
 #>     .ret
 #> }
-#> <bytecode: 0x5bacae1fe790>
+#> <bytecode: 0x55992a749e38>
 #> <environment: namespace:nlmixr2est>
 #> 
 #> $rhobeg
@@ -1087,6 +1094,9 @@ impmapControl()
 #> $outerTrustRestarts
 #> [1] 3
 #> 
+#> $outerTrustHybridEvery
+#> [1] 5
+#> 
 #> $abstol
 #> [1] 0.001
 #> 
@@ -1165,10 +1175,25 @@ impmapControl()
 #> $outerOptTxt
 #> [1] "bobyqa"
 #> 
+#> $outerOptGradient
+#> [1] FALSE
+#> 
+#> $outerOptBounded
+#> [1] TRUE
+#> 
+#> $outerOptFallback
+#> [1] "bobyqa"
+#> 
 #> $outerOptDefault
 #> [1] TRUE
 #> 
 #> $relTolDefault
+#> [1] TRUE
+#> 
+#> $covGradDefault
+#> [1] TRUE
+#> 
+#> $sensPruneDefault
 #> [1] TRUE
 #> 
 #> $rmatNorm
@@ -1223,6 +1248,9 @@ impmapControl()
 #> [1] 4
 #> 
 #> $finalEtaTol
+#> [1] 1
+#> 
+#> $etaPriorWeight
 #> [1] 1
 #> 
 #> $aboveStartTol
@@ -1314,6 +1342,9 @@ impmapControl()
 #> 
 #> $addProp
 #> [1] "combined2"
+#> 
+#> $propZero
+#> [1] "focei"
 #> 
 #> $badSolveObjfAdj
 #> [1] 100
@@ -1822,6 +1853,12 @@ impmapControl()
 #> $lsodaSensBlock
 #> [1] FALSE
 #> 
+#> $band
+#> [1] "auto"
+#> 
+#> $ssReset
+#> [1] FALSE
+#> 
 #> attr(,"class")
 #> [1] "rxControl"
 #> attr(,"nlmixr2estSigdigTol")
@@ -1907,6 +1944,18 @@ impmapControl()
 #> $agqCenter
 #> [1] "mode"
 #> 
+#> $agqCheck
+#> [1] FALSE
+#> 
+#> $agqCheckTol
+#> [1] 0.1
+#> 
+#> $agqRefine
+#> [1] FALSE
+#> 
+#> $agqRefineMax
+#> [1] 9
+#> 
 #> $sensMethod
 #> [1] "default"
 #> 
@@ -1925,11 +1974,44 @@ impmapControl()
 #> $atolCheck
 #> [1] TRUE
 #> 
+#> $adjointGrad
+#> [1] FALSE
+#> 
 #> $zeroTheta
 #> [1] 0.001
 #> 
 #> $zeroThetaStep
 #> [1] 100
+#> 
+#> $covSaNBurn
+#> [1] 100
+#> 
+#> $covSaNEm
+#> [1] 100
+#> 
+#> $covSaNCov
+#> [1] 500
+#> 
+#> $covSaSeed
+#> [1] 99
+#> 
+#> $covSaWarmStart
+#> [1] TRUE
+#> 
+#> $covSaAutoStop
+#> [1] TRUE
+#> 
+#> $covImpNIter
+#> [1] 1
+#> 
+#> $covImpIsample
+#> [1] 300
+#> 
+#> $covImpSeed
+#> [1] 42
+#> 
+#> $covImpCrossLegs
+#> [1] 2
 #> 
 #> $impCov
 #> [1] TRUE
@@ -2012,11 +2094,11 @@ impmapControl()
 #> $sirSample
 #> [1] 30
 #> 
-#> $combSens
-#> [1] TRUE
-#> 
 #> $covNewtonWarn
 #> [1] 1
+#> 
+#> $covCrossLegs
+#> [1] 2
 #> 
 #> attr(,"class")
 #> [1] "impmapControl"

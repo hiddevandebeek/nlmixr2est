@@ -33,6 +33,7 @@ bobyqaControl(
   literalFix = TRUE,
   literalFixRes = TRUE,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   calcTables = TRUE,
   compress = FALSE,
   covMethod = c("r", ""),
@@ -222,6 +223,16 @@ bobyqaControl(
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
 
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is: a residual
+  variance of 0 is taken as 1 and a tiny one is floored, as the FOCEi
+  likelihood always has, for every endpoint and estimation method.
+  \`"legacy"\` keeps each method's earlier handling (for example a
+  \`dnorm()\` endpoint's unguarded variance, or rxode2ll's
+  \`llikNorm()\` in the nlm family).
+
 - calcTables:
 
   This boolean is to determine if the foceiFit will calculate tables. By
@@ -267,7 +278,9 @@ bobyqaControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - sigdigTable:
 
@@ -371,28 +384,28 @@ fit2 <- nlmixr(mod, dsn, est="bobyqa")
 print(fit2)
 #> ── nlmixr² log-likelihood bobyqa ──
 #> 
-#>           OBJF      AIC    BIC Log-likelihood Condition#(Cov) Condition#(Cor)
-#> lPop -704.4999 1139.377 1154.1      -566.6886        578.6858         80.8685
+#>           OBJF      AIC      BIC Log-likelihood Condition#(Cov) Condition#(Cor)
+#> lPop -718.8349 1125.042 1139.765      -559.5211        402.1196          76.502
 #> 
 #> ── Time (sec $time): ──
 #> 
-#>            setup  optimize covariance preprocess postprocess table compress
-#> elapsed 0.940101 0.8270514 2.3405e-05      0.059       0.012 0.035    0.002
-#>             other
-#> elapsed 0.1168242
+#>             setup  optimize covariance preprocess postprocess table compress
+#> elapsed 0.6857309 0.6506926 1.9561e-05      0.066        0.01 0.029    0.001
+#>              other
+#> elapsed 0.09755698
 #> 
 #> ── ($parFixed or $parFixedDf): ──
 #> 
 #>       Est.    SE  %RSE Back-transformed(95%CI)
-#> E0  -0.797 0.121  15.2  -0.797 (-1.03, -0.560)
-#> Em    6.05  1.46  24.2       6.05 (3.18, 8.92)
-#> E50   3.07 0.697  22.7       3.07 (1.70, 4.44)
+#> E0  -0.760 0.131  17.3  -0.760 (-1.02, -0.503)
+#> Em    5.49  1.18  21.6       5.49 (3.17, 7.81)
+#> E50   2.62 0.595  22.7       2.62 (1.46, 3.79)
 #> g     2.00 FIXED FIXED                    2.00
 #>  
 #>   Covariance Type ($covMethod): r
 #>   Some strong fixed parameter correlations exist ($cor) :
 #>      cor:Em,E0 cor:E50,E0 cor:E50,Em 
-#>     0.394      0.616      0.936  
+#>     0.423      0.668      0.924  
 #>  
 #> 
 #>   Censoring ($censInformation): No censoring
@@ -401,16 +414,16 @@ print(fit2)
 #> # A tibble: 1,000 × 5
 #>   ID      TIME    DV  IPRED      v
 #>   <fct>  <dbl> <dbl>  <dbl>  <dbl>
-#> 1 1     0.0529     0 -0.373 -0.795
-#> 2 1     0.0603     0 -0.373 -0.795
-#> 3 1     0.0632     0 -0.373 -0.794
+#> 1 1     0.0529     0 -0.384 -0.758
+#> 2 1     0.0603     0 -0.384 -0.757
+#> 3 1     0.0632     0 -0.385 -0.757
 #> # ℹ 997 more rows
 
 # you can also get the bobyqa output with
 
 fit2$bobyqa
-#> parameter estimates: -0.796969569277572, 6.04969581239012, 3.06925646605341 
-#> objective: 566.688564138329 
-#> number of function evaluations: 138 
+#> parameter estimates: -0.760330526006197, 5.48791388030348, 2.62186238673796 
+#> objective: 559.521077854092 
+#> number of function evaluations: 177 
 # }
 ```

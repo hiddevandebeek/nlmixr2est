@@ -47,6 +47,7 @@ nlsControl(
   literalFix = TRUE,
   returnNls = FALSE,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   eventSens = c("jump", "fd"),
   linCmtSensCarry = c("auto", "none"),
   calcTables = TRUE,
@@ -350,6 +351,16 @@ nlsControl(
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
 
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is: a residual
+  variance of 0 is taken as 1 and a tiny one is floored, as the FOCEi
+  likelihood always has, for every endpoint and estimation method.
+  \`"legacy"\` keeps each method's earlier handling (for example a
+  \`dnorm()\` endpoint's unguarded variance, or rxode2ll's
+  \`llikNorm()\` in the nlm family).
+
 - eventSens:
 
   Controls how dosing/event-parameter (\`alag\`, \`F\`, \`rate\`,
@@ -403,7 +414,9 @@ nlsControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - sigdigTable:
 

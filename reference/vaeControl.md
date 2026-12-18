@@ -62,6 +62,7 @@ vaeControl(
   literalFix = TRUE,
   literalFixRes = TRUE,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   calcTables = TRUE,
   compress = FALSE,
   adjObf = TRUE,
@@ -86,6 +87,16 @@ vaeControl(
   eventSens = c("jump", "fd"),
   rxControl = NULL,
   ...,
+  covSaNBurn = 100L,
+  covSaNEm = 100L,
+  covSaNCov = 500L,
+  covSaSeed = 99L,
+  covSaWarmStart = TRUE,
+  covSaAutoStop = TRUE,
+  covImpNIter = 1L,
+  covImpIsample = 300L,
+  covImpSeed = 42L,
+  covImpCrossLegs = 2L,
   corWarn = 0.95,
   thetaBoundWarn = 1e-04,
   condWarn = 1000
@@ -706,6 +717,14 @@ vaeControl(
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
 
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is, as every
+  other estimation method does: a residual variance of 0 is taken as 1
+  and a tiny one is floored. \`"legacy"\` is the rule of earlier
+  versions, which takes a zero prediction as 1 in the proportional term.
+
 - calcTables:
 
   This boolean is to determine if the foceiFit will calculate tables. By
@@ -925,6 +944,23 @@ vaeControl(
 - ...:
 
   Other arguments to control SAEM.
+
+- covSaNBurn, covSaNEm, covSaNCov, covSaSeed, covSaWarmStart,
+  covSaAutoStop:
+
+  options of an `"sa"` covariance computed after the fit
+  (`covMethod = "sa"`, or an `"sa"` listed in `covFallback`): the
+  `nBurn`, `nEm`, `nSaCov`, `seed`, `warmStart` and `saCovAutoStop` of
+  [`saControl()`](https://nlmixr2.github.io/nlmixr2est/reference/saControl.md),
+  with the same defaults.
+
+- covImpNIter, covImpIsample, covImpSeed, covImpCrossLegs:
+
+  options of an `"imp"` covariance computed after the fit
+  (`covMethod = "imp"`, or an `"imp"` listed in `covFallback`): the
+  `nIter`, `isample`, `impSeed` and `covCrossLegs` of
+  [`impCovControl()`](https://nlmixr2.github.io/nlmixr2est/reference/impCovControl.md),
+  with the same defaults.
 
 - corWarn:
 

@@ -163,6 +163,9 @@ fbviControl()
 #> $addProp
 #> [1] "combined2"
 #> 
+#> $propZero
+#> [1] "focei"
+#> 
 #> $calcTables
 #> [1] TRUE
 #> 
@@ -726,6 +729,12 @@ fbviControl()
 #> NULL
 #> 
 #> $lsodaSensBlock
+#> [1] FALSE
+#> 
+#> $band
+#> [1] "auto"
+#> 
+#> $ssReset
 #> [1] FALSE
 #> 
 #> attr(,"class")

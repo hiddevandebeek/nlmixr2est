@@ -18,6 +18,7 @@ npagControl(
   dfScan = -1L,
   cores = NULL,
   rhoend = 1e-04,
+  nonMuThetaOpt = c("newton", "bobyqa"),
   gamma,
   df,
   ...
@@ -75,17 +76,13 @@ npagControl(
   how to estimate non-mu structural fixed-effect parameters (a theta
   with no eta, e.g. \`ke \<- exp(tke)\`; npag's grid otherwise covers
   only mu-referenced and residual/likelihood parameters). \`FALSE\`
-  (default) optimizes them directly as "regressors" in the residual step
-  – \`bobyqa\` moves them alongside the residual parameters, re-deriving
-  the posterior-mean etas each candidate (so the eta grid cannot
-  stale-absorb the structural shift) – which identifies them well (e.g.
-  recovering a clearance from a poor start). Not available for mix()
-  models (the ELS step is not mixture-aware; component parameters are
-  held). \`TRUE\` instead uses the saem-style mu-expansion: inject a
-  pseudo-eta (\`ke \<- exp(tke + eta.tke)\`), grid-estimate, and recover
-  it as a fixed effect at finalization (support-mean folded into the
-  theta, injected random effect collapsed). The regressor default
-  usually identifies these parameters more sharply than the grid.
+  (default) estimates them directly as "regressors" (see
+  \`nonMuThetaOpt\`). \`TRUE\` instead uses the saem-style mu-expansion:
+  inject a pseudo-eta (\`ke \<- exp(tke + eta.tke)\`), grid-estimate,
+  and recover it as a fixed effect at finalization (support-mean folded
+  into the theta, injected random effect collapsed). The regressor
+  default usually identifies these parameters more sharply than the
+  grid.
 
 - gridWidth:
 
@@ -128,6 +125,20 @@ npagControl(
   \`10^(-sigdig)\` at \`sigdig = 4\` (npag has no \`sigdig\`, so this is
   not derived from it).
 
+- nonMuThetaOpt:
+
+  How the structural "regressor" thetas (non-mu, no eta) are fit against
+  the marginal likelihood with the support held. \`"newton"\` (default)
+  takes one step-halved Newton step per cycle from exact theta
+  sensitivities (event jump sensitivities for
+  \`alag\`/\`F\`/\`rate\`/\`dur\`), together with the residual thetas
+  that have them; \`"bobyqa"\` optimizes them with the residual thetas
+  on the extended-least-squares objective, re-deriving the
+  posterior-mean etas at each candidate. A \`mix()\` model's component
+  parameters take the Newton step too (its proportions keep their own
+  update); models where a regressor has no theta sensitivity (e.g. a
+  mu-referenced covariate coefficient) use \`"bobyqa"\`.
+
 - gamma, df:
 
   Declared only so they are REJECTED rather than partially matched.
@@ -146,7 +157,8 @@ npagControl(
   proposal density that a nonparametric engine never builds, so passing
   one is an error rather than a silent no-op. Where an np control does
   the job the message names it (\`nIter\` -\> \`cycles\`, \`ctol\` -\>
-  \`rhoend\`).
+  \`rhoend\`). The `"imp"`/`"sa"` covariance computed after the fit is
+  tuned with the \`covImp\*\`/\`covSa\*\` options of \[foceiControl()\].
 
   Note \`gamma\` is NOT \`gammaOptimize\`: \`gamma\` is impmap's
   proposal-variance inflation (NONMEM \`ISCALE\`), while
@@ -249,6 +261,9 @@ npagControl()
 #> 
 #> $covMethodDeferred
 #> [1] NA
+#> 
+#> $covMethodExplicit
+#> [1] TRUE
 #> 
 #> $covSolveTol
 #> NULL
@@ -462,14 +477,14 @@ npagControl()
 #>     if (isTRUE(control$bobyqaStationary) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaStationary(fn, lower, upper, .ctl, .ret, 
 #>             tol = .tol, record = control$outerRecord, hold = control$outerHold)
 #>     }
 #>     if (isTRUE(control$scaleAdapt > 0L) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaAdapt(fn, lower, upper, .ctl, .ret, tol = .tol, 
 #>             maxLeg = control$scaleAdapt, record = control$outerRecord, 
 #>             hold = control$outerHold)
@@ -480,7 +495,7 @@ npagControl()
 #>     .ret$value <- .ret$fval
 #>     .ret
 #> }
-#> <bytecode: 0x5bacae1fe790>
+#> <bytecode: 0x55992a749e38>
 #> <environment: namespace:nlmixr2est>
 #> 
 #> $rhobeg
@@ -585,6 +600,9 @@ npagControl()
 #> $outerTrustRestarts
 #> [1] 3
 #> 
+#> $outerTrustHybridEvery
+#> [1] 5
+#> 
 #> $abstol
 #> [1] 0.001
 #> 
@@ -663,10 +681,25 @@ npagControl()
 #> $outerOptTxt
 #> [1] "bobyqa"
 #> 
+#> $outerOptGradient
+#> [1] FALSE
+#> 
+#> $outerOptBounded
+#> [1] TRUE
+#> 
+#> $outerOptFallback
+#> [1] "bobyqa"
+#> 
 #> $outerOptDefault
 #> [1] TRUE
 #> 
 #> $relTolDefault
+#> [1] TRUE
+#> 
+#> $covGradDefault
+#> [1] TRUE
+#> 
+#> $sensPruneDefault
 #> [1] TRUE
 #> 
 #> $rmatNorm
@@ -721,6 +754,9 @@ npagControl()
 #> [1] 4
 #> 
 #> $finalEtaTol
+#> [1] 1
+#> 
+#> $etaPriorWeight
 #> [1] 1
 #> 
 #> $aboveStartTol
@@ -812,6 +848,9 @@ npagControl()
 #> 
 #> $addProp
 #> [1] "combined2"
+#> 
+#> $propZero
+#> [1] "focei"
 #> 
 #> $badSolveObjfAdj
 #> [1] 100
@@ -1320,6 +1359,12 @@ npagControl()
 #> $lsodaSensBlock
 #> [1] FALSE
 #> 
+#> $band
+#> [1] "auto"
+#> 
+#> $ssReset
+#> [1] FALSE
+#> 
 #> attr(,"class")
 #> [1] "rxControl"
 #> attr(,"nlmixr2estSigdigTol")
@@ -1405,6 +1450,18 @@ npagControl()
 #> $agqCenter
 #> [1] "mode"
 #> 
+#> $agqCheck
+#> [1] FALSE
+#> 
+#> $agqCheckTol
+#> [1] 0.1
+#> 
+#> $agqRefine
+#> [1] FALSE
+#> 
+#> $agqRefineMax
+#> [1] 9
+#> 
 #> $sensMethod
 #> [1] "default"
 #> 
@@ -1423,11 +1480,44 @@ npagControl()
 #> $atolCheck
 #> [1] TRUE
 #> 
+#> $adjointGrad
+#> [1] FALSE
+#> 
 #> $zeroTheta
 #> [1] 0.001
 #> 
 #> $zeroThetaStep
 #> [1] 100
+#> 
+#> $covSaNBurn
+#> [1] 100
+#> 
+#> $covSaNEm
+#> [1] 100
+#> 
+#> $covSaNCov
+#> [1] 500
+#> 
+#> $covSaSeed
+#> [1] 99
+#> 
+#> $covSaWarmStart
+#> [1] TRUE
+#> 
+#> $covSaAutoStop
+#> [1] TRUE
+#> 
+#> $covImpNIter
+#> [1] 1
+#> 
+#> $covImpIsample
+#> [1] 300
+#> 
+#> $covImpSeed
+#> [1] 42
+#> 
+#> $covImpCrossLegs
+#> [1] 2
 #> 
 #> $impCov
 #> [1] TRUE
@@ -1510,11 +1600,11 @@ npagControl()
 #> $sirSample
 #> [1] 30
 #> 
-#> $combSens
-#> [1] TRUE
-#> 
 #> $covNewtonWarn
 #> [1] 1
+#> 
+#> $covCrossLegs
+#> [1] 2
 #> 
 #> $est
 #> [1] "npag"
@@ -1539,6 +1629,9 @@ npagControl()
 #> 
 #> $muExpand
 #> [1] FALSE
+#> 
+#> $nonMuThetaOpt
+#> [1] "newton"
 #> 
 #> $gridWidth
 #> [1] 4

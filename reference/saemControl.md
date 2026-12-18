@@ -42,6 +42,7 @@ saemControl(
   covFull = TRUE,
   covNewtonWarn = 1,
   nSaCov = 500L,
+  nmcCov = 0L,
   calcTables = TRUE,
   logLik = FALSE,
   nnodesGq = 3,
@@ -85,10 +86,11 @@ saemControl(
   mixProbPriorN = 20,
   mixSampleMethod = c("parallel", "msaem"),
   nonMuTheta = c("regress", "eta"),
-  nonMuThetaOpt = c("newuoa", "optimize", "nelderMead"),
+  nonMuThetaOpt = c("newton", "nelderMead", "newuoa", "optimize"),
   nonMuThetaSweeps = 2L,
-  nonMuThetaMaxEval = 25L,
-  nonMuThetaTol = .Machine$double.eps^0.25,
+  nonMuThetaMaxEval = 20L,
+  nonMuThetaTol = 1e-04,
+  nonMuThetaStart = c("all", "half"),
   nonMuThetaEvery = 1L,
   muNonCentered = FALSE,
   omegaNonCentered = FALSE,
@@ -101,12 +103,18 @@ saemControl(
   ebe = c("mode", "saem"),
   ebeMaxEval = 200L,
   ebeTol = NULL,
-  burnRtol = 1e-04,
+  burnRtol = NA,
   etaMat = NULL,
   ...,
+  covImpNIter = 1L,
+  covImpIsample = 300L,
+  covImpSeed = 42L,
+  covImpCrossLegs = 2L,
   corWarn = 0.95,
   thetaBoundWarn = 1e-04,
-  condWarn = 1000
+  condWarn = 1000,
+  nmcEm = NULL,
+  priorMethod = c("auto", "general", "nwpri", "tnpri", "none")
 )
 ```
 
@@ -219,11 +227,14 @@ saemControl(
 - nmc:
 
   Number of Markov Chains. The default `"auto"` uses 3 chains for 25
-  subjects or fewer (or when residual parameters are sampled through
-  temporary etas), 1 for 50 subjects or more whose median number of
-  observations is 6 or more, and 2 otherwise. More chains make the MC
-  integration more accurate at the cost of more computation. In Monolix
-  this is equivalent to `L`.
+  subjects or fewer, sparse sampling (see
+  [`rxode2::rxSparseRich()`](https://nlmixr2.github.io/rxode2/reference/rxSparseRich.html);
+  the sparsest endpoint decides), a `mix()` model or residual parameters
+  sampled through temporary etas, 1 for 50 or more richly sampled
+  subjects, and 2 otherwise. `"monolix"` uses Monolix's automatic rule,
+  `ceiling(50 / N)` chains for `N` subjects. A number fixes the chain
+  count. More chains make the MC integration more accurate at the cost
+  of more computation. In Monolix this is equivalent to `L`.
 
 - nu:
 
@@ -406,6 +417,13 @@ saemControl(
   (parameters frozen) and only resimulate the individual parameters to
   build the observed Fisher information; a larger value gives a less
   noisy covariance. Ignored by other covariance methods.
+
+- nmcCov:
+
+  Number of Markov chains in the `covMethod="sa"` covariance phase. `0`
+  (default) keeps the `nmc` estimation chains; a larger value adds
+  chains for that phase only, started from the estimation chains. Not
+  used by mixture or general-likelihood models.
 
 - calcTables:
 
@@ -640,10 +658,19 @@ saemControl(
   the system to a linear compartment model. Therefore, by default this
   is \`TRUE\`.
 
-  It also fits a multiplicative 0/1 covariate effect, \`exp(tcl +
-  eta.cl) \* (1 + clSex\*SEX)\`, as the equivalent mu-referenced
-  \`exp(tcl + eta.cl + log(1 + clSex)\*SEX)\` and reports \`clSex\`
-  (mu5; every mu-referenced method).
+  Every mu-referenced method (not with \`fast = TRUE\`) also fits these
+  forms as their mu-referenced equivalents, also when written over
+  several lines, and reports the parameters as written:
+
+  \* mu5: \`exp(tcl + eta.cl) \* (1 + clSex\*SEX)\` (0/1 \`SEX\`) as
+  \`exp(tcl + eta.cl + log(1 + clSex)\*SEX)\`;
+
+  \* mu6: \`exp(tcl + eta.cl) \* (WT/70)^clWt\` as \`exp(tcl + eta.cl +
+  clWt\*log(WT/70))\`;
+
+  \* mu7: \`tcl \* exp(eta.cl)\` as \`exp(log(tcl) + eta.cl)\`
+  (\`-exp(log(-tcl) + eta.cl)\` when \`tcl\` is negative; refused when
+  finite bounds straddle 0).
 
 - handleUninformativeEtas:
 
@@ -812,15 +839,20 @@ saemControl(
 
 - nonMuThetaOpt:
 
-  Optimizer for the \`nonMuTheta="regress"\` refinement. \`"newuoa"\`
-  (default) and \`"nelderMead"\` each run one clamped multivariate
-  optimization over all free \`phi0\` coordinates under the
-  \`nonMuThetaMaxEval\` evaluation budget; \`"optimize"\` is the
-  historic coordinate descent with R's golden-section \`optimize()\`.
-  When the non-mu thetas drive the ODE, every objective evaluation is a
-  full re-solve, so this refinement can dominate the run time; the
-  multivariate options spend a much smaller fixed budget and account for
-  the coupling between coordinates that coordinate descent cannot see.
+  Optimizer for the \`nonMuTheta="regress"\` refinement. \`"newton"\`
+  (default) takes one step-halved Newton step from exact sensitivities
+  of the model (Gauss-Newton information for Gaussian endpoints, BHHH
+  for general likelihoods); models it cannot differentiate use
+  \`"nelderMead"\` (bobyqa for general-likelihood fits) instead, as the
+  fit's M-step note in \`\$runInfo\` reports. Normal-model \`mix()\`
+  fits do not regress their non-mu thetas; they keep the stochastic
+  update. \`"nelderMead"\` (Monolix's derivative-free search and
+  settings) and \`"newuoa"\` each run one optimization over all free
+  \`phi0\` coordinates under the \`nonMuThetaMaxEval\` budget, so they
+  move \`phi0\` toward the optimum rather than reaching it; \`"newuoa"\`
+  needs at least two free coordinates, otherwise \`"optimize"\` is used.
+  \`"optimize"\` is coordinate descent with R's golden-section
+  \`optimize()\`.
 
 - nonMuThetaSweeps:
 
@@ -829,17 +861,27 @@ saemControl(
 
 - nonMuThetaMaxEval:
 
-  Objective-evaluation budget of one refinement for
-  \`nonMuThetaOpt="newuoa"\` or \`"nelderMead"\` (default 25); 0 means
-  ten evaluations per free non-mu theta instead. \`"newuoa"\` needs
-  \`2n+3\` evaluations to build its first quadratic model, and is raised
-  to that when the budget is smaller.
+  Objective-evaluation budget of one refinement per free non-mu theta
+  (default 20, Monolix's 20 x number of parameters), used by
+  \`nonMuThetaOpt="nelderMead"\`, \`"newuoa"\` and the
+  general-likelihood bobyqa refinement. \`newuoa\` and bobyqa spend
+  \`2n+1\` evaluations on their first quadratic model, so their budget
+  is never below 20 per free non-mu theta. For \`"newton"\` it caps the
+  step-halving evaluations.
 
 - nonMuThetaTol:
 
   Convergence tolerance of the \`nonMuTheta="regress"\` refinement
-  (\`newuoa\`'s \`rhoend\`, the nelder-mead relative objective
-  tolerance, or the \`optimize()\` \`tol\`).
+  (default \`1e-4\`): the absolute objective tolerance of
+  \`"nelderMead"\`, \`newuoa\`'s \`rhoend\`, or the \`optimize()\`
+  \`tol\`.
+
+- nonMuThetaStart:
+
+  When the \`nonMuTheta="regress"\` refinement starts: \`"all"\`
+  (default) refines from the first iteration, in every phase; \`"half"\`
+  starts at half of \`nBurn + nEm\`, as before, with \`phi0\` updated
+  stochastically until then.
 
 - nonMuThetaEvery:
 
@@ -875,13 +917,14 @@ saemControl(
 - phi1ThetaMaxEval:
 
   Objective-evaluation budget (bobyqa's \`maxfun\`) of one
-  general-likelihood phi1 (mu-referenced theta) refinement (default 50).
-  Applies only when the fit has a general-likelihood (\`ll()\`/\`t()\`/
-  \`cauchy()\`) endpoint; ignored otherwise. Each evaluation solves the
-  FOCEi-style phi1-inner sensitivity model across every chain-replicated
-  row, so it is the dominant per-iteration cost while this refinement is
-  active – larger than \`nonMuThetaMaxEval\`'s default because the
-  objective is also more expensive per call.
+  general-likelihood phi1 (mu-referenced theta) refinement (default 50,
+  and never below 20 per free coordinate). Applies only when the fit has
+  a general-likelihood (\`ll()\`/\`t()\`/ \`cauchy()\`) endpoint;
+  ignored otherwise. Each evaluation solves the FOCEi-style phi1-inner
+  sensitivity model across every chain-replicated row, so it is the
+  dominant per-iteration cost while this refinement is active – larger
+  than \`nonMuThetaMaxEval\`'s default because the objective is also
+  more expensive per call.
 
 - phi1ThetaEvery:
 
@@ -949,9 +992,12 @@ saemControl(
 
   Relative ODE tolerance of the burn-in (\`nBurn\`) solves; the absolute
   tolerance is loosened by the same factor. The EM phase, the covariance
-  and everything after run at the \`rxControl()\` tolerance. \`NULL\` or
-  a value at or below the \`rxControl()\` \`rtol\` keeps the burn-in at
-  the full tolerance.
+  and everything after run at the \`rxControl()\` tolerance. \`NA\`
+  (default) uses \`10^(-sigdig - 1)\` (\`sigdig\` floored at 2, so never
+  looser than \`1e-3\`), or \`1e-4\` when \`sigdig\` is unset. Any value
+  is raised to at least \`10\` times the \`rxControl()\` \`rtol\`
+  (capped at \`0.1\`), so the burn-in always solves looser than the EM
+  phase; \`NULL\` keeps the burn-in at the full tolerance.
 
 - etaMat:
 
@@ -964,6 +1010,14 @@ saemControl(
 - ...:
 
   Other arguments to control SAEM.
+
+- covImpNIter, covImpIsample, covImpSeed, covImpCrossLegs:
+
+  options of an `"imp"` covariance computed after the fit
+  (`covMethod = "imp"`, or an `"imp"` listed in `covFallback`): the
+  `nIter`, `isample`, `impSeed` and `covCrossLegs` of
+  [`impCovControl()`](https://nlmixr2.github.io/nlmixr2est/reference/impCovControl.md),
+  with the same defaults.
 
 - corWarn:
 
@@ -982,6 +1036,43 @@ saemControl(
 
   warn when the condition number of the covariance's correlation matrix
   exceeds this; `NA` or `Inf` turns the warning off.
+
+- nmcEm:
+
+  Number of Markov chains kept after the burn-in: the burn-in runs
+  \`nmc\` chains, then the EM phase and any \`"sa"\` covariance phase
+  keep the first \`nmcEm\`. \`NULL\` (default) keeps \`nmc\`. Must not
+  exceed a numeric \`nmc\`; with \`"auto"\` or \`"monolix"\` it is
+  capped at the chain count chosen for the data. Ignored for mixture
+  models.
+
+- priorMethod:
+
+  Which of the shared prior kernel's three omega conventions
+  (nlmixr2/rxode2#1270) to evaluate an `ini({})` `prior()` under –
+  `"general"` (textbook Bayesian), `"nwpri"` (NONMEM's own
+  `$PRIOR NWPRI`), or `"tnpri"` (the Monolix/NONMEM-own-estimation
+  joint-normal convention on omega). The default, `"auto"`, reads the
+  convention off what the model's own `ini({})` actually wrote (an
+  `invWishart()` degrees-of- freedom prior on an omega block means
+  `"nwpri"`; a normal prior directly on an omega element means
+  `"tnpri"`; anything else, including a
+  [`dcauchy()`](https://rdrr.io/r/stats/Cauchy.html) prior, means
+  `"general"`) – deliberately never a fixed default, since the identical
+  `invWishart(nu)` syntax means a different number under `"general"` and
+  `"nwpri"`. Setting this explicitly forces that convention regardless
+  of what auto-detection would have picked, and errors before any
+  estimation starts if the model's priors are not representable under it
+  (e.g. `priorMethod="tnpri"` on a model with an `invWishart()` prior).
+  Ignored when the model has no prior at all.
+
+  `"none"` builds no prior specification: the `ini({})` priors stay on
+  the model but are not evaluated, so the objective is the plain
+  (unpenalized) likelihood. It exists for callers that handled the
+  priors somewhere else and only finalize through this control – a
+  sampler that already drew from the posterior, say – where building a
+  specification would at best be unused and at worst refuse a prior this
+  kernel cannot evaluate but the caller could.
 
 ## Value
 

@@ -21,6 +21,7 @@ npbControl(
   muExpand = FALSE,
   cores = NULL,
   rhoend = 1e-04,
+  nonMuThetaOpt = c("newton", "bobyqa"),
   gamma,
   df,
   ...
@@ -107,6 +108,20 @@ npbControl(
   \`sigdig = 4\` (npb has no \`sigdig\`, so this is not derived from
   it).
 
+- nonMuThetaOpt:
+
+  How the structural "regressor" thetas (non-mu, no eta) are fit against
+  the marginal likelihood with the support held. \`"newton"\` (default)
+  takes one step-halved Newton step per cycle from exact theta
+  sensitivities (event jump sensitivities for
+  \`alag\`/\`F\`/\`rate\`/\`dur\`), together with the residual thetas
+  that have them; \`"bobyqa"\` optimizes them with the residual thetas
+  on the extended-least-squares objective, re-deriving the
+  posterior-mean etas at each candidate. A \`mix()\` model's component
+  parameters take the Newton step too (its proportions keep their own
+  update); models where a regressor has no theta sensitivity (e.g. a
+  mu-referenced covariate coefficient) use \`"bobyqa"\`.
+
 - gamma, df:
 
   Declared only so they are REJECTED rather than partially matched.
@@ -122,6 +137,8 @@ npbControl(
   \*\*rejected\*\* rather than accepted – see \[npagControl()\] – as are
   \`cycles\` and \`gammaOptimize\`, which this signature carries but
   \`npb\` does not use. \`impSeed\` is rejected pointing at \`seed\`.
+  The `"imp"`/`"sa"` covariance computed after the fit is tuned with the
+  \`covImp\*\`/\`covSa\*\` options of \[foceiControl()\].
 
 ## Value
 
@@ -203,6 +220,9 @@ npbControl()
 #> 
 #> $covMethodDeferred
 #> [1] NA
+#> 
+#> $covMethodExplicit
+#> [1] TRUE
 #> 
 #> $covSolveTol
 #> NULL
@@ -416,14 +436,14 @@ npbControl()
 #>     if (isTRUE(control$bobyqaStationary) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaStationary(fn, lower, upper, .ctl, .ret, 
 #>             tol = .tol, record = control$outerRecord, hold = control$outerHold)
 #>     }
 #>     if (isTRUE(control$scaleAdapt > 0L) && !is.null(.ctl$rhobeg)) {
 #>         .tol <- if (is.null(control$sigdig)) 
 #>             0.01
-#>         else 10^(1 - control$sigdig)
+#>         else 10^(1 - .sigdigTol(control$sigdig))
 #>         .ret <- .bobyqaAdapt(fn, lower, upper, .ctl, .ret, tol = .tol, 
 #>             maxLeg = control$scaleAdapt, record = control$outerRecord, 
 #>             hold = control$outerHold)
@@ -434,7 +454,7 @@ npbControl()
 #>     .ret$value <- .ret$fval
 #>     .ret
 #> }
-#> <bytecode: 0x5bacae1fe790>
+#> <bytecode: 0x55992a749e38>
 #> <environment: namespace:nlmixr2est>
 #> 
 #> $rhobeg
@@ -539,6 +559,9 @@ npbControl()
 #> $outerTrustRestarts
 #> [1] 3
 #> 
+#> $outerTrustHybridEvery
+#> [1] 5
+#> 
 #> $abstol
 #> [1] 0.001
 #> 
@@ -617,10 +640,25 @@ npbControl()
 #> $outerOptTxt
 #> [1] "bobyqa"
 #> 
+#> $outerOptGradient
+#> [1] FALSE
+#> 
+#> $outerOptBounded
+#> [1] TRUE
+#> 
+#> $outerOptFallback
+#> [1] "bobyqa"
+#> 
 #> $outerOptDefault
 #> [1] TRUE
 #> 
 #> $relTolDefault
+#> [1] TRUE
+#> 
+#> $covGradDefault
+#> [1] TRUE
+#> 
+#> $sensPruneDefault
 #> [1] TRUE
 #> 
 #> $rmatNorm
@@ -675,6 +713,9 @@ npbControl()
 #> [1] 4
 #> 
 #> $finalEtaTol
+#> [1] 1
+#> 
+#> $etaPriorWeight
 #> [1] 1
 #> 
 #> $aboveStartTol
@@ -766,6 +807,9 @@ npbControl()
 #> 
 #> $addProp
 #> [1] "combined2"
+#> 
+#> $propZero
+#> [1] "focei"
 #> 
 #> $badSolveObjfAdj
 #> [1] 100
@@ -1274,6 +1318,12 @@ npbControl()
 #> $lsodaSensBlock
 #> [1] FALSE
 #> 
+#> $band
+#> [1] "auto"
+#> 
+#> $ssReset
+#> [1] FALSE
+#> 
 #> attr(,"class")
 #> [1] "rxControl"
 #> attr(,"nlmixr2estSigdigTol")
@@ -1359,6 +1409,18 @@ npbControl()
 #> $agqCenter
 #> [1] "mode"
 #> 
+#> $agqCheck
+#> [1] FALSE
+#> 
+#> $agqCheckTol
+#> [1] 0.1
+#> 
+#> $agqRefine
+#> [1] FALSE
+#> 
+#> $agqRefineMax
+#> [1] 9
+#> 
 #> $sensMethod
 #> [1] "default"
 #> 
@@ -1377,11 +1439,44 @@ npbControl()
 #> $atolCheck
 #> [1] TRUE
 #> 
+#> $adjointGrad
+#> [1] FALSE
+#> 
 #> $zeroTheta
 #> [1] 0.001
 #> 
 #> $zeroThetaStep
 #> [1] 100
+#> 
+#> $covSaNBurn
+#> [1] 100
+#> 
+#> $covSaNEm
+#> [1] 100
+#> 
+#> $covSaNCov
+#> [1] 500
+#> 
+#> $covSaSeed
+#> [1] 99
+#> 
+#> $covSaWarmStart
+#> [1] TRUE
+#> 
+#> $covSaAutoStop
+#> [1] TRUE
+#> 
+#> $covImpNIter
+#> [1] 1
+#> 
+#> $covImpIsample
+#> [1] 300
+#> 
+#> $covImpSeed
+#> [1] 42
+#> 
+#> $covImpCrossLegs
+#> [1] 2
 #> 
 #> $impCov
 #> [1] TRUE
@@ -1464,11 +1559,11 @@ npbControl()
 #> $sirSample
 #> [1] 30
 #> 
-#> $combSens
-#> [1] TRUE
-#> 
 #> $covNewtonWarn
 #> [1] 1
+#> 
+#> $covCrossLegs
+#> [1] 2
 #> 
 #> $est
 #> [1] "npb"
@@ -1490,6 +1585,9 @@ npbControl()
 #> 
 #> $muExpand
 #> [1] FALSE
+#> 
+#> $nonMuThetaOpt
+#> [1] "newton"
 #> 
 #> $alpha
 #> [1] 1

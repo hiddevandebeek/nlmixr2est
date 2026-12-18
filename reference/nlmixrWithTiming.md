@@ -75,7 +75,6 @@ fit <- nlmixr(one.cmt, theo_sd, est="saem")
 #> ℹ calculate uninformed etas
 #> ℹ done
 #> Calculating covariance matrix
-#> Calculating covariance matrix
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of saem model...
 #> ✔ done
@@ -88,8 +87,8 @@ fit <- nlmixr(one.cmt, theo_sd, est="saem")
 #> → Calculating residuals/tables
 #> ✔ done
 #> → compress origData in nlmixr2 object, save 6584
-#> → compress parHistData in nlmixr2 object, save 9560
-#> → compress phiM in nlmixr2 object, save 64384
+#> → compress parHistData in nlmixr2 object, save 9616
+#> → compress phiM in nlmixr2 object, save 46776
 
 nlmixrWithTiming("time1", {
    Sys.sleep(1)
@@ -107,40 +106,36 @@ print(fit)
 #> 
 #> ── Time (sec $time): ──
 #> 
-#>              setup   optimize covariance preprocess configure     saem
-#> elapsed 0.09523468 2.9344e-05  0.5515221      0.078     0.196 1.613495
-#>         postprocess table compress     other time2 time1
-#> elapsed       0.252  0.06    0.079 0.7497192 1.002 1.001
+#>             setup   optimize covariance preprocess configure      saem
+#> elapsed 0.0762815 3.3674e-05  0.7054778      0.226     0.115 0.7455373
+#>         postprocess table compress   other time2 time1
+#> elapsed       0.153 0.054    0.059 1.08067 1.002 1.002
 #> 
 #> ── Population Parameters ($parFixed or $parFixedDf): ──
 #> 
 #>        Parameter  Est.     SE %RSE Back-transformed(95%CI) BSV(CV%) Shrink(SD)%
-#> tka              0.462  0.188 40.8       1.59 (1.10, 2.30)     70.3       1.89 
-#> tcl              0.983 0.0847 8.62       2.67 (2.26, 3.16)     27.3       4.88 
-#> tv         log V  3.45 0.0430 1.24       31.7 (29.1, 34.4)     13.4       9.35 
-#> add.sd           0.697 0.0468 6.72    0.697 (0.605, 0.789)                     
+#> tka              0.458  0.195 42.6       1.58 (1.08, 2.32)     71.1       2.32 
+#> tcl               1.01 0.0824 8.13       2.76 (2.35, 3.24)     26.3       3.06 
+#> tv         log V  3.45 0.0487 1.41       31.6 (28.7, 34.7)     14.2       11.4 
+#> add.sd           0.696 0.0500 7.18    0.696 (0.598, 0.794)                     
 #>  
 #>   Covariance Type ($covMethod): sa
 #>   Fixed parameter correlations in $cor
 #>   No correlations in between subject variability (BSV) matrix
 #>   Full BSV covariance ($omega) or correlation ($omegaR; diagonals=SDs) 
 #>   Distribution stats (mean/skewness/kurtosis/p-value) available in $shrink 
-#>   Information about run found ($runInfo):
-#>    • IWRES shrinkage is strongly negative; check the residual model 
-#>    • closed form: tka, tv; numerical (optimize): tcl 
-#>    • IWRES positively autocorrelated within subjects: Durbin-Watson 0.25 
 #>   Censoring ($censInformation): No censoring
 #> 
 #> ── Fit Data (object is a modified tibble): ──
 #> # A tibble: 132 × 18
-#>   ID     TIME    DV  PRED    RES IPRED    IRES   IWRES eta.ka eta.cl   eta.v
-#>   <fct> <dbl> <dbl> <dbl>  <dbl> <dbl>   <dbl>   <dbl>  <dbl>  <dbl>   <dbl>
-#> 1 1      0     0.74  0     0.74   0     0.74    1.06   0.0911 -0.452 -0.0847
-#> 2 1      0.25  2.84  3.22 -0.377  3.80 -0.961  -1.38   0.0911 -0.452 -0.0847
-#> 3 1      0.57  6.57  5.61  0.963  6.58 -0.0122 -0.0175 0.0911 -0.452 -0.0847
+#>   ID     TIME    DV  PRED    RES IPRED   IRES  IWRES eta.ka eta.cl   eta.v depot
+#>   <fct> <dbl> <dbl> <dbl>  <dbl> <dbl>  <dbl>  <dbl>  <dbl>  <dbl>   <dbl> <dbl>
+#> 1 1      0     0.74  0     0.74   0     0.74   1.06  0.0881 -0.472 -0.0860  320.
+#> 2 1      0.25  2.84  3.27 -0.432  3.84 -1.00  -1.44  0.0881 -0.472 -0.0860  208.
+#> 3 1      0.57  6.57  5.85  0.718  6.78 -0.214 -0.307 0.0881 -0.472 -0.0860  120.
 #> # ℹ 129 more rows
-#> # ℹ 7 more variables: depot <dbl>, central <dbl>, ka <dbl>, cl <dbl>, v <dbl>,
-#> #   tad <dbl>, dosenum <dbl>
+#> # ℹ 6 more variables: central <dbl>, ka <dbl>, cl <dbl>, v <dbl>, tad <dbl>,
+#> #   dosenum <dbl>
 
 # }
 ```

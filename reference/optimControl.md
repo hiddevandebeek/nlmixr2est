@@ -52,6 +52,7 @@ optimControl(
   stopFile = NULL,
   maxTime = NULL,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   eventSens = c("jump", "fd"),
   sensMethod = c("default", "forward"),
   calcTables = TRUE,
@@ -355,6 +356,16 @@ optimControl(
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
 
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is: a residual
+  variance of 0 is taken as 1 and a tiny one is floored, as the FOCEi
+  likelihood always has, for every endpoint and estimation method.
+  \`"legacy"\` keeps each method's earlier handling (for example a
+  \`dnorm()\` endpoint's unguarded variance, or rxode2ll's
+  \`llikNorm()\` in the nlm family).
+
 - eventSens:
 
   Controls how dosing/event-parameter (\`alag\`, \`F\`, \`rate\`,
@@ -418,7 +429,9 @@ optimControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - sigdigTable:
 
@@ -530,10 +543,10 @@ fit2
 #> 
 #> ── Time (sec value$time): ──
 #> 
-#>             setup  optimize covariance preprocess postprocess table compress
-#> elapsed 0.1250328 0.2111848 1.7136e-05      0.074       0.008 0.024    0.001
+#>              setup optimize covariance preprocess postprocess table compress
+#> elapsed 0.08497117 0.141324 1.8202e-05       0.06       0.007 0.021    0.001
 #>              other
-#> elapsed 0.09876525
+#> elapsed 0.08768662
 #> 
 #> ── (value$parFixed or value$parFixedDf): ──
 #> 

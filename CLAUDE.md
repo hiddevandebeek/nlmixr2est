@@ -200,20 +200,46 @@ thread.
   to the shared engine in between.
 
 **Truncated-normal draws – `src/truncNorm.h`.** A truncated-normal draw
-(SAEM’s censored-DV data augmentation, `saem.cpp`’s `simCensDv()`;
-CWRES’s censored-observation simulation, `censResid.h`’s `truncnorm()`)
-should use `rxTruncNorm(l, u)` (`src/truncNorm.h`), NOT a plain
-inverse-CDF draw (`qnorm(pnorm(l) + u*(pnorm(u)-pnorm(l)))`) – the
-inverse-CDF form loses precision catastrophically once `l`/`u` are more
-than a few SDs from 0, which is exactly the regime a censored (BQL)
+(SAEM’s censored-DV data augmentation, `saem.cpp`‘s `simCensDv()`; the
+residual tables’ censored-observation simulation, `censResid.cpp`’s
+`censResidDraw()`) should use `rxTruncNorm(l, u)` (`src/truncNorm.h`),
+NOT a plain inverse-CDF draw (`qnorm(pnorm(l) + u*(pnorm(u)-pnorm(l)))`)
+– the inverse-CDF form loses precision catastrophically once `l`/`u` are
+more than a few SDs from 0, which is exactly the regime a censored (BQL)
 observation’s bound often sits in. `rxTruncNorm()` ports rxode2’s
 `rxRmvn` machinery (`rxthreefry.cpp`’s `ntail`/`tn`/`trandn`, Botev
-(2015) minimax tilting – the same algorithm that backs `censResid.h`’s
-`truncnorm()` for CWRES) onto this package’s own `rxNormEng`/`rxUnifEng`
-engine instead of a raw `sitmo::threefry&` reference this package has no
-access to, so it stays thread-safe and reproducible under a fit’s seed
-without a round-trip through R’s SEXP/PROTECT machinery (unsafe to call
-from a non-main thread) that `rxRmvn`’s R-facing entry point requires.
+(2015) minimax tilting – the same algorithm behind
+[`rxode2::rxRmvn()`](https://nlmixr2.github.io/rxode2/reference/rxRmvn.html))
+onto this package’s own `rxNormEng`/`rxUnifEng` engine instead of a raw
+`sitmo::threefry&` reference this package has no access to, so it stays
+thread-safe and reproducible under a fit’s seed without a round-trip
+through R’s SEXP/PROTECT machinery (unsafe to call from a non-main
+thread) that `rxRmvn`’s R-facing entry point requires.
+
+### No R API on a worker thread – set a flag, report after the join
+
+Code that a worker thread (OpenMP region, `nmParallel*`, rxode2’s
+parallel solve) can reach must not call R: no
+`Rcpp::stop`/`Rcpp::warning`/`Rf_error`, no `Rprintf`/`RSprintf`, no
+`R_CheckUserInterrupt`, no R RNG, no Rcpp object creation, and no
+`throw` escaping the region. Any of these can bring R down, often only
+once the kernel is moved into a parallel loop. Follow rxode2’s
+`ind->err` convention: the worker ORs bits into an `int` error flag (or
+bumps an atomic `op_focei.n*` counter), and the message is raised from
+those bits on the main thread after the region joins. Split such a
+kernel into an R-free core plus a main-thread report (`npCommon.cpp`’s
+`npBurkeCore()` / `npBurkeReport()`). Armadillo’s warnings print through
+`Rcpp::Rcerr`, so a file whose code runs on workers keeps
+`#define ARMA_WARN_LEVEL 1`.
+
+### Newton steps – `src/newtonStep.h`
+
+A ridge-damped Newton solve (`newtonRidgeSolve`), a ridged Cholesky
+(`newtonRidgeChol`), a backtracking step search (`newtonBacktrack`) and
+the inner eta-mode polish loop (`etaNewtonPolishLoop`) live in
+`src/newtonStep.h`; saem, imp, npag, npBurke, the omega penalty M-step
+and the inner polishes use them. A new Newton step uses these with its
+own `NewtonRidge` schedule instead of writing its own loop.
 
 ### Analytic outer gradient (`foceiControl(fast=TRUE)`)
 

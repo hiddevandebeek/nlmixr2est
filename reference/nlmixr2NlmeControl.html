@@ -94,6 +94,16 @@ is used as the `control` argument to the `nlme` function.</p>
 <span>  covMethod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"nlme"</span>, <span class="st">"analytic"</span>, <span class="st">"r,s"</span>, <span class="st">"r"</span>, <span class="st">"s"</span>, <span class="st">"sa"</span>, <span class="st">"imp"</span>, <span class="st">""</span><span class="op">)</span>,</span>
 <span>  covNewtonWarn <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  <span class="va">...</span>,</span>
+<span>  covSaNBurn <span class="op">=</span> <span class="fl">100L</span>,</span>
+<span>  covSaNEm <span class="op">=</span> <span class="fl">100L</span>,</span>
+<span>  covSaNCov <span class="op">=</span> <span class="fl">500L</span>,</span>
+<span>  covSaSeed <span class="op">=</span> <span class="fl">99L</span>,</span>
+<span>  covSaWarmStart <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  covSaAutoStop <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  covImpNIter <span class="op">=</span> <span class="fl">1L</span>,</span>
+<span>  covImpIsample <span class="op">=</span> <span class="fl">300L</span>,</span>
+<span>  covImpSeed <span class="op">=</span> <span class="fl">42L</span>,</span>
+<span>  covImpCrossLegs <span class="op">=</span> <span class="fl">2L</span>,</span>
 <span>  corWarn <span class="op">=</span> <span class="fl">0.95</span>,</span>
 <span>  thetaBoundWarn <span class="op">=</span> <span class="fl">1e-04</span>,</span>
 <span>  condWarn <span class="op">=</span> <span class="fl">1000</span></span>
@@ -142,6 +152,16 @@ is used as the `control` argument to the `nlme` function.</p>
 <span>  covMethod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"nlme"</span>, <span class="st">"analytic"</span>, <span class="st">"r,s"</span>, <span class="st">"r"</span>, <span class="st">"s"</span>, <span class="st">"sa"</span>, <span class="st">"imp"</span>, <span class="st">""</span><span class="op">)</span>,</span>
 <span>  covNewtonWarn <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  <span class="va">...</span>,</span>
+<span>  covSaNBurn <span class="op">=</span> <span class="fl">100L</span>,</span>
+<span>  covSaNEm <span class="op">=</span> <span class="fl">100L</span>,</span>
+<span>  covSaNCov <span class="op">=</span> <span class="fl">500L</span>,</span>
+<span>  covSaSeed <span class="op">=</span> <span class="fl">99L</span>,</span>
+<span>  covSaWarmStart <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  covSaAutoStop <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  covImpNIter <span class="op">=</span> <span class="fl">1L</span>,</span>
+<span>  covImpIsample <span class="op">=</span> <span class="fl">300L</span>,</span>
+<span>  covImpSeed <span class="op">=</span> <span class="fl">42L</span>,</span>
+<span>  covImpCrossLegs <span class="op">=</span> <span class="fl">2L</span>,</span>
 <span>  corWarn <span class="op">=</span> <span class="fl">0.95</span>,</span>
 <span>  thetaBoundWarn <span class="op">=</span> <span class="fl">1e-04</span>,</span>
 <span>  condWarn <span class="op">=</span> <span class="fl">1000</span></span>
@@ -402,7 +422,8 @@ this is the solve a <code>10^-sigdig</code> optimizer needs.  The sensitivity
 (<code>atolSens</code>/<code>rtolSens</code>) tolerances match the main solve; the
 steady-state (<code>ssAtol</code>/<code>ssRtol</code>) tolerances run one order looser.
 At the default <code>sigdig = 3</code> this is <code>atol = 1e-8</code>,
-<code>rtol = 1e-6</code>.</p></dd>
+<code>rtol = 1e-6</code>.  Every derived tolerance floors <code>sigdig</code> at 2, so
+a smaller value is solved and optimized as <code>sigdig = 2</code>.</p></dd>
 
 
 <dt id="arg-sigdigtable">sigdigTable<a class="anchor" aria-label="anchor" href="#arg-sigdigtable"></a></dt>
@@ -421,9 +442,9 @@ be mu-referenced are internally rewritten as mu-referenced
 covariates and restored after optimization. Mirrors
 <code>saemControl(muRefCovAlg=)</code>/<code>nlmeControl(muRefCovAlg=)</code>;
 for <code><a href="foceiControl.html">foceiControl()</a></code> only takes effect when
-<code>muModel != "none"</code>.  This includes mu5: a multiplicative 0/1
-covariate effect `exp(tcl + eta.cl) * (1 + clSex*SEX)` is fit as
-`exp(tcl + eta.cl + log(1 + clSex)*SEX)` and `clSex` is reported.</p></dd>
+<code>muModel != "none"</code>.  This includes the mu5/mu6/mu7 forms
+(`(1 + clSex*SEX)`, `(WT/70)^clWt` and `tcl*exp(eta.cl)`), see
+<code>saemControl(muRefCovAlg=)</code>.</p></dd>
 
 
 <dt id="arg-eventsens">eventSens<a class="anchor" aria-label="anchor" href="#arg-eventsens"></a></dt>
@@ -469,6 +490,22 @@ kept as `fit$covNewtonDecrement`.  Use `NA` or `Inf` to skip it.</p></dd>
    <code><a href="https://rdrr.io/r/stats/nlminb.html" class="external-link">nlminb</a></code> (apart from <code>trace</code> and <code>iter.max</code>
    mentioned above), where used (<code>eval.max</code> and those from
    <code>abs.tol</code> down).</p></dd>
+
+
+<dt id="arg-covsanburn-covsanem-covsancov-covsaseed-covsawarmstart-covsaautostop">covSaNBurn, covSaNEm, covSaNCov, covSaSeed, covSaWarmStart, covSaAutoStop<a class="anchor" aria-label="anchor" href="#arg-covsanburn-covsanem-covsancov-covsaseed-covsawarmstart-covsaautostop"></a></dt>
+<dd><p>options of an <code>"sa"</code> covariance computed after the fit
+(<code>covMethod = "sa"</code>, or an <code>"sa"</code> listed in
+<code>covFallback</code>): the <code>nBurn</code>, <code>nEm</code>, <code>nSaCov</code>,
+<code>seed</code>, <code>warmStart</code> and <code>saCovAutoStop</code> of
+<code><a href="saControl.html">saControl()</a></code>, with the same defaults.</p></dd>
+
+
+<dt id="arg-covimpniter-covimpisample-covimpseed-covimpcrosslegs">covImpNIter, covImpIsample, covImpSeed, covImpCrossLegs<a class="anchor" aria-label="anchor" href="#arg-covimpniter-covimpisample-covimpseed-covimpcrosslegs"></a></dt>
+<dd><p>options of an
+<code>"imp"</code> covariance computed after the fit (<code>covMethod = "imp"</code>,
+or an <code>"imp"</code> listed in <code>covFallback</code>): the <code>nIter</code>,
+<code>isample</code>, <code>impSeed</code> and <code>covCrossLegs</code> of
+<code><a href="impCovControl.html">impCovControl()</a></code>, with the same defaults.</p></dd>
 
 
 <dt id="arg-corwarn">corWarn<a class="anchor" aria-label="anchor" href="#arg-corwarn"></a></dt>
@@ -1068,6 +1105,12 @@ warning off.</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $lsodaSensBlock</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $band</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "auto"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $ssReset</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"class")</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "rxControl"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
@@ -1133,6 +1176,36 @@ warning off.</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $genRxControl</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaNBurn</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 100</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaNEm</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 100</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaNCov</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 500</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaSeed</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 99</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaWarmStart</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaAutoStop</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpNIter</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpIsample</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 300</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpSeed</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 42</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpCrossLegs</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"class")</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "nlmeControl"</span>
@@ -1701,6 +1774,12 @@ warning off.</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $lsodaSensBlock</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $band</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "auto"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $ssReset</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"class")</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "rxControl"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
@@ -1766,6 +1845,36 @@ warning off.</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $genRxControl</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaNBurn</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 100</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaNEm</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 100</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaNCov</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 500</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaSeed</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 99</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaWarmStart</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covSaAutoStop</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpNIter</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpIsample</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 300</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpSeed</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 42</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> $covImpCrossLegs</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"class")</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "nlmeControl"</span>

@@ -72,13 +72,23 @@
 <span>  covSolveTol <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  covFallback <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>`r,s` <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"r"</span>, <span class="st">"s"</span><span class="op">)</span>, r <span class="op">=</span> <span class="st">"s"</span>, s <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="fl">0</span><span class="op">)</span>, analytic <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"r,s"</span>,</span>
 <span>    <span class="st">"r"</span>, <span class="st">"s"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  covSaNBurn <span class="op">=</span> <span class="fl">100L</span>,</span>
+<span>  covSaNEm <span class="op">=</span> <span class="fl">100L</span>,</span>
+<span>  covSaNCov <span class="op">=</span> <span class="fl">500L</span>,</span>
+<span>  covSaSeed <span class="op">=</span> <span class="fl">99L</span>,</span>
+<span>  covSaWarmStart <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  covSaAutoStop <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  covImpNIter <span class="op">=</span> <span class="fl">1L</span>,</span>
+<span>  covImpIsample <span class="op">=</span> <span class="fl">300L</span>,</span>
+<span>  covImpSeed <span class="op">=</span> <span class="fl">42L</span>,</span>
+<span>  covImpCrossLegs <span class="op">=</span> <span class="fl">2L</span>,</span>
 <span>  covPrecursor <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"fd"</span>, <span class="st">"analytic"</span><span class="op">)</span>,</span>
 <span>  covShortcut <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  covGrad <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  covGrad <span class="op">=</span> <span class="va">fast</span>,</span>
 <span>  corWarn <span class="op">=</span> <span class="fl">0.95</span>,</span>
 <span>  covFull <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  fast <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  sensPrune <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"nlmixr2est.sensPrune"</span>, <span class="cn">FALSE</span><span class="op">)</span>,</span>
+<span>  sensPrune <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"nlmixr2est.sensPrune"</span>, <span class="va">fast</span><span class="op">)</span>,</span>
 <span>  priorMethod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"general"</span>, <span class="st">"nwpri"</span>, <span class="st">"tnpri"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  fdOutlierZ <span class="op">=</span> <span class="fl">3.5</span>,</span>
 <span>  fdOutlierScale <span class="op">=</span> <span class="cn">TRUE</span>,</span>
@@ -133,6 +143,7 @@
 <span>  covTryHarder <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  outerOpt <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"bobyqa"</span>, <span class="st">"nlminb"</span>, <span class="st">"lbfgsb3c"</span>, <span class="st">"L-BFGS-B"</span>, <span class="st">"mma"</span>, <span class="st">"lbfgsbLG"</span>, <span class="st">"slsqp"</span>,</span>
 <span>    <span class="st">"uobyqa"</span>, <span class="st">"newuoa"</span>, <span class="st">"trust"</span><span class="op">)</span>,</span>
+<span>  outerOptFallback <span class="op">=</span> <span class="st">"bobyqa"</span>,</span>
 <span>  innerOpt <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"trust"</span>, <span class="st">"n1qn1"</span>, <span class="st">"lbfgsb3c"</span>, <span class="st">"steihaug"</span>, <span class="st">"newuoa"</span><span class="op">)</span>,</span>
 <span>  innerHessian <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"focei"</span>, <span class="st">"conditional"</span><span class="op">)</span>,</span>
 <span>  detHessian <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"focei"</span>, <span class="st">"conditional"</span><span class="op">)</span>,</span>
@@ -153,13 +164,14 @@
 <span>  innerLbfgsPgtol <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  innerLbfgsAbstol <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  innerLbfgsReltol <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  outerTrustHessian <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"analytic"</span>, <span class="st">"bfgs"</span>, <span class="st">"fd"</span><span class="op">)</span>,</span>
+<span>  outerTrustHessian <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"analytic"</span>, <span class="st">"hybrid"</span>, <span class="st">"bfgs"</span>, <span class="st">"fd"</span><span class="op">)</span>,</span>
 <span>  outerTrustRinit <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  outerTrustRmax <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  outerTrustFterm <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  outerTrustMterm <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  outerTrustRelStep <span class="op">=</span> <span class="fl">0.001</span>,</span>
 <span>  outerTrustRestarts <span class="op">=</span> <span class="fl">3L</span>,</span>
+<span>  outerTrustHybridEvery <span class="op">=</span> <span class="fl">5L</span>,</span>
 <span>  rhobeg <span class="op">=</span> <span class="fl">0.2</span>,</span>
 <span>  rhoend <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  npt <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -210,6 +222,7 @@
 <span>  etaRestart <span class="op">=</span> <span class="fl">4L</span>,</span>
 <span>  finalEtaTol <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  aboveStartTol <span class="op">=</span> <span class="fl">0.01</span>,</span>
+<span>  etaPriorWeight <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  stopFile <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  maxTime <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  shrinkEtaWarn <span class="op">=</span> <span class="fl">30</span>,</span>
@@ -232,6 +245,7 @@
 <span>  indTolRelax <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  gradProgressOfvTime <span class="op">=</span> <span class="fl">10</span>,</span>
 <span>  addProp <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"combined2"</span>, <span class="st">"combined1"</span><span class="op">)</span>,</span>
+<span>  propZero <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"focei"</span>, <span class="st">"legacy"</span><span class="op">)</span>,</span>
 <span>  badSolveObjfAdj <span class="op">=</span> <span class="fl">100</span>,</span>
 <span>  compress <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  rxControl <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -254,6 +268,10 @@
 <span>  agqNsd <span class="op">=</span> <span class="fl">3</span>,</span>
 <span>  agqGrid <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>nr <span class="op">=</span> <span class="fl">3</span>, ns <span class="op">=</span> <span class="fl">2</span>, r0 <span class="op">=</span> <span class="fl">0.6</span>, r1 <span class="op">=</span> <span class="fl">0.9</span><span class="op">)</span>,</span>
 <span>  agqCenter <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mode"</span>, <span class="st">"start"</span>, <span class="st">"prior"</span><span class="op">)</span>,</span>
+<span>  agqCheck <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  agqCheckTol <span class="op">=</span> <span class="fl">0.1</span>,</span>
+<span>  agqRefine <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  agqRefineMax <span class="op">=</span> <span class="fl">9L</span>,</span>
 <span>  sensMethod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"default"</span>, <span class="st">"forward"</span><span class="op">)</span>,</span>
 <span>  linCmtSensCarry <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  zeroTheta <span class="op">=</span> <span class="fl">0.001</span>,</span>
@@ -264,7 +282,8 @@
 <span>  zeroGradWarn <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  sigmaSkip <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  muRefExt <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  atolCheck <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  atolCheck <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  adjointGrad <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -283,7 +302,8 @@ this is the solve a <code>10^-sigdig</code> optimizer needs.  The sensitivity
 (<code>atolSens</code>/<code>rtolSens</code>) tolerances match the main solve; the
 steady-state (<code>ssAtol</code>/<code>ssRtol</code>) tolerances run one order looser.
 At the default <code>sigdig = 3</code> this is <code>atol = 1e-8</code>,
-<code>rtol = 1e-6</code>.</p></dd>
+<code>rtol = 1e-6</code>.  Every derived tolerance floors <code>sigdig</code> at 2, so
+a smaller value is solved and optimized as <code>sigdig = 2</code>.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -483,6 +503,22 @@ of a doubtful sandwich (see <code>covSmall</code>) only picks a listed method.  
 methods tried and why each was not used are in <code>fit$env$covTried</code>.</p></dd>
 
 
+<dt id="arg-covsanburn-covsanem-covsancov-covsaseed-covsawarmstart-covsaautostop">covSaNBurn, covSaNEm, covSaNCov, covSaSeed, covSaWarmStart, covSaAutoStop<a class="anchor" aria-label="anchor" href="#arg-covsanburn-covsanem-covsancov-covsaseed-covsawarmstart-covsaautostop"></a></dt>
+<dd><p>options of an <code>"sa"</code> covariance computed after the fit
+(<code>covMethod = "sa"</code>, or an <code>"sa"</code> listed in
+<code>covFallback</code>): the <code>nBurn</code>, <code>nEm</code>, <code>nSaCov</code>,
+<code>seed</code>, <code>warmStart</code> and <code>saCovAutoStop</code> of
+<code><a href="saControl.html">saControl()</a></code>, with the same defaults.</p></dd>
+
+
+<dt id="arg-covimpniter-covimpisample-covimpseed-covimpcrosslegs">covImpNIter, covImpIsample, covImpSeed, covImpCrossLegs<a class="anchor" aria-label="anchor" href="#arg-covimpniter-covimpisample-covimpseed-covimpcrosslegs"></a></dt>
+<dd><p>options of an
+<code>"imp"</code> covariance computed after the fit (<code>covMethod = "imp"</code>,
+or an <code>"imp"</code> listed in <code>covFallback</code>): the <code>nIter</code>,
+<code>isample</code>, <code>impSeed</code> and <code>covCrossLegs</code> of
+<code><a href="impCovControl.html">impCovControl()</a></code>, with the same defaults.</p></dd>
+
+
 <dt id="arg-covprecursor">covPrecursor<a class="anchor" aria-label="anchor" href="#arg-covprecursor"></a></dt>
 <dd><p>what a finite-difference covariance may start from, in
 order of preference: <code>"fd"</code>, a full-stage R this fit computed under
@@ -504,13 +540,14 @@ says "accepted"); otherwise they are measured as usual ("fell back").
 
 
 <dt id="arg-covgrad">covGrad<a class="anchor" aria-label="anchor" href="#arg-covgrad"></a></dt>
-<dd><p>opt-in (default <code>FALSE</code>: the covariance of every fit,
-<code>fast = TRUE</code> included, is unchanged).  When <code>TRUE</code> on a
-<code>fast = TRUE</code> fit, the full
+<dd><p>follows <code>fast</code> (default: <code>TRUE</code> for
+<code>fast = TRUE</code>, <code>FALSE</code> otherwise); <code>TRUE</code> or <code>FALSE</code> given
+explicitly is kept.  On a <code>fast = TRUE</code> fit, the full
 covariance (<code>covFull = TRUE</code>) takes <code>S</code> from the exact
 per-subject scores of the analytic gradient and <code>R</code> (half the Hessian
-of the objective) from central differences (relative step <code>1e-4</code>) of
-the exact analytic gradient: <code>2 * npar</code> gradients and one at the
+of the objective) from central differences of the exact analytic gradient
+(relative step <code>1e-4</code> at the predicted modes, <code>1e-3</code> where the
+modes are re-converged, see below): <code>2 * npar</code> gradients and one at the
 estimate (for the scores), instead of the objective's step search and
 <code>npar^2</code> stencil.  For FOCEI and FOCE the gradient at a perturbed
 parameter is taken at the individual modes predicted to first order from
@@ -518,13 +555,24 @@ the estimate's (<code>d eta-hat / d theta</code> comes with the gradient), with 
 inner re-solve there; the predictor's error is even in the step and cancels in
 the central difference.  The covariance step's (tightened) ODE tolerance is
 used for these gradients.  The exact Laplace and AGQ, and a fit with no
-predictor, re-converge the modes at the perturbed points instead.  It changes how <code>R</code> and
+predictor, re-converge the modes at the perturbed points instead, with the
+relative step <code>1e-3</code> (the predicted-mode route
+also falls back to it when a perturbed point cannot be predicted).  It changes how <code>R</code> and
 <code>S</code> are computed, not which of them <code>covMethod</code> installs.
 <code>fit$env$covRGrad</code> is <code>TRUE</code> when it served.  A fit it does not
 cover (<code>fast = FALSE</code>, <code>covFull = FALSE</code>, a mixture, a prior or
 a penalty, a subject on the finite-difference gradient, or an asymmetric
-differenced Hessian) says so in one message and takes the usual
-finite-difference covariance.</p></dd>
+differenced Hessian) takes the usual finite-difference covariance; that is
+silent when <code>covGrad</code> was not given, and one message when
+<code>covGrad = TRUE</code> was.</p>
+<p>Singular or non-identifiable models: the exact <code>R</code> and <code>S</code> can
+differ from the stencil's where the objective is flat, so the covariance
+method that is installed (<code>covMethod = "r,s"</code> falls back to
+<code>"r"</code>, <code>"|r|"</code> and so on) or the standard errors can change.  A model
+with collinear parameters can get no standard errors at all, with a
+message that names the parameters.  The stencil can be the better route
+there: a Poisson Laplace fit gave standard errors of 0.18 / 0.23 / 0.04 with
+the stencil and 5.3 / 5.3 / 1.05 with the exact gradient.  <code>covGrad = FALSE</code> gives the previous covariance.</p></dd>
 
 
 <dt id="arg-corwarn">corWarn<a class="anchor" aria-label="anchor" href="#arg-corwarn"></a></dt>
@@ -575,7 +623,10 @@ the outer optimizer defaults to <code>"trust"</code> for FOCEi and
 <code>"nlminb"</code> for the other methods (vs <code>"bobyqa"</code> for
 <code>fast=FALSE</code>); pairing <code>fast=TRUE</code> with a derivative-free
 <code>outerOpt</code> reverts to <code>fast=FALSE</code>.  The <code>*f</code> methods (e.g.
-<code>foceif</code>) default this to <code>TRUE</code>.</p></dd>
+<code>foceif</code>) default this to <code>TRUE</code>.  With the default
+<code>outerOpt="trust"</code> the curvature comes from the damped-BFGS update
+(<code>outerTrustHessian="auto"</code>); the exact outer Hessian is
+<code>outerTrustHessian="analytic"</code>, and <code>"hybrid"</code> reseeds BFGS from it.</p></dd>
 
 
 <dt id="arg-sensprune">sensPrune<a class="anchor" aria-label="anchor" href="#arg-sensprune"></a></dt>
@@ -583,7 +634,7 @@ the outer optimizer defaults to <code>"trust"</code> for FOCEi and
 sensitivity models leave out structurally zero sensitivity states (zero
 initial value, no direct parameter term and depending only on other zero
 states), for example the depot's sensitivity to clearance.  The default is
-<code>getOption("nlmixr2est.sensPrune", FALSE)</code>.  It needs an rxode2 whose
+<code>getOption("nlmixr2est.sensPrune", fast)</code>, so the fast gradient prunes.  It needs an rxode2 whose
 <code>.rxSens()</code> has <code>prune=</code>; otherwise it has no effect.
 <code>matExp()</code>/<code>indLin()</code>, <code>linCmt()</code> and lag-variable models,
 data with replace/multiply events or a compartment turned off, and fits with a
@@ -1057,8 +1108,19 @@ Fast <code>"nlminb"</code> fits use gradients only by default. Set
 for supported Gaussian FOCE/FOCE+/FOCEI/AGQ models, restarting with gradients only if
 curvature is unavailable.  <code>"trust"</code> is a trust-region Newton method
 (<span class="pkg">RcppTrust</span>) built on that same Hessian; see
-<code>outerTrustHessian</code>; it is the default for fast FOCEi.  A parameter
-whose steps keep leaving the box is held on its bound.</p></dd>
+<code>outerTrustHessian</code>; it is the default for fast FOCEi (with the BFGS
+curvature unless <code>outerTrustHessian</code> says otherwise).  A parameter
+whose steps keep leaving the box is held on its bound.  Other optimizers
+can be added with <code><a href="foceiOuterOptRegister.html">foceiOuterOptRegister()</a></code>; <code>outerOpt</code> may also be
+an optimizer function itself.</p></dd>
+
+
+<dt id="arg-outeroptfallback">outerOptFallback<a class="anchor" aria-label="anchor" href="#arg-outeroptfallback"></a></dt>
+<dd><p>Bounded derivative-free outer optimizer (a registered name)
+that replaces a gradient-based <code>outerOpt</code> when <code>fast=TRUE</code> and
+the first outer gradient is not analytic: a finite-difference gradient of
+the inner problem's noisy objective can stop a gradient-based optimizer
+early.  <code>"none"</code> keeps <code>outerOpt</code>.</p></dd>
 
 
 <dt id="arg-inneropt">innerOpt<a class="anchor" aria-label="anchor" href="#arg-inneropt"></a></dt>
@@ -1248,16 +1310,23 @@ of each solve.</p></dd>
 
 <dt id="arg-outertrusthessian">outerTrustHessian<a class="anchor" aria-label="anchor" href="#arg-outertrusthessian"></a></dt>
 <dd><p>Curvature source for <code>outerOpt="trust"</code> or <code>"nlminb"</code>.
-For <code>"nlminb"</code>, <code>"auto"</code> and <code>"bfgs"</code> leave curvature to
-its BFGS approximation; <code>"analytic"</code> and <code>"fd"</code> request a Hessian.
-For <code>"trust"</code>, <code>"auto"</code> (default) uses the analytical outer Hessian when
-<code>fast=TRUE</code> makes it available and the damped-BFGS update otherwise,
-and falls back to that update if the Hessian is refused mid-fit.
-<code>"analytic"</code> requires <code>fast=TRUE</code>.  <code>"bfgs"</code> is the
+For <code>"nlminb"</code>, <code>"auto"</code>, <code>"hybrid"</code> and <code>"bfgs"</code> leave
+curvature to its BFGS approximation; <code>"analytic"</code> and <code>"fd"</code> request a Hessian.
+For <code>"trust"</code>, <code>"auto"</code> (default) is <code>"bfgs"</code>, which reached
+the exact-Hessian optimum in less time.  <code>"hybrid"</code> is the
+damped-BFGS update reseeded from the analytical outer Hessian on its first
+curvature call and every <code>outerTrustHybridEvery</code> after.  <code>"analytic"</code>
+uses the analytical outer Hessian at every iteration.  Both require
+<code>fast=TRUE</code> and fall back to the BFGS update if the Hessian is refused mid-fit.  When the
+BFGS or hybrid matrix leaves the Newton decrement at the end of a converged run in
+doubt, the exact Hessian there (for <code>"bfgs"</code>, a finite-difference Hessian of the
+gradient) decides whether the fit stopped short of a stationary point (and a restart starts
+from it).  <code>"bfgs"</code> needs no theta-theta second-order sensitivities and is the
 damped BFGS update (Nocedal &amp; Wright, Numerical Optimization 2nd ed.,
 Procedure 18.2) built from consecutive gradients, so it adds no
-evaluations.  <code>"fd"</code> differences the outer gradient, costing one
-extra population gradient per parameter per iteration.</p></dd>
+evaluations during the run (only the end-point check above).
+<code>"fd"</code> differences the outer gradient, costing one extra population
+gradient per parameter per iteration.</p></dd>
 
 
 <dt id="arg-outertrustrinit-outertrustrmax">outerTrustRinit, outerTrustRmax<a class="anchor" aria-label="anchor" href="#arg-outertrustrinit-outertrustrmax"></a></dt>
@@ -1278,7 +1347,7 @@ convergence tolerances for <code>outerOpt="trust"</code>.  <code>NULL</code>
 <dt id="arg-outertrustrelstep">outerTrustRelStep<a class="anchor" aria-label="anchor" href="#arg-outertrustrelstep"></a></dt>
 <dd><p>Relative step handed to the analytical outer
 Hessian, and used for the <code>outerTrustHessian="fd"</code> gradient
-difference.</p></dd>
+difference and the BFGS end-point check.</p></dd>
 
 
 <dt id="arg-outertrustrestarts">outerTrustRestarts<a class="anchor" aria-label="anchor" href="#arg-outertrustrestarts"></a></dt>
@@ -1288,6 +1357,14 @@ decrement there says the point is not stationary.  A collapsing trust
 region satisfies the solver's own convergence test at a point that is not
 a minimum; re-entering restores the initial radius.
 <code>maxOuterIterations</code> is the total across restarts, not per restart.</p></dd>
+
+
+<dt id="arg-outertrusthybridevery">outerTrustHybridEvery<a class="anchor" aria-label="anchor" href="#arg-outertrusthybridevery"></a></dt>
+<dd><p>For <code>outerTrustHessian="hybrid"</code>, the analytical outer
+Hessian is computed on every <code>outerTrustHybridEvery</code>-th call that
+needs curvature (roughly every that many accepted steps), starting with the
+first; the damped-BFGS update serves the calls in between.  <code>1</code> uses
+the exact Hessian at every such call.</p></dd>
 
 
 <dt id="arg-rhobeg">rhobeg<a class="anchor" aria-label="anchor" href="#arg-rhobeg"></a></dt>
@@ -1360,9 +1437,9 @@ be mu-referenced are internally rewritten as mu-referenced
 covariates and restored after optimization. Mirrors
 <code>saemControl(muRefCovAlg=)</code>/<code>nlmeControl(muRefCovAlg=)</code>;
 for <code>foceiControl()</code> only takes effect when
-<code>muModel != "none"</code>.  This includes mu5: a multiplicative 0/1
-covariate effect `exp(tcl + eta.cl) * (1 + clSex*SEX)` is fit as
-`exp(tcl + eta.cl + log(1 + clSex)*SEX)` and `clSex` is reported.</p></dd>
+<code>muModel != "none"</code>.  This includes the mu5/mu6/mu7 forms
+(`(1 + clSex*SEX)`, `(WT/70)^clWt` and `tcl*exp(eta.cl)`), see
+<code>saemControl(muRefCovAlg=)</code>.</p></dd>
 
 
 <dt id="arg-mumodeltol">muModelTol<a class="anchor" aria-label="anchor" href="#arg-mumodeltol"></a></dt>
@@ -1612,6 +1689,17 @@ of its magnitude (at least 0.1 objective units).  Use `NA` or `Inf` to
 disable.</p></dd>
 
 
+<dt id="arg-etapriorweight">etaPriorWeight<a class="anchor" aria-label="anchor" href="#arg-etapriorweight"></a></dt>
+<dd><p>Weight on the random-effect prior of the
+individual (inner) objective: a positive scalar, or one value per eta
+(named by eta, or in omega diagonal order).  The prior becomes
+`eta' W Omega^-1 W eta` with `W = diag(sqrt(etaPriorWeight))`: a scalar
+multiplies the prior term, and the precision between two etas is scaled
+by `sqrt(w_i * w_j)`.  Values below 1 loosen the prior and values above 1
+tighten it; `1` (default) leaves the fit unchanged.  Only for fits without outer iterations (`est = "posthoc"`);
+the reported objective is then not a marginal likelihood.</p></dd>
+
+
 <dt id="arg-stopfile">stopFile<a class="anchor" aria-label="anchor" href="#arg-stopfile"></a></dt>
 <dd><p>Path of a file that, once created, stops the estimation
 gracefully: the run ends at its current state (for FOCEi, the lowest
@@ -1758,6 +1846,16 @@ or `"combined2"`, where variances add:
 $$y = f + \sqrt{a^2 + b^2\times f^{2\times c}} \times \varepsilon$$.
 Here y = observed, f = predicted, a = additive sd, b = proportional/power
 sd, c = power exponent (1 in the proportional case).</p></dd>
+
+
+<dt id="arg-propzero">propZero<a class="anchor" aria-label="anchor" href="#arg-propzero"></a></dt>
+<dd><p>How a residual error that scales the prediction treats a
+prediction of exactly 0.  `"focei"` (default) uses the prediction as is:
+a residual variance of 0 is taken as 1 and a tiny one is floored, as the
+FOCEi likelihood always has, for every endpoint and estimation method.
+`"legacy"` keeps each method's earlier handling (for example a
+`dnorm()` endpoint's unguarded variance, or rxode2ll's `llikNorm()` in
+the nlm family).</p></dd>
 
 
 <dt id="arg-badsolveobjfadj">badSolveObjfAdj<a class="anchor" aria-label="anchor" href="#arg-badsolveobjfadj"></a></dt>
@@ -1935,6 +2033,32 @@ a fine grid when the data are informative.  Only `"mode"` has an
 analytic gradient and covariance.</p></dd>
 
 
+<dt id="arg-agqcheck">agqCheck<a class="anchor" aria-label="anchor" href="#arg-agqcheck"></a></dt>
+<dd><p>When `TRUE`, an `est="agq"` fit's objective is
+re-evaluated at the final estimates with `nAGQ` and `nAGQ + 2` nodes
+per eta, without re-optimizing, and `$runInfo` notes a change larger
+than `agqCheckTol`.  The result is kept as `fit$agqCheck` and the
+per-subject contributions as `fit$agqCheckInd`.  Skipped (with a note)
+for `agqRule="stieltjes"` and when the finer grid has more than 1e4
+nodes, and skipped for fits with `maxOuterIterations = 0`.</p></dd>
+
+
+<dt id="arg-agqchecktol">agqCheckTol<a class="anchor" aria-label="anchor" href="#arg-agqchecktol"></a></dt>
+<dd><p>The objective change that `agqCheck` reports.</p></dd>
+
+
+<dt id="arg-agqrefine">agqRefine<a class="anchor" aria-label="anchor" href="#arg-agqrefine"></a></dt>
+<dd><p>When `TRUE` (implies `agqCheck = TRUE`), a single-eta
+`est="agq"` fit whose objective moves by more than `agqCheckTol` is
+re-fit from its estimates with `nAGQ + 2`, repeated until the check
+passes or `nAGQ` would exceed `agqRefineMax`.  Each step is noted in
+`$runInfo`.</p></dd>
+
+
+<dt id="arg-agqrefinemax">agqRefineMax<a class="anchor" aria-label="anchor" href="#arg-agqrefinemax"></a></dt>
+<dd><p>The largest `nAGQ` that `agqRefine` re-fits with.</p></dd>
+
+
 <dt id="arg-sensmethod">sensMethod<a class="anchor" aria-label="anchor" href="#arg-sensmethod"></a></dt>
 <dd><p>Method used to compute the ODE parameter sensitivities.
 `"forward"` uses the classic variational (forward) sensitivity ODEs;
@@ -1981,7 +2105,7 @@ skips the final back-transform.</p></dd>
 <dt id="arg-omegacollapsewarn">omegaCollapseWarn<a class="anchor" aria-label="anchor" href="#arg-omegacollapsewarn"></a></dt>
 <dd><p>Warn (in `$runInfo`) when a free diagonal omega
 ends below this fraction of its initial estimate, or at its
-`diagOmegaBoundLower` bound.  Use `NA` or `0` to disable.</p></dd>
+`diagOmegaBoundLower` or `diagOmegaBoundUpper` bound.  Use `NA` or `0` to disable.</p></dd>
 
 
 <dt id="arg-thetaboundwarn">thetaBoundWarn<a class="anchor" aria-label="anchor" href="#arg-thetaboundwarn"></a></dt>
@@ -2014,6 +2138,44 @@ mu-referencing); `FALSE` integrates their own sensitivity equations.</p></dd>
 <dt id="arg-atolcheck">atolCheck<a class="anchor" aria-label="anchor" href="#arg-atolcheck"></a></dt>
 <dd><p>When `TRUE` (default), warn before estimating an ODE
 model when an uncensored observation is within `1e3 * atol` of zero.</p></dd>
+
+
+<dt id="arg-adjointgrad">adjointGrad<a class="anchor" aria-label="anchor" href="#arg-adjointgrad"></a></dt>
+<dd><p>When `TRUE`, the analytic gradient of FOCE/FOCEI is
+formed with rxode2's discrete adjoint instead of forward sensitivities in
+the structural parameters (`fast = TRUE` and `etaPolish = "none"` unless
+given; the default outer optimizer is then `"nlminb"`).  The model is
+solved once by liblsoda for the states and their random-effect sensitivities
+with the steps recorded; one backward sweep over exactly those steps (the
+reversal of the solver's own steps) gives the exact inner Hessian, the
+log-determinant derivative and the gradient of the structural parameters
+that have no random effect (mu-referenced parameters and covariate
+coefficients need none).  The gradient is the forward one up to the solver
+tolerance; it pays off for models with about five or more states and
+several structural parameters without a random effect.  A fit the route
+does not cover (another solver, an eta in a bioavailability or lag of a
+steady-state, rate-infusion or mixed bolus/infusion record, `SS = 2`, a
+lag time with steady-state or `ADDL` doses, a modeled rate or duration with
+steady-state doses or an eta, replace/multiply records,
+`linCmt()`, `delay()`, an `mtime()` or time switch that moves with a
+parameter, AGQ or `ll()` endpoints, an analytic outer Hessian, ...) says so
+once and keeps the forward gradient.  A fixed `mtime()` (from constants or
+subject-constant covariates) is covered; one that moves would need the
+time-jump term of the switch in the backward sweep, which rxode2's adjoint
+does not have.  A subject rxode2 declines at run time is said once
+and takes the per-subject finite difference of a failed subject while
+the others keep the adjoint gradient (the fit starts again on the forward
+gradient when more than a quarter of the subjects are declined).  A subject
+whose reversal passes through steps past the stability limit of their
+formula is verified by rxode2's per-subject check (the reversed
+<code>d x / d eta</code> against the forward tangents of the same solve); one that
+fails it is solved again by the same solver at 10, 100, ... up to 100000 times
+tighter tolerance, and only one that still fails takes the finite
+difference.  <code>options(nlmixr2est.adjointCheck = FALSE)</code> leaves such
+subjects declined.  The objective is evaluated with the first-order mode correction (the
+Lagrangian at the computed mode, half the multiplier times the inner score is added: the log-determinant's
+first-order error in the inner mode is cancelled with the multiplier of the
+last gradient call; <code>options(nlmixr2est.objLagrangian = FALSE)</code> turns it off).</p></dd>
 
 </dl></div>
     <div class="section level2">

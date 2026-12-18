@@ -50,6 +50,16 @@ nlmixr2NlmeControl(
   covMethod = c("nlme", "analytic", "r,s", "r", "s", "sa", "imp", ""),
   covNewtonWarn = 1,
   ...,
+  covSaNBurn = 100L,
+  covSaNEm = 100L,
+  covSaNCov = 500L,
+  covSaSeed = 99L,
+  covSaWarmStart = TRUE,
+  covSaAutoStop = TRUE,
+  covImpNIter = 1L,
+  covImpIsample = 300L,
+  covImpSeed = 42L,
+  covImpCrossLegs = 2L,
   corWarn = 0.95,
   thetaBoundWarn = 1e-04,
   condWarn = 1000
@@ -98,6 +108,16 @@ nlmeControl(
   covMethod = c("nlme", "analytic", "r,s", "r", "s", "sa", "imp", ""),
   covNewtonWarn = 1,
   ...,
+  covSaNBurn = 100L,
+  covSaNEm = 100L,
+  covSaNCov = 500L,
+  covSaSeed = 99L,
+  covSaWarmStart = TRUE,
+  covSaAutoStop = TRUE,
+  covImpNIter = 1L,
+  covImpIsample = 300L,
+  covImpSeed = 42L,
+  covImpCrossLegs = 2L,
   corWarn = 0.95,
   thetaBoundWarn = 1e-04,
   condWarn = 1000
@@ -347,7 +367,9 @@ nlmeControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - sigdigTable:
 
@@ -366,10 +388,9 @@ nlmeControl(
   restored after optimization. Mirrors
   `saemControl(muRefCovAlg=)`/`nlmeControl(muRefCovAlg=)`; for
   [`foceiControl()`](https://nlmixr2.github.io/nlmixr2est/reference/foceiControl.md)
-  only takes effect when `muModel != "none"`. This includes mu5: a
-  multiplicative 0/1 covariate effect \`exp(tcl + eta.cl) \* (1 +
-  clSex\*SEX)\` is fit as \`exp(tcl + eta.cl + log(1 + clSex)\*SEX)\`
-  and \`clSex\` is reported.
+  only takes effect when `muModel != "none"`. This includes the
+  mu5/mu6/mu7 forms (\`(1 + clSex\*SEX)\`, \`(WT/70)^clWt\` and
+  \`tcl\*exp(eta.cl)\`), see `saemControl(muRefCovAlg=)`.
 
 - eventSens:
 
@@ -416,6 +437,23 @@ nlmeControl(
   [`nlminb`](https://rdrr.io/r/stats/nlminb.html) (apart from `trace`
   and `iter.max` mentioned above), where used (`eval.max` and those from
   `abs.tol` down).
+
+- covSaNBurn, covSaNEm, covSaNCov, covSaSeed, covSaWarmStart,
+  covSaAutoStop:
+
+  options of an `"sa"` covariance computed after the fit
+  (`covMethod = "sa"`, or an `"sa"` listed in `covFallback`): the
+  `nBurn`, `nEm`, `nSaCov`, `seed`, `warmStart` and `saCovAutoStop` of
+  [`saControl()`](https://nlmixr2.github.io/nlmixr2est/reference/saControl.md),
+  with the same defaults.
+
+- covImpNIter, covImpIsample, covImpSeed, covImpCrossLegs:
+
+  options of an `"imp"` covariance computed after the fit
+  (`covMethod = "imp"`, or an `"imp"` listed in `covFallback`): the
+  `nIter`, `isample`, `impSeed` and `covCrossLegs` of
+  [`impCovControl()`](https://nlmixr2.github.io/nlmixr2est/reference/impCovControl.md),
+  with the same defaults.
 
 - corWarn:
 
@@ -1013,6 +1051,12 @@ nlmeControl()
 #> $lsodaSensBlock
 #> [1] FALSE
 #> 
+#> $band
+#> [1] "auto"
+#> 
+#> $ssReset
+#> [1] FALSE
+#> 
 #> attr(,"class")
 #> [1] "rxControl"
 #> 
@@ -1078,6 +1122,36 @@ nlmeControl()
 #> 
 #> $genRxControl
 #> [1] TRUE
+#> 
+#> $covSaNBurn
+#> [1] 100
+#> 
+#> $covSaNEm
+#> [1] 100
+#> 
+#> $covSaNCov
+#> [1] 500
+#> 
+#> $covSaSeed
+#> [1] 99
+#> 
+#> $covSaWarmStart
+#> [1] TRUE
+#> 
+#> $covSaAutoStop
+#> [1] TRUE
+#> 
+#> $covImpNIter
+#> [1] 1
+#> 
+#> $covImpIsample
+#> [1] 300
+#> 
+#> $covImpSeed
+#> [1] 42
+#> 
+#> $covImpCrossLegs
+#> [1] 2
 #> 
 #> attr(,"class")
 #> [1] "nlmeControl"
@@ -1646,6 +1720,12 @@ nlmixr2NlmeControl()
 #> $lsodaSensBlock
 #> [1] FALSE
 #> 
+#> $band
+#> [1] "auto"
+#> 
+#> $ssReset
+#> [1] FALSE
+#> 
 #> attr(,"class")
 #> [1] "rxControl"
 #> 
@@ -1711,6 +1791,36 @@ nlmixr2NlmeControl()
 #> 
 #> $genRxControl
 #> [1] TRUE
+#> 
+#> $covSaNBurn
+#> [1] 100
+#> 
+#> $covSaNEm
+#> [1] 100
+#> 
+#> $covSaNCov
+#> [1] 500
+#> 
+#> $covSaSeed
+#> [1] 99
+#> 
+#> $covSaWarmStart
+#> [1] TRUE
+#> 
+#> $covSaAutoStop
+#> [1] TRUE
+#> 
+#> $covImpNIter
+#> [1] 1
+#> 
+#> $covImpIsample
+#> [1] 300
+#> 
+#> $covImpSeed
+#> [1] 42
+#> 
+#> $covImpCrossLegs
+#> [1] 2
 #> 
 #> attr(,"class")
 #> [1] "nlmeControl"

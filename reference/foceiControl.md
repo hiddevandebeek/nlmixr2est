@@ -32,13 +32,23 @@ foceiControl(
   covSolveTol = NULL,
   covFallback = list(`r,s` = c("r", "s"), r = "s", s = character(0), analytic = c("r,s",
     "r", "s")),
+  covSaNBurn = 100L,
+  covSaNEm = 100L,
+  covSaNCov = 500L,
+  covSaSeed = 99L,
+  covSaWarmStart = TRUE,
+  covSaAutoStop = TRUE,
+  covImpNIter = 1L,
+  covImpIsample = 300L,
+  covImpSeed = 42L,
+  covImpCrossLegs = 2L,
   covPrecursor = c("fd", "analytic"),
   covShortcut = FALSE,
-  covGrad = FALSE,
+  covGrad = fast,
   corWarn = 0.95,
   covFull = TRUE,
   fast = FALSE,
-  sensPrune = getOption("nlmixr2est.sensPrune", FALSE),
+  sensPrune = getOption("nlmixr2est.sensPrune", fast),
   priorMethod = c("auto", "general", "nwpri", "tnpri", "none"),
   fdOutlierZ = 3.5,
   fdOutlierScale = TRUE,
@@ -93,6 +103,7 @@ foceiControl(
   covTryHarder = FALSE,
   outerOpt = c("bobyqa", "nlminb", "lbfgsb3c", "L-BFGS-B", "mma", "lbfgsbLG", "slsqp",
     "uobyqa", "newuoa", "trust"),
+  outerOptFallback = "bobyqa",
   innerOpt = c("auto", "trust", "n1qn1", "lbfgsb3c", "steihaug", "newuoa"),
   innerHessian = c("focei", "conditional"),
   detHessian = c("focei", "conditional"),
@@ -113,13 +124,14 @@ foceiControl(
   innerLbfgsPgtol = NULL,
   innerLbfgsAbstol = NULL,
   innerLbfgsReltol = NULL,
-  outerTrustHessian = c("auto", "analytic", "bfgs", "fd"),
+  outerTrustHessian = c("auto", "analytic", "hybrid", "bfgs", "fd"),
   outerTrustRinit = NULL,
   outerTrustRmax = NULL,
   outerTrustFterm = NULL,
   outerTrustMterm = NULL,
   outerTrustRelStep = 0.001,
   outerTrustRestarts = 3L,
+  outerTrustHybridEvery = 5L,
   rhobeg = 0.2,
   rhoend = NULL,
   npt = NULL,
@@ -170,6 +182,7 @@ foceiControl(
   etaRestart = 4L,
   finalEtaTol = 1,
   aboveStartTol = 0.01,
+  etaPriorWeight = 1,
   stopFile = NULL,
   maxTime = NULL,
   shrinkEtaWarn = 30,
@@ -192,6 +205,7 @@ foceiControl(
   indTolRelax = TRUE,
   gradProgressOfvTime = 10,
   addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
   badSolveObjfAdj = 100,
   compress = FALSE,
   rxControl = NULL,
@@ -214,6 +228,10 @@ foceiControl(
   agqNsd = 3,
   agqGrid = c(nr = 3, ns = 2, r0 = 0.6, r1 = 0.9),
   agqCenter = c("mode", "start", "prior"),
+  agqCheck = FALSE,
+  agqCheckTol = 0.1,
+  agqRefine = FALSE,
+  agqRefineMax = 9L,
   sensMethod = c("default", "forward"),
   linCmtSensCarry = c("auto", "none"),
   zeroTheta = 0.001,
@@ -224,7 +242,8 @@ foceiControl(
   zeroGradWarn = TRUE,
   sigmaSkip = TRUE,
   muRefExt = TRUE,
-  atolCheck = TRUE
+  atolCheck = TRUE,
+  adjointGrad = FALSE
 )
 ```
 
@@ -241,7 +260,9 @@ foceiControl(
   is the solve a `10^-sigdig` optimizer needs. The sensitivity
   (`atolSens`/`rtolSens`) tolerances match the main solve; the
   steady-state (`ssAtol`/`ssRtol`) tolerances run one order looser. At
-  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`.
+  the default `sigdig = 3` this is `atol = 1e-8`, `rtol = 1e-6`. Every
+  derived tolerance floors `sigdig` at 2, so a smaller value is solved
+  and optimized as `sigdig = 2`.
 
 - ...:
 
@@ -433,6 +454,23 @@ foceiControl(
   only picks a listed method. The methods tried and why each was not
   used are in `fit$env$covTried`.
 
+- covSaNBurn, covSaNEm, covSaNCov, covSaSeed, covSaWarmStart,
+  covSaAutoStop:
+
+  options of an `"sa"` covariance computed after the fit
+  (`covMethod = "sa"`, or an `"sa"` listed in `covFallback`): the
+  `nBurn`, `nEm`, `nSaCov`, `seed`, `warmStart` and `saCovAutoStop` of
+  [`saControl()`](https://nlmixr2.github.io/nlmixr2est/reference/saControl.md),
+  with the same defaults.
+
+- covImpNIter, covImpIsample, covImpSeed, covImpCrossLegs:
+
+  options of an `"imp"` covariance computed after the fit
+  (`covMethod = "imp"`, or an `"imp"` listed in `covFallback`): the
+  `nIter`, `isample`, `impSeed` and `covCrossLegs` of
+  [`impCovControl()`](https://nlmixr2.github.io/nlmixr2est/reference/impCovControl.md),
+  with the same defaults.
+
 - covPrecursor:
 
   what a finite-difference covariance may start from, in order of
@@ -460,26 +498,40 @@ foceiControl(
 
 - covGrad:
 
-  opt-in (default `FALSE`: the covariance of every fit, `fast = TRUE`
-  included, is unchanged). When `TRUE` on a `fast = TRUE` fit, the full
-  covariance (`covFull = TRUE`) takes `S` from the exact per-subject
-  scores of the analytic gradient and `R` (half the Hessian of the
-  objective) from central differences (relative step `1e-4`) of the
-  exact analytic gradient: `2 * npar` gradients and one at the estimate
-  (for the scores), instead of the objective's step search and `npar^2`
-  stencil. For FOCEI and FOCE the gradient at a perturbed parameter is
-  taken at the individual modes predicted to first order from the
-  estimate's (`d eta-hat / d theta` comes with the gradient), with no
-  inner re-solve there; the predictor's error is even in the step and
-  cancels in the central difference. The covariance step's (tightened)
-  ODE tolerance is used for these gradients. The exact Laplace and AGQ,
-  and a fit with no predictor, re-converge the modes at the perturbed
-  points instead. It changes how `R` and `S` are computed, not which of
-  them `covMethod` installs. `fit$env$covRGrad` is `TRUE` when it
-  served. A fit it does not cover (`fast = FALSE`, `covFull = FALSE`, a
-  mixture, a prior or a penalty, a subject on the finite-difference
-  gradient, or an asymmetric differenced Hessian) says so in one message
-  and takes the usual finite-difference covariance.
+  follows `fast` (default: `TRUE` for `fast = TRUE`, `FALSE` otherwise);
+  `TRUE` or `FALSE` given explicitly is kept. On a `fast = TRUE` fit,
+  the full covariance (`covFull = TRUE`) takes `S` from the exact
+  per-subject scores of the analytic gradient and `R` (half the Hessian
+  of the objective) from central differences of the exact analytic
+  gradient (relative step `1e-4` at the predicted modes, `1e-3` where
+  the modes are re-converged, see below): `2 * npar` gradients and one
+  at the estimate (for the scores), instead of the objective's step
+  search and `npar^2` stencil. For FOCEI and FOCE the gradient at a
+  perturbed parameter is taken at the individual modes predicted to
+  first order from the estimate's (`d eta-hat / d theta` comes with the
+  gradient), with no inner re-solve there; the predictor's error is even
+  in the step and cancels in the central difference. The covariance
+  step's (tightened) ODE tolerance is used for these gradients. The
+  exact Laplace and AGQ, and a fit with no predictor, re-converge the
+  modes at the perturbed points instead, with the relative step `1e-3`
+  (the predicted-mode route also falls back to it when a perturbed point
+  cannot be predicted). It changes how `R` and `S` are computed, not
+  which of them `covMethod` installs. `fit$env$covRGrad` is `TRUE` when
+  it served. A fit it does not cover (`fast = FALSE`, `covFull = FALSE`,
+  a mixture, a prior or a penalty, a subject on the finite-difference
+  gradient, or an asymmetric differenced Hessian) takes the usual
+  finite-difference covariance; that is silent when `covGrad` was not
+  given, and one message when `covGrad = TRUE` was.
+
+  Singular or non-identifiable models: the exact `R` and `S` can differ
+  from the stencil's where the objective is flat, so the covariance
+  method that is installed (`covMethod = "r,s"` falls back to `"r"`,
+  `"|r|"` and so on) or the standard errors can change. A model with
+  collinear parameters can get no standard errors at all, with a message
+  that names the parameters. The stencil can be the better route there:
+  a Poisson Laplace fit gave standard errors of 0.18 / 0.23 / 0.04 with
+  the stencil and 5.3 / 5.3 / 1.05 with the exact gradient.
+  `covGrad = FALSE` gives the previous covariance.
 
 - corWarn:
 
@@ -528,7 +580,10 @@ foceiControl(
   for FOCEi and `"nlminb"` for the other methods (vs `"bobyqa"` for
   `fast=FALSE`); pairing `fast=TRUE` with a derivative-free `outerOpt`
   reverts to `fast=FALSE`. The `*f` methods (e.g. `foceif`) default this
-  to `TRUE`.
+  to `TRUE`. With the default `outerOpt="trust"` the curvature comes
+  from the damped-BFGS update (`outerTrustHessian="auto"`); the exact
+  outer Hessian is `outerTrustHessian="analytic"`, and `"hybrid"`
+  reseeds BFGS from it.
 
 - sensPrune:
 
@@ -536,11 +591,11 @@ foceiControl(
   structurally zero sensitivity states (zero initial value, no direct
   parameter term and depending only on other zero states), for example
   the depot's sensitivity to clearance. The default is
-  `getOption("nlmixr2est.sensPrune", FALSE)`. It needs an rxode2 whose
-  `.rxSens()` has `prune=`; otherwise it has no effect.
-  `matExp()`/`indLin()`, `linCmt()` and lag-variable models, data with
-  replace/multiply events or a compartment turned off, and fits with a
-  registered estimation interceptor, stay unpruned.
+  `getOption("nlmixr2est.sensPrune", fast)`, so the fast gradient
+  prunes. It needs an rxode2 whose `.rxSens()` has `prune=`; otherwise
+  it has no effect. `matExp()`/`indLin()`, `linCmt()` and lag-variable
+  models, data with replace/multiply events or a compartment turned off,
+  and fits with a registered estimation interceptor, stay unpruned.
 
 - priorMethod:
 
@@ -1018,8 +1073,20 @@ foceiControl(
   FOCE/FOCE+/FOCEI/AGQ models, restarting with gradients only if
   curvature is unavailable. `"trust"` is a trust-region Newton method
   (RcppTrust) built on that same Hessian; see `outerTrustHessian`; it is
-  the default for fast FOCEi. A parameter whose steps keep leaving the
-  box is held on its bound.
+  the default for fast FOCEi (with the BFGS curvature unless
+  `outerTrustHessian` says otherwise). A parameter whose steps keep
+  leaving the box is held on its bound. Other optimizers can be added
+  with
+  [`foceiOuterOptRegister()`](https://nlmixr2.github.io/nlmixr2est/reference/foceiOuterOptRegister.md);
+  `outerOpt` may also be an optimizer function itself.
+
+- outerOptFallback:
+
+  Bounded derivative-free outer optimizer (a registered name) that
+  replaces a gradient-based `outerOpt` when `fast=TRUE` and the first
+  outer gradient is not analytic: a finite-difference gradient of the
+  inner problem's noisy objective can stop a gradient-based optimizer
+  early. `"none"` keeps `outerOpt`.
 
 - innerOpt:
 
@@ -1213,16 +1280,24 @@ foceiControl(
 - outerTrustHessian:
 
   Curvature source for `outerOpt="trust"` or `"nlminb"`. For `"nlminb"`,
-  `"auto"` and `"bfgs"` leave curvature to its BFGS approximation;
-  `"analytic"` and `"fd"` request a Hessian. For `"trust"`, `"auto"`
-  (default) uses the analytical outer Hessian when `fast=TRUE` makes it
-  available and the damped-BFGS update otherwise, and falls back to that
-  update if the Hessian is refused mid-fit. `"analytic"` requires
-  `fast=TRUE`. `"bfgs"` is the damped BFGS update (Nocedal & Wright,
-  Numerical Optimization 2nd ed., Procedure 18.2) built from consecutive
-  gradients, so it adds no evaluations. `"fd"` differences the outer
-  gradient, costing one extra population gradient per parameter per
-  iteration.
+  `"auto"`, `"hybrid"` and `"bfgs"` leave curvature to its BFGS
+  approximation; `"analytic"` and `"fd"` request a Hessian. For
+  `"trust"`, `"auto"` (default) is `"bfgs"`, which reached the
+  exact-Hessian optimum in less time. `"hybrid"` is the damped-BFGS
+  update reseeded from the analytical outer Hessian on its first
+  curvature call and every `outerTrustHybridEvery` after. `"analytic"`
+  uses the analytical outer Hessian at every iteration. Both require
+  `fast=TRUE` and fall back to the BFGS update if the Hessian is refused
+  mid-fit. When the BFGS or hybrid matrix leaves the Newton decrement at
+  the end of a converged run in doubt, the exact Hessian there (for
+  `"bfgs"`, a finite-difference Hessian of the gradient) decides whether
+  the fit stopped short of a stationary point (and a restart starts from
+  it). `"bfgs"` needs no theta-theta second-order sensitivities and is
+  the damped BFGS update (Nocedal & Wright, Numerical Optimization 2nd
+  ed., Procedure 18.2) built from consecutive gradients, so it adds no
+  evaluations during the run (only the end-point check above). `"fd"`
+  differences the outer gradient, costing one extra population gradient
+  per parameter per iteration.
 
 - outerTrustRinit, outerTrustRmax:
 
@@ -1242,7 +1317,8 @@ foceiControl(
 - outerTrustRelStep:
 
   Relative step handed to the analytical outer Hessian, and used for the
-  `outerTrustHessian="fd"` gradient difference.
+  `outerTrustHessian="fd"` gradient difference and the BFGS end-point
+  check.
 
 - outerTrustRestarts:
 
@@ -1252,6 +1328,14 @@ foceiControl(
   solver's own convergence test at a point that is not a minimum;
   re-entering restores the initial radius. `maxOuterIterations` is the
   total across restarts, not per restart.
+
+- outerTrustHybridEvery:
+
+  For `outerTrustHessian="hybrid"`, the analytical outer Hessian is
+  computed on every `outerTrustHybridEvery`-th call that needs curvature
+  (roughly every that many accepted steps), starting with the first; the
+  damped-BFGS update serves the calls in between. `1` uses the exact
+  Hessian at every such call.
 
 - rhobeg:
 
@@ -1321,9 +1405,8 @@ foceiControl(
   restored after optimization. Mirrors
   `saemControl(muRefCovAlg=)`/`nlmeControl(muRefCovAlg=)`; for
   `foceiControl()` only takes effect when `muModel != "none"`. This
-  includes mu5: a multiplicative 0/1 covariate effect \`exp(tcl +
-  eta.cl) \* (1 + clSex\*SEX)\` is fit as \`exp(tcl + eta.cl + log(1 +
-  clSex)\*SEX)\` and \`clSex\` is reported.
+  includes the mu5/mu6/mu7 forms (\`(1 + clSex\*SEX)\`, \`(WT/70)^clWt\`
+  and \`tcl\*exp(eta.cl)\`), see `saemControl(muRefCovAlg=)`.
 
 - muModelTol:
 
@@ -1567,6 +1650,18 @@ foceiControl(
   magnitude (at least 0.1 objective units). Use \`NA\` or \`Inf\` to
   disable.
 
+- etaPriorWeight:
+
+  Weight on the random-effect prior of the individual (inner) objective:
+  a positive scalar, or one value per eta (named by eta, or in omega
+  diagonal order). The prior becomes \`eta' W Omega^-1 W eta\` with \`W
+  = diag(sqrt(etaPriorWeight))\`: a scalar multiplies the prior term,
+  and the precision between two etas is scaled by \`sqrt(w_i \* w_j)\`.
+  Values below 1 loosen the prior and values above 1 tighten it; \`1\`
+  (default) leaves the fit unchanged. Only for fits without outer
+  iterations (\`est = "posthoc"\`); the reported objective is then not a
+  marginal likelihood.
+
 - stopFile:
 
   Path of a file that, once created, stops the estimation gracefully:
@@ -1710,6 +1805,16 @@ foceiControl(
   \sqrt{a^2 + b^2\times f^{2\times c}} \times \varepsilon\$\$. Here y =
   observed, f = predicted, a = additive sd, b = proportional/power sd, c
   = power exponent (1 in the proportional case).
+
+- propZero:
+
+  How a residual error that scales the prediction treats a prediction of
+  exactly 0. \`"focei"\` (default) uses the prediction as is: a residual
+  variance of 0 is taken as 1 and a tiny one is floored, as the FOCEi
+  likelihood always has, for every endpoint and estimation method.
+  \`"legacy"\` keeps each method's earlier handling (for example a
+  \`dnorm()\` endpoint's unguarded variance, or rxode2ll's
+  \`llikNorm()\` in the nlm family).
 
 - badSolveObjfAdj:
 
@@ -1884,6 +1989,32 @@ foceiControl(
   Omega)\` for every subject, which needs a fine grid when the data are
   informative. Only \`"mode"\` has an analytic gradient and covariance.
 
+- agqCheck:
+
+  When \`TRUE\`, an \`est="agq"\` fit's objective is re-evaluated at the
+  final estimates with \`nAGQ\` and \`nAGQ + 2\` nodes per eta, without
+  re-optimizing, and \`\$runInfo\` notes a change larger than
+  \`agqCheckTol\`. The result is kept as \`fit\$agqCheck\` and the
+  per-subject contributions as \`fit\$agqCheckInd\`. Skipped (with a
+  note) for \`agqRule="stieltjes"\` and when the finer grid has more
+  than 1e4 nodes, and skipped for fits with \`maxOuterIterations = 0\`.
+
+- agqCheckTol:
+
+  The objective change that \`agqCheck\` reports.
+
+- agqRefine:
+
+  When \`TRUE\` (implies \`agqCheck = TRUE\`), a single-eta
+  \`est="agq"\` fit whose objective moves by more than \`agqCheckTol\`
+  is re-fit from its estimates with \`nAGQ + 2\`, repeated until the
+  check passes or \`nAGQ\` would exceed \`agqRefineMax\`. Each step is
+  noted in \`\$runInfo\`.
+
+- agqRefineMax:
+
+  The largest \`nAGQ\` that \`agqRefine\` re-fits with.
+
 - sensMethod:
 
   Method used to compute the ODE parameter sensitivities. \`"forward"\`
@@ -1929,8 +2060,8 @@ foceiControl(
 - omegaCollapseWarn:
 
   Warn (in \`\$runInfo\`) when a free diagonal omega ends below this
-  fraction of its initial estimate, or at its \`diagOmegaBoundLower\`
-  bound. Use \`NA\` or \`0\` to disable.
+  fraction of its initial estimate, or at its \`diagOmegaBoundLower\` or
+  \`diagOmegaBoundUpper\` bound. Use \`NA\` or \`0\` to disable.
 
 - thetaBoundWarn:
 
@@ -1964,6 +2095,48 @@ foceiControl(
 
   When \`TRUE\` (default), warn before estimating an ODE model when an
   uncensored observation is within \`1e3 \* atol\` of zero.
+
+- adjointGrad:
+
+  When \`TRUE\`, the analytic gradient of FOCE/FOCEI is formed with
+  rxode2's discrete adjoint instead of forward sensitivities in the
+  structural parameters (\`fast = TRUE\` and \`etaPolish = "none"\`
+  unless given; the default outer optimizer is then \`"nlminb"\`). The
+  model is solved once by liblsoda for the states and their
+  random-effect sensitivities with the steps recorded; one backward
+  sweep over exactly those steps (the reversal of the solver's own
+  steps) gives the exact inner Hessian, the log-determinant derivative
+  and the gradient of the structural parameters that have no random
+  effect (mu-referenced parameters and covariate coefficients need
+  none). The gradient is the forward one up to the solver tolerance; it
+  pays off for models with about five or more states and several
+  structural parameters without a random effect. A fit the route does
+  not cover (another solver, an eta in a bioavailability or lag of a
+  steady-state, rate-infusion or mixed bolus/infusion record, \`SS =
+  2\`, a lag time with steady-state or \`ADDL\` doses, a modeled rate or
+  duration with steady-state doses or an eta, replace/multiply records,
+  \`linCmt()\`, \`delay()\`, an \`mtime()\` or time switch that moves
+  with a parameter, AGQ or \`ll()\` endpoints, an analytic outer
+  Hessian, ...) says so once and keeps the forward gradient. A fixed
+  \`mtime()\` (from constants or subject-constant covariates) is
+  covered; one that moves would need the time-jump term of the switch in
+  the backward sweep, which rxode2's adjoint does not have. A subject
+  rxode2 declines at run time is said once and takes the per-subject
+  finite difference of a failed subject while the others keep the
+  adjoint gradient (the fit starts again on the forward gradient when
+  more than a quarter of the subjects are declined). A subject whose
+  reversal passes through steps past the stability limit of their
+  formula is verified by rxode2's per-subject check (the reversed
+  `d x / d eta` against the forward tangents of the same solve); one
+  that fails it is solved again by the same solver at 10, 100, ... up to
+  100000 times tighter tolerance, and only one that still fails takes
+  the finite difference. `options(nlmixr2est.adjointCheck = FALSE)`
+  leaves such subjects declined. The objective is evaluated with the
+  first-order mode correction (the Lagrangian at the computed mode, half
+  the multiplier times the inner score is added: the log-determinant's
+  first-order error in the inner mode is cancelled with the multiplier
+  of the last gradient call; `options(nlmixr2est.objLagrangian = FALSE)`
+  turns it off).
 
 ## Value
 

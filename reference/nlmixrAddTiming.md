@@ -75,7 +75,6 @@ fit <- nlmixr(one.cmt, theo_sd, est="saem")
 #> ℹ calculate uninformed etas
 #> ℹ done
 #> Calculating covariance matrix
-#> Calculating covariance matrix
 #> → loading into symengine environment...
 #> → pruning branches (`if`/`else`) of saem model...
 #> ✔ done
@@ -88,8 +87,8 @@ fit <- nlmixr(one.cmt, theo_sd, est="saem")
 #> → Calculating residuals/tables
 #> ✔ done
 #> → compress origData in nlmixr2 object, save 6584
-#> → compress parHistData in nlmixr2 object, save 9560
-#> → compress phiM in nlmixr2 object, save 64384
+#> → compress parHistData in nlmixr2 object, save 9616
+#> → compress phiM in nlmixr2 object, save 46776
 
 # will add to the current setup
 nlmixrAddTiming(fit, "setup", 3)
