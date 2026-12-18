@@ -643,7 +643,8 @@
 #' @param outs names of the seeded outputs (`NULL`: the kernel's f, R and their eta derivatives)
 #' @return list(text, ...) the expansion's metadata, or the reason it declines (character)
 #' @noRd
-.foceiAdjointBody <- function(modTxt, st, mfDirs, dose, pastLines, split, mtime = character(0), outs = NULL) {
+.foceiAdjointBody <- function(modTxt, st, mfDirs, dose, pastLines, split, mtime = character(0),
+                              outs = NULL) {
   modTxt <- .foceiUnbracket(modTxt)
   dose <- .foceiUnbracket(dose)
   .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
@@ -744,6 +745,15 @@
     .t <- match(paste0("rx_as_", .x$st[.c], "_", mfDirs), .x$st) - 1L
     .chkTan[seq_len(.nE) + .nE * (.c - 1L)] <- ifelse(is.na(.t), -1L, .t)
   }
+  # the blocks of the base states that repeat the model states' layout, for the engine's sweep on adjoints of
+  # the states alone: one row per eta direction (its tangent states), then the second-order state `rx_sg_<x>` of
+  # the Laplace model; entry = the base state (0-based) that is the block's copy of base state c, else -1
+  .blk <- lapply(mfDirs, function(.p) match(paste0("rx_as_", .x$st, "_", .p), .x$st) - 1L)
+  if (any(startsWith(.x$st, "rx_sg_"))) {
+    .blk <- c(.blk, list(match(paste0("rx_sg_", .x$st), .x$st) - 1L))
+  }
+  .blk <- unlist(.blk)
+  .blk[is.na(.blk)] <- -1L
   .csL <- if (any(split$type == 2L)) sprintf("rx_cs_%d_=%s", which(split$type == 2L), split$scale[split$type == 2L])
   .txt <- .foceiUnbracket(paste(c(.x$text, .lines[.isIc & !.isIcBase], .lines[.isOut], .csL), collapse = "\n"))
   # the tangent states' dose records: the event table is translated once for every model of the fit, with
@@ -781,6 +791,7 @@
       h2dim = as.integer(c(.h$nb, .h$nh, .h$nOut))
     ),
     chkTan = as.integer(.chkTan),
+    blk = as.integer(.blk),
     chkPar = length(split$adjTheta) + seq_len(.nE) - 1L,
     type = split$type,
     src = split$src,
@@ -819,6 +830,7 @@
     adjNp = as.integer(.a$nPar),
     adjChkTan = if (isTRUE(getOption("nlmixr2est.adjointCheck", TRUE))) as.integer(.a$chkTan) else integer(0),
     adjChkPar = as.integer(.a$chkPar),
+    adjBlk = as.integer(.a$blk),
     adjTrans = .comp$trans,
     adjN = .comp$n,
     adjJacRow = as.integer(.a$jacComp$row),

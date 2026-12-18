@@ -4870,13 +4870,12 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   # Augmented outer-gradient model (fast=TRUE): built here, once, with the compiled
   # rxode2 model at top level (`outer`) so rxUiGet.foceiModel's rxLoad reloads
   # it; the direction metadata travels separately in `outerMeta`.
+  .undoOuter <- if (!is.null(plainOuter)) plainOuter()
   # (the parameter order of the model that sizes the solve pool: a model with private trailing parameters, the
   # Laplace adjoint model, declares its shared ones in this order)
   # (a model without etas has no inner model: its table build has nothing to hand over)
   # (every peer model reads its parameters by position from the pool's vector: the pool model declares each one a peer's
   # text reads, so a peer's DV, CMT or covariate is not read past the subject's slice)
-  # (cleared on exit too: an interrupted build must not hand this model's order to a later fit)
-  on.exit(nlmixr2global$foceiPoolParams <- NULL, add = TRUE)
   nlmixr2global$foceiPoolParams <- .foceiPoolParams(
     if (is.null(innerHess2)) inner else innerHess2,
     inner,
@@ -4884,7 +4883,6 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     # (a t / cauchy / dnorm endpoint also has the closed-form peers, built after this model: they read DV)
     extra = if (any(ui$predDfFocei$distribution %in% c("t", "cauchy", "dnorm"))) "DV"
   )
-  .undoOuter <- if (!is.null(plainOuter)) plainOuter()
   .skipOuter <- "outer" %in% skip
   .outerAm <- if (.skipOuter) NULL else tryCatch(rxUiGet.foceiOuter(list(ui)), error = function(e) NULL)
   nlmixr2global$foceiPoolParams <- NULL
@@ -5332,7 +5330,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 22: a modeled f()/alag()/rate()/dur() uses the minimal grid (symmetric dose jumps).
   ## Version 23: the adjoint set-up carries the tangent states' dosing modifiers for the translation of the event table.
   ## Version 24: the key carries propZero (zero-variance guard) and the mu-model gate.
-  .cacheFormat <- 24L
+  ## Version 25: the adjoint and one-sweep Hessian set-ups carry the blocks of their base states.
+  .cacheFormat <- 25L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
