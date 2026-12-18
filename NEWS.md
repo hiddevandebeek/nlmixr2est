@@ -217,6 +217,11 @@
   (or a `tte()` endpoint) now runs: the event data are translated against the
   model with every `linCmt()` compartment when rxode2 numbers the endpoints
   after them (needs the matching rxode2 change).
+- The analytic outer gradient (`fast = TRUE`) put the transform Jacobian of an
+  estimated `boxCox()`/`yeoJohnson()` lambda on the wrong parameter when the
+  structural thetas and the sensitivity directions did not pair up one to one
+  (a random effect with no mu-referenced theta, or a covariate coefficient
+  that shares its random effect's direction); it now goes on the lambda (#1667).
 - FOCEi now includes the gradient of an eta inside a `linCmt()` initial
   amount (`central(0) <- c0 * v`), which was missing, so such fits match the
   equivalent ODE model.  `fast = TRUE` falls back to the finite-difference
