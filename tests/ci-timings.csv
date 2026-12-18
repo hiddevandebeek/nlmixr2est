@@ -436,3 +436,5 @@
 "vi",0.2
 "vpcSimExpand",0.2
 "generated-model-params",60
+"laplace-hessian-sweep",700
+"laplace-cov-sweep",400
