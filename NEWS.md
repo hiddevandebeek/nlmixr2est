@@ -322,6 +322,8 @@
   value.  The mixture probe for uninformative etas scored the mean prediction
   rather than the log-likelihood, so it never sampled that theta's temporary
   eta (#1924).
+- A `npag`/`npb` Newton step-halving trial on the regressor thetas whose ODE solves fail no longer
+  loosens the solve tolerances for the rest of the fit either (#2114).
 - With `outerOpt = "trust"`, an error raised by the objective, the gradient or the Hessian no longer ends the
   fit silently at its current point (possibly the starting values) with an "iteration limit reached" message.
   `RcppTrust::trust()` caught the error; it is now kept and raised when trust returns, as `nlminb`, `bobyqa`
