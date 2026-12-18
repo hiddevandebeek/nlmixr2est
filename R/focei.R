@@ -4870,19 +4870,19 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   # Augmented outer-gradient model (fast=TRUE): built here, once, with the compiled
   # rxode2 model at top level (`outer`) so rxUiGet.foceiModel's rxLoad reloads
   # it; the direction metadata travels separately in `outerMeta`.
-  .undoOuter <- if (!is.null(plainOuter)) plainOuter()
   # (the parameter order of the model that sizes the solve pool: a model with private trailing parameters, the
   # Laplace adjoint model, declares its shared ones in this order)
   # (a model without etas has no inner model: its table build has nothing to hand over)
   # (every peer model reads its parameters by position from the pool's vector: the pool model declares each one a peer's
   # text reads, so a peer's DV, CMT or covariate is not read past the subject's slice)
-  nlmixr2global$foceiPoolParams <- .foceiPoolParams(
+  nlmixr2global$foceiPoolParams <- .poolParams <- .foceiPoolParams(
     if (is.null(innerHess2)) inner else innerHess2,
     inner,
     .predOnly,
     # (a t / cauchy / dnorm endpoint also has the closed-form peers, built after this model: they read DV)
     extra = if (any(ui$predDfFocei$distribution %in% c("t", "cauchy", "dnorm"))) "DV"
   )
+  .undoOuter <- if (!is.null(plainOuter)) plainOuter()
   .skipOuter <- "outer" %in% skip
   .outerAm <- if (.skipOuter) NULL else tryCatch(rxUiGet.foceiOuter(list(ui)), error = function(e) NULL)
   nlmixr2global$foceiPoolParams <- NULL
@@ -4892,9 +4892,30 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   if (!is.null(.undoOuter)) {
     .undoOuter()
   }
+  # options(nlmixr2est.laplaceAdjointH = TRUE): the objective's inner Hessian from one adjoint
+  # sweep over the first-order system; its model takes the place of the second-order inner
+  # model (slot rxHess2), which is then not built
+  .lapH <- NULL
+  .lapHWhy <- NULL
+  if (!("innerHess2" %in% skip) && .foceiLapHOn() && .foceiLapAdjScope(ui)) {
+    nlmixr2global$foceiPoolParams <- .poolParams
+    .pad <- !is.null(.outerAm) && isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))
+    .padTo <- if (.pad) length(rxode2::rxModelVars(.outerAm$augMod)$state) + 1L else 0L
+    .padLhs <- if (.pad) length(rxode2::rxModelVars(.outerAm$augMod)$lhs) else 0L
+    .lapH <- tryCatch(.foceiLapHBuild(ui, .padTo, .padLhs), error = function(e) .foceiAnalyticNote(conditionMessage(e)))
+    nlmixr2global$foceiPoolParams <- NULL
+    if (is.null(.lapH)) {
+      .lapHWhy <- .foceiAnalyticWhy$detail
+      if (is.null(.lapHWhy)) .lapHWhy <- "the sweep model did not build"
+    }
+  }
   .ret <- list(
     inner = inner,
-    innerHess2 = innerHess2,
+    # (an adjoint fit keeps no second-order model then: nothing reads it, and the sweep model sizes the pool)
+    innerHess2 = if (!is.null(.lapH) && isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) NULL else innerHess2,
+    lapHMod = .lapH$augMod,
+    lapH = .lapH$meta,
+    lapHWhy = .lapHWhy,
     innerOeta = innerOeta,
     predOnly = .predOnly,
     extra.pars = s$..extraPars,
@@ -5330,8 +5351,7 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 22: a modeled f()/alag()/rate()/dur() uses the minimal grid (symmetric dose jumps).
   ## Version 23: the adjoint set-up carries the tangent states' dosing modifiers for the translation of the event table.
   ## Version 24: the key carries propZero (zero-variance guard) and the mu-model gate.
-  ## Version 25: the adjoint and one-sweep Hessian set-ups carry the blocks of their base states.
-  .cacheFormat <- 25L
+  .cacheFormat <- 24L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -5398,6 +5418,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
       # (with what rxode2 or the option says the adjoint gets right at doses: the text declines read it)
       c("adjointGrad", unlist(rxode2::rxGetControl(.ui, "adjointDataFacts", NULL)), .foceiAdjointDoseCaps())
     },
+    # the objective's Hessian from one sweep replaces the second-order inner model in the bundle
+    if (.foceiLapHOn()) c("laplaceAdjointH", .foceiHessianSweepDoses(.ui)),
     .iniDf$ntheta[!is.na(.iniDf$ntheta) & .iniDf$fix],
     rxode2::rxGetControl(.ui, "addProp", getOption("rxode2.addProp", "combined2")),
     # the zero-variance guard (.foceiZeroGuard) is added to the model text unless "legacy"
@@ -7009,6 +7031,20 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   ## injection is compartment-count guarded, so the smaller pred model solved in
   ## the same loop skips it safely.  Reset on exit.
   .eventSens <- tryCatch(.ret$control$eventSens, error = function(e) "jump")
+  ## laplaceAdjointH: the sweep model of the Llik build, when there is one, is the one that reads the pool's parameters
+  ## in the order of the inner model the core registers (innerLlik); its companion tables are the other build's
+  if (.foceiLapHOn() && exists("model", .ret) && !is.null(.ret$model$lapHModLlik) && !is.null(.ret$model$lapH)) {
+    .ret$model$lapHMod <- .ret$model$lapHModLlik
+  }
+  ## laplaceAdjointH: the sweep model's companion tables for the core (NULL clears what an earlier fit left)
+  if (.foceiLapHOn() && exists("model", .ret) && !is.null(.ret$model$lapHWhy)) {
+    .foceiLapHSay(.ret$model$lapHWhy)
+  }
+  foceiLapHLoad_(
+    if (exists("model", .ret) && !is.null(.ret$model$lapH) && !is.null(.ret$model$lapHMod)) {
+      tryCatch(.foceiLapHSetup(.ret$model$lapH, .ret$model$lapHMod), error = function(e) NULL)
+    }
+  )
   ## adjointGrad: the second-order inner model of the SAME family as the inner model the core registers (the
   ## closed-form one of a t / cauchy / dnorm endpoint).  The core takes `innerLlik` but the plain `innerHess2`, which
   ## lacks a parameter the closed-form inner model reads (`pi`); it sizes the solve pool as soon as the outer model
@@ -7017,6 +7053,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   if (
     exists("model", .ret) &&
       isTRUE(.ret$control$adjointGrad) &&
+      is.null(.ret$model$lapH) &&
       !is.null(.ret$model$innerLlik) &&
       !is.null(.ret$model$innerHess2Llik)
   ) {
