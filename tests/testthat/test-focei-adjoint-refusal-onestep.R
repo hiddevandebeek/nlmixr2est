@@ -4,7 +4,8 @@ nmTest({
   # tolerance; a subject that cannot be differenced either (or too many refused subjects) restarts the fit on the forward
   # gradient, loudly, once.  So at every maxsteps the gradient is the right one (the forward gradient at ample steps) or the
   # fit said so: never a wrong gradient without the message.  The range is taken from the step count of the plain solve of
-  # this data with that solver, so nothing here fixes a maxsteps at which something must happen.
+  # this data with that solver, so nothing here fixes a maxsteps at which something must happen.  (dop853 counts and names its
+  # dead subjects; ros4 serves every maxsteps from the recorded steps, with the forward gradient's accuracy.)
   .skipM <- function(method) {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
@@ -192,11 +193,15 @@ nmTest({
         .res <- do.call(rbind, lapply(.got, function(.x) data.frame(again = .x$again, failed = .x$failed, stopped = isTRUE(.x$stopped))))
         # the range reaches fits that keep the adjoint gradient
         expect_true(any(.res$again == 0L & !.res$stopped), info = "some maxsteps keeps the adjoint gradient")
-        # the long subjects die before the short ones: some maxsteps has dead subjects, counted and named, or a restart said so
-        expect_true(any(.res$failed > 0L | .res$again > 0L), info = paste0("some maxsteps kills a subject with ", .method))
-        # ros4: the two long subjects die in the recorded adjoint solve alone (the objective's solve passes): each is counted,
-        # named and differenced, the other ten keep the adjoint gradient
-        if (.method == "ros4") expect_true(any(.res$failed > 0L & .res$again == 0L), info = "ros4: dead subjects differenced")
+        if (.method == "dop853") {
+          # the long subjects die before the short ones: some maxsteps has dead subjects, counted and named, or a restart said so
+          expect_true(any(.res$failed > 0L | .res$again > 0L), info = paste0("some maxsteps kills a subject with ", .method))
+        } else {
+          # ros4: the recorded steps are replayed, so the gradient's own solve cannot run out of steps: no subject is counted
+          # dead, nothing restarts, and the served adjoint gradient is the forward gradient (every entry, the omegas included)
+          expect_true(all(.res$failed == 0L & .res$again == 0L & !.res$stopped), info = "ros4: served at every maxsteps")
+          expect_lt(max(vapply(.got, function(.x) .x$err, numeric(1))), 1e-6, label = "ros4: error against forward")
+        }
       })
     })
   }
