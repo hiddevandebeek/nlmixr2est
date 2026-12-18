@@ -131,3 +131,5 @@ gc-protect
 lint-superassign
 nearPd
 sqrtm
+cov-warning-gate
+cov-warn-prior-sites
