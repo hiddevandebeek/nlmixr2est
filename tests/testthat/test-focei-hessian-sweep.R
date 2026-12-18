@@ -309,9 +309,9 @@ nmTest({
       })
       .m
     }
-    .msg <- .fit(rxControl = rxode2::rxControl(method = "dop853"))
+    .msg <- .fit(rxControl = rxode2::rxControl(method = "lsoda"))
     expect_equal(
-      sum(grepl("outer Hessian sweep: the 'dop853' solver is not covered", .msg, fixed = TRUE)),
+      sum(grepl("outer Hessian sweep: the 'lsoda' solver is not covered", .msg, fixed = TRUE)),
       1L
     )
     expect_false(any(grepl("outer Hessian sweep", .fit(), fixed = TRUE)))

@@ -49,10 +49,12 @@ nmTest({
 
   test_that("the engine of a solver comes from one table", {
     skip_on_cran()
+    .tab <- .foceiAdjointEngineTable()
     expect_equal(
-      .foceiAdjointEngines,
+      .tab[c("liblsoda", "dop853", "ros4", "radauiia5")],
       c(liblsoda = "liblsodaadj", dop853 = "dop853s", ros4 = "ros4s", radauiia5 = "radauiia5s")
     )
+    expect_equal(.tab[["rk4"]], "rk4s")
     expect_true(is.na(.foceiAdjointEngine("lsoda")))
     expect_true(is.na(.foceiAdjointEngine("dop853s")))
     expect_true(is.na(.foceiAdjointEngine("no-such-solver")))

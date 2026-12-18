@@ -25,7 +25,7 @@ NULL
     solver = function(x) {
       .n <- .foceiAdjointSolver(x$ui)
       if (is.na(.foceiAdjointEngine(.n))) {
-        paste0("the '", .n, "' solver is not covered (", paste(names(.foceiAdjointEngines), collapse = ", "), " only)")
+        paste0("the '", .n, "' solver is not covered (rxode2 has no adjoint partner for it)")
       }
     },
     etaPolish = function(x) {

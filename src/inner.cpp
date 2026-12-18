@@ -8,6 +8,7 @@
 #include <lbfgsb3ptr.h>
 #include "lbfgsbTask.h"
 #include "censEst.h"
+#include <array>
 #include "nearPD.h"
 #include "shi21.h"
 #include "fdHess.h"
@@ -9493,6 +9494,7 @@ struct FoceiGradPooledSetup : OuterCols {
   // the sweep direction of every prediction direction
   t_dydt hsFn = nullptr;
   int hsN = 0, hsNz = 0, hsNeq = 0;
+  std::vector<int> hsMethods;   // per covered solver: forward code, adjoint code, layout (1 liblsoda, 2 one-step)
   bool hsMinimal = false;   // the outer model is the minimal second-order one
   // an adjointGrad FOCE/FOCEI fit: the sweep runs on the forward minimal model in its own slot (odeSlotOuterCov), with
   // its own columns and residual columns; foceiHessianView() is this setup with those in place of the gradient's
@@ -9852,6 +9854,7 @@ static void loadGradPooledSetupSweep(List st, FoceiGradPooledSetup &G) {
   if (!st.containsElementNamed("hsTrans") || !nmAdjSweepEngineOk()) return;
   G.hsFn = companionDydt(as<CharacterVector>(st["hsTrans"]));
   G.hsN = as<int>(st["hsN"]); G.hsNz = as<int>(st["hsNz"]); G.hsNeq = as<int>(st["hsNeq"]);
+  if (st.containsElementNamed("hsMethods")) G.hsMethods = as<std::vector<int> >(st["hsMethods"]);
   G.hsRow = _ivFrom(st["hsRow"]); G.hsCol = _ivFrom(st["hsCol"]); G.hsVal = _ivFrom(st["hsVal"]);
   G.hsH2 = _ivFrom(st["hsH2"]); G.hsDim = _ivFrom(st["hsDim"]); G.hsTan = _ivFrom(st["hsTan"]);
   if (st.containsElementNamed("hsBlk")) G.hsBlk = _ivFrom(st["hsBlk"]);
@@ -34320,6 +34323,14 @@ static bool hsCorrectionPop(const FoceiGradPooledSetup &g, int id, const std::ve
   hsCorrection(corr0, hsDirScale(g, p0.a, (int)src.size()), Q0, src, p0.nobs, nullptr, nullptr, &del, &p0.AR);
   return true;
 }
+// The sweep's layout and adjoint method for the fit's solver: liblsoda reverses its Nordsieck steps (adjoint = 1), the
+// one-step solvers their stages through the Jacobian companion (adjoint = 2); the table comes from rxode2's adjoint map
+static std::array<int, 16> hsLayout(const FoceiGradPooledSetup &g, int fwd) {
+  int kind = 1, adj = 202;
+  for (size_t i = 0; i + 2 < g.hsMethods.size(); i += 3)
+    if (g.hsMethods[i] == fwd) { adj = g.hsMethods[i + 1]; kind = g.hsMethods[i + 2]; break; }
+  return {kind, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, adj, -1};
+}
 // the base states' blocks: the engine sweeps adjoints of the model states alone, pair rows included
 static void hsBlkPairSet(const FoceiGradPooledSetup &g, int nz) {
   if (nmAdjXComb == NULL || nz <= 0 || g.hsBlk.empty() || g.hsBlk.size() % (size_t)nz != 0) return;
@@ -34352,12 +34363,13 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
   {
     struct Reg {
       rx_solving_options *op; int lay[16];
+      Reg(rx_solving_options *o, const std::array<int, 16> &l) : op(o) { std::copy(l.begin(), l.end(), lay); }
       ~Reg() {
         nmAdjLayoutSwap(op, lay);
         nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
         nmAdjJacSet(NULL, 0, 0, NULL, NULL);
       }
-    } reg{op, {1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1}};
+    } reg{op, hsLayout(g, op->stiff)};
     nmAdjSeedKSet(hsCb, &X, 1);
     nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
     nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
@@ -34415,12 +34427,13 @@ static bool foceiHessianSweepSubject(const FoceiGradPooledSetup &g, const std::v
   {
     struct Reg {
       rx_solving_options *op; int lay[16];
+      Reg(rx_solving_options *o, const std::array<int, 16> &l) : op(o) { std::copy(l.begin(), l.end(), lay); }
       ~Reg() {
         nmAdjLayoutSwap(op, lay);
         nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
         nmAdjJacSet(NULL, 0, 0, NULL, NULL);
       }
-    } reg{op, {1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1}};
+    } reg{op, hsLayout(g, op->stiff)};
     nmAdjSeedKSet(hsCb, &X, 1);
     nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
     nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
@@ -34751,12 +34764,13 @@ static void lapInfoSolveOnce(const FoceiGradPooledSetup &g, const std::vector<do
   const int ns = (int)eta.n_rows, ne = g.neta, nz = g.hsNz, nDir = (int)g.hsTan.size() / nz;
   struct Reg {
     rx_solving_options *op; int lay[16];
+    Reg(rx_solving_options *o, const std::array<int, 16> &l) : op(o) { std::copy(l.begin(), l.end(), lay); }
     ~Reg() {
       nmAdjLayoutSwap(op, lay);
       nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
       nmAdjJacSet(NULL, 0, 0, NULL, NULL);
     }
-  } reg{op, {1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1}};
+  } reg{op, hsLayout(g, op->stiff)};
   nmAdjSeedKSet(lsCb, &X, ne + 2);
   nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
   nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);

@@ -36,6 +36,11 @@
   isTRUE(getOption("nlmixr2est.outerHessianSweep", NULL))
 }
 
+#' The solvers whose recorded steps the sweep Hessian reverses: every solver of the adjoint engine table
+#' @return named character vector: plain solver -> adjoint method
+#' @noRd
+.foceiHessianSweepEngines <- function() .foceiAdjointEngineTable()
+
 #' Why a trust fit asked for the sweep Hessian keeps main's exact Hessian (finite-differenced third-order
 #' sensitivities over the full second-order model), or `NULL` when the sweep serves it
 #' @param ui model UI holding the fit's control
@@ -46,8 +51,8 @@
   .m <- rxode2::rxGetControl(ui, "rxControl", rxode2::rxControl())$method
   .t <- rxode2::odeMethodToInt(NULL)
   .n <- if (is.character(.m)) .m else names(.t)[match(.m, .t)]
-  if (!identical(.n, "liblsoda")) {
-    paste0("the '", .n, "' solver is not covered (liblsoda only)")
+  if (!.n %in% names(.foceiHessianSweepEngines())) {
+    paste0("the '", .n, "' solver is not covered (rxode2 has no adjoint partner for it)")
   } else if (.foceiUsesLinCmt(ui)) {
     paste0(
       "a linCmt() model is not covered (its compartments are closed-form: ",
@@ -437,6 +442,12 @@
     hsTan = as.integer(t(.tan)),
     hsBlk = as.integer(t(.blk)),
     hsNz = .nz,
+    # per covered solver: forward code, the adjoint method that reverses its steps, layout (1: liblsoda, 2: one-step)
+    hsMethods = {
+      .e <- .foceiHessianSweepEngines()
+      .t <- rxode2::odeMethodToInt(NULL)
+      as.integer(rbind(.t[names(.e)], .t[.e], ifelse(names(.e) == "liblsoda", 1L, 2L)))
+    },
     hsNeq = length(.fst),
     hsDirSrc = .h$dirSrc
   )

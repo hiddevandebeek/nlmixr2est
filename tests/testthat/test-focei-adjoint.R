@@ -141,7 +141,7 @@ nmTest({
     expect_equal(.r$fit$env$nAdjSeeded, 0L)
     .r <- .fitMsg(.adjMod, .ctl(TRUE, iter = 2L, method = "lsoda"))
     expect_equal(
-      sum(grepl("adjointGrad: the 'lsoda' solver is not covered \\(liblsoda, dop853, ros4, radauiia5 only\\)", .r$msg)),
+      sum(grepl("adjointGrad: the 'lsoda' solver is not covered \\(rxode2 has no adjoint partner for it\\)", .r$msg)),
       1L
     )
     expect_equal(.r$fit$env$nAdjSeeded, 0L)

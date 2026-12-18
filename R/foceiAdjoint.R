@@ -321,15 +321,20 @@
 #' The adjoint engines: the fit's solver (`rxControl(method =)`) and the rxode2 method that runs it forward and
 #' backward, the recorded steps of that same solver reversed exactly
 #'
-#' One row per covered solver.  The engine is chosen from the user's method at set-up, here, and nowhere else.
+#' One row per solver rxode2 has an adjoint partner for (`rxode2:::.rxAdjointMethodMap()`, with the companion
+#' Jacobian the engines read).  The engine is chosen from the user's method at set-up, here, and nowhere else.
 #' A solver without a row is declined by name.
+#' @return named character vector: plain solver name -> adjoint method name
 #' @noRd
-.foceiAdjointEngines <- c(
-  liblsoda = "liblsodaadj",
-  dop853 = "dop853s",
-  ros4 = "ros4s",
-  radauiia5 = "radauiia5s"
-)
+.foceiAdjointEngineTable <- function() {
+  .f <- .nmRxFun(".rxAdjointMethodMap")
+  if (is.null(.f)) {
+    return(character(0))
+  }
+  .m <- .f()
+  .m <- .m[.m$companion, , drop = FALSE]
+  stats::setNames(as.character(.m$adjoint), as.character(.m$method))
+}
 
 #' The adjoint engine of a solver, by name
 #' @param method solver name
@@ -337,7 +342,7 @@
 #'   its engine)
 #' @noRd
 .foceiAdjointEngine <- function(method) {
-  .e <- unname(.foceiAdjointEngines[method])
+  .e <- unname(.foceiAdjointEngineTable()[method])
   if (length(.e) != 1L || is.na(.e) || !.e %in% names(rxode2::odeMethodToInt(NULL))) {
     return(NA_character_)
   }
@@ -412,7 +417,7 @@
     solver = function(x) {
       .n <- .foceiAdjointSolver(x$ui)
       if (is.na(.foceiAdjointEngine(.n))) {
-        paste0("the '", .n, "' solver is not covered (", paste(names(.foceiAdjointEngines), collapse = ", "), " only)")
+        paste0("the '", .n, "' solver is not covered (rxode2 has no adjoint partner for it)")
       }
     },
     etaPolish = function(x) {
