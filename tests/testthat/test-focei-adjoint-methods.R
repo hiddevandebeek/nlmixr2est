@@ -87,7 +87,7 @@ nmTest({
     expect_equal(.f1$theta, .f0$theta, tolerance = 1e-3)
   })
 
-  test_that("a modeled lag reaches a one-step solver's gradient; a lag with steady-state doses is declined at set-up", {
+  test_that("a modeled lag reaches a one-step solver's gradient; a lag with steady-state doses is served too", {
     for (.m in c("dop853", "ros4")) {
       .skipM(.m)
       .lag <- function() {
@@ -123,16 +123,13 @@ nmTest({
       .dss <- .dl
       .dss$SS <- ifelse(.dss$EVID != 0, 1L, 0L)
       .dss$II <- ifelse(.dss$EVID != 0, 24, 0)
-      .msg <- character(0)
-      .f2 <- withCallingHandlers(
-        suppressWarnings(nlmixr2(.lag, .dss, "focei", .ctl(TRUE, .m))),
-        message = function(m) {
-          .msg <<- c(.msg, conditionMessage(m))
-          invokeRestart("muffleMessage")
-        }
+      .f2 <- .fit(TRUE, .m, mod = .lag, dat = .dss, tol = 1e-9)
+      expect_gt(.f2$env$nAdjSeeded, 0L)
+      expect_equal(
+        .foceiGradDirect(.f2),
+        .foceiGradDirect(.fit(FALSE, .m, mod = .lag, dat = .dss, tol = 1e-9)),
+        tolerance = 1e-6
       )
-      expect_equal(sum(grepl("adjointGrad: a lag with steady-state doses is not covered", .msg)), 1L)
-      expect_equal(.f2$env$nAdjSeeded, 0L)
     }
   })
 

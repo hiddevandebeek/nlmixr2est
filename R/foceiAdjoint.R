@@ -114,17 +114,17 @@
 
 #' The dose cases an engine does not reverse exactly
 #'
-#' The one-step drivers do not record the period map of a steady-state dose into a compartment with a modeled lag
-#' (they stop at that dose): that case is declined at set-up, by the rows of the decline table.
+#' The one-step drivers reverse a steady-state dose into a compartment with a modeled lag like any other (the sweep
+#' re-records the period); only an eta in the lag or the bioavailability of a steady-state dose is still declined for them.
 #' An eta in the lag or the bioavailability of an infusion is served by every engine; the Radau reversal needs the
 #' rxode2 that reports `tangentCopiesRadau` (before it, a nonlinear model was off by 1e-6 to 4e-4 once a dose time
 #' moved).
 #' @noRd
 .foceiAdjointEngineLacks <- list(
   liblsodaadj = character(0),
-  dop853s = c("lagSs", "etaDoseSs"),
-  ros4s = c("lagSs", "etaDoseSs"),
-  radauiia5s = c("lagSs", "etaDoseSs")
+  dop853s = "etaDoseSs",
+  ros4s = "etaDoseSs",
+  radauiia5s = "etaDoseSs"
 )
 
 #' What the data say the adjoint route needs to know
@@ -433,7 +433,6 @@
         "detHessian = \"conditional\" is not covered"
       }
     },
-    linCmt = function(x) if (.foceiUsesLinCmt(x$ui)) "a linCmt() model is not covered",
     lambda = function(x) if (length(x$dir$lamNames)) "an estimated boxCox/yeoJohnson lambda is not covered",
     ss2 = function(x) {
       if (isTRUE(x$facts$anySs2) && !.foceiAdjointDoseCaps(x$engine)[["ss2"]]) {

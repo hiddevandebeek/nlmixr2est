@@ -222,7 +222,9 @@
   if (!(est %in% .linCmtOdeEstFamily)) {
     return(NULL)
   }
-  if (!.uiIsMixedLinCmtOde(ui)) {
+  # adjointGrad reverses ODE states, and a linCmt() model has none: its adjoint fit solves the same compartments as ODEs
+  .adj <- isTRUE(control$adjointGrad) && .foceiUsesLinCmt(ui)
+  if (!.adj && !.uiIsMixedLinCmtOde(ui)) {
     return(NULL)
   }
   .ui <- try(rxode2::linToOde(ui), silent = TRUE)
@@ -232,15 +234,19 @@
   .state <- .linCmtOdeCmtOrder(ui, .ui$state)
   # The model no longer mixes solved and ODE compartments, which is what was
   # asked for; say so rather than quietly changing how the model is solved.
-  warning(
-    "'",
-    est,
-    "' cannot use the analytic 'linCmt()' in a model that also has ODEs ",
-    "(the sensitivity compartments it adds renumber the linear compartments); ",
-    "the linear compartments are solved as ODEs instead, which is slower. ",
-    "'est=\"saem\"' uses the analytic 'linCmt()'.",
-    call. = FALSE
-  )
+  if (.adj) {
+    message("adjointGrad: the linCmt() compartments are solved as ODEs (the adjoint reverses ODE states)")
+  } else {
+    warning(
+      "'",
+      est,
+      "' cannot use the analytic 'linCmt()' in a model that also has ODEs ",
+      "(the sensitivity compartments it adds renumber the linear compartments); ",
+      "the linear compartments are solved as ODEs instead, which is slower. ",
+      "'est=\"saem\"' uses the analytic 'linCmt()'.",
+      call. = FALSE
+    )
+  }
   .ui <- .linCmtOdeRestoreStateOrder(.ui, .state)
   if (!identical(.ui$state, .state)) {
     # never renumber the data's compartments quietly

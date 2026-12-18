@@ -111,16 +111,25 @@ nmTest({
     expect_identical(.a$fit$env$nAdjSolve, 0L)
     expect_identical(.a$fit$env$nAdjSeeded, 0L)
   })
-  test_that("a linCmt() model, an estimated boxCox lambda and a model with ll() are declined and named", {
+  test_that("a linCmt() model is served by the adjoint, its gradient equal to the forward one", {
     .skipDisc()
-    .d <- .theo()
     .lin <- .mk(
       "tka <- log(1.5); tcl <- log(2.7); tv <- log(31.5); eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7",
       "cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v); ka <- exp(tka); cp <- linCmt(); cp ~ add(add.sd)"
     )
-    .dl <- .d
+    .dl <- .theo()
     .dl$CMT <- ifelse(.dl$CMT == 1, "depot", "central")
-    .decline(.lin, .dl, "a linCmt() model is not covered")
+    .rx <- rxode2::rxControl(method = "dop853", atol = 1e-11, rtol = 1e-11)
+    .a <- .fit(.lin, .dl, TRUE, iter = 0L, rxControl = .rx, sigdig = 8)
+    .f <- .fit(.lin, .dl, FALSE, iter = 0L, rxControl = .rx, sigdig = 8)
+    # the adjoint served the fit (the linear compartments are solved as ODEs for it), no silent fallback
+    expect_gt(.a$fit$env$nAdjSeeded, 0L)
+    expect_equal(.foceiGradDirect(.a$fit), .foceiGradDirect(.f$fit), tolerance = 1e-8)
+    expect_equal(.a$fit$objf, .f$fit$objf, tolerance = 1e-8)
+  })
+  test_that("an estimated boxCox lambda and a model with ll() are declined and named", {
+    .skipDisc()
+    .d <- .theo()
     .lam <- .mk(
       "tka <- log(1.5); tcl <- log(2.7); tv <- log(31.5); eta.cl ~ 0.3; eta.v ~ 0.1; add.sd <- 0.7; lambda <- c(-2, 0.3, 2)",
       paste(
