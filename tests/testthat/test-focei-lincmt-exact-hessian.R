@@ -95,8 +95,12 @@ nmTest({
     # the converged fit
     expect_equal(fL$objf, fO$objf, tolerance = 1e-3)
     expect_equal(unname(fL$theta), unname(fO$theta), tolerance = 1e-2)
-    # a lag: the finite-difference fallback, reported, at its own accuracy
-    expect_true(any(grepl("exact eta Hessian not finite", fLlag$runInfo, fixed = TRUE)))
+    # a lag: the finite-difference fallback at its own accuracy, reported at run time or by
+    # the analytic gradient declining before the fit (the second-order reads do not follow a lag)
+    expect_true(
+      any(grepl("exact eta Hessian not finite", fLlag$runInfo, fixed = TRUE)) ||
+        !isTRUE(fLlag$control$fast)
+    )
     expect_lt(abs(fLlag$objf - fOlag$objf), 0.01)
     # the exact Hessian is the objective's Hessian: the objective matches the
     # finite-difference one (fast = FALSE) at its accuracy.  linCmt() and the ODE

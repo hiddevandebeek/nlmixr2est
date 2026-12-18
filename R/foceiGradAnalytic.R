@@ -516,7 +516,7 @@
   if (.foceiAnalyticIsMixture(ui)) {
     return(NULL)
   } # mixtures: weighted sum, no treatment yet
-  if (.foceiLinCmtNoSecondOrder(ui)) {
+  if (.foceiLinCmtOuterNoSecondOrder(ui)) {
     return(NULL)
   } # linCmt() without its second-order reads (nlmixr2/rxode2lincmt#17)
   if (.foceiUsesLagVar(ui)) {
@@ -822,7 +822,7 @@
   if (.foceiAnalyticIsMixture(ui)) {
     return(NULL)
   } # mixtures: weighted sum, no treatment yet
-  if (.foceiLinCmtNoSecondOrder(ui)) {
+  if (.foceiLinCmtOuterNoSecondOrder(ui)) {
     return(NULL)
   } # linCmt() without its second-order reads (nlmixr2/rxode2lincmt#17)
   if (.foceiUsesLagVar(ui)) {
@@ -912,7 +912,7 @@
       }
       # linCmt() anywhere (not only as the endpoint): no 2nd-order sensitivities, and
       # rxode2 >= 5.1.8 drops those terms silently instead of failing the build (#1103).
-      if (.foceiLinCmtNoSecondOrder(ui) || .foceiUsesLagVar(ui) || .foceiUsesAr(ui)) {
+      if (.foceiLinCmtOuterNoSecondOrder(ui) || .foceiUsesLagVar(ui) || .foceiUsesAr(ui)) {
         return(FALSE)
       }
       if (!.analyticGradAllowsBoundedTr(ui, caller)) {

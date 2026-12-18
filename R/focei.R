@@ -3730,6 +3730,21 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
       .foceiLinCmtIniModeled(ui))
 }
 
+#' Can the analytic outer gradient not use the second-order `linCmt()` reads?
+#'
+#' [.foceiLinCmtNoSecondOrder()], plus a modeled lag, rate or duration: the
+#' second-order reads do not follow doses that move or reshape the input in
+#' time (rxode2lincmt `linCmtSecondOrderUnsupported()`), and the gradient built
+#' on them was off by up to 1 % in the residual-error entry (more with
+#' steady-state doses) while the objective agreed.  The inner Hessian keeps its
+#' own run-time finite-difference fallback for those reads.
+#' @param ui rxode2 ui
+#' @return logical
+#' @noRd
+.foceiLinCmtOuterNoSecondOrder <- function(ui) {
+  .foceiLinCmtNoSecondOrder(ui) || .foceiLinCmtModeledDoseTiming(ui)
+}
+
 #' Does a `linCmt()` model set an initial amount, `cmt(0)`, on a `linCmt()`
 #' compartment?
 #' @param ui rxode2 ui
