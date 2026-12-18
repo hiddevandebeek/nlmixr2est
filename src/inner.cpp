@@ -1869,10 +1869,14 @@ struct SolvePurposeScope {
 static std::vector<arma::mat> _hSeedKept;
 // per subject: the eta Hessian (H, and its factor H0) evaluateInner() last computed, with the eta it belongs to;
 // LikInner2() at that very eta takes it instead of computing the same matrices again
-struct HessEvalCache {
+struct HessEvalSlot {
   bool ok = false;
   std::vector<double> eta;
   arma::mat H, H0;
+};
+struct HessEvalCache {
+  HessEvalSlot slot[2]; // the two latest etas: trust's start and its trial
+  int next = 0;
 };
 static std::vector<HessEvalCache> _hEvalCache;
 // the thetas that Hessian was computed at
@@ -5060,34 +5064,38 @@ static bool hEvalReusable() {
 static void hEvalKeep(const double *eta, int id, const mat &H, const mat &H0) {
   if (id < 0 || (size_t)id >= _hEvalCache.size() || !hEvalReusable()) return;
   HessEvalCache &c = _hEvalCache[id];
-  c.eta.assign(eta, eta + op_focei.neta);
-  c.H = H;
-  c.H0 = H0;
-  c.ok = true;
+  HessEvalSlot &t = c.slot[c.next];
+  c.next = 1 - c.next;
+  t.eta.assign(eta, eta + op_focei.neta);
+  t.H = H;
+  t.H0 = H0;
+  t.ok = true;
 }
 
-// Hands out (once) the kept matrices when they were computed at exactly this eta.
-static bool hEvalTake(const double *eta, int id, mat &H, mat &H0) {
-  if (id < 0 || (size_t)id >= _hEvalCache.size()) return false;
+// The kept matrices when they were computed at exactly this eta (within the subject's current inner solve).
+static bool hEvalFind(const double *eta, int id, mat &H, mat &H0) {
+  if (id < 0 || (size_t)id >= _hEvalCache.size() || !hEvalReusable()) return false;
   HessEvalCache &c = _hEvalCache[id];
-  if (!c.ok) return false;
-  c.ok = false;
-  if (!hEvalReusable() || c.eta.size() != (size_t)op_focei.neta ||
-      std::memcmp(c.eta.data(), eta, sizeof(double) * op_focei.neta) != 0) return false;
-  H = c.H;
-  H0 = c.H0;
-  return true;
+  for (HessEvalSlot &t : c.slot) {
+    if (!t.ok || t.eta.size() != (size_t)op_focei.neta ||
+        std::memcmp(t.eta.data(), eta, sizeof(double) * op_focei.neta) != 0) continue;
+    H = t.H;
+    H0 = t.H0;
+    return true;
+  }
+  return false;
 }
 
 static void hEvalClear(int id) {
-  if (id >= 0 && (size_t)id < _hEvalCache.size()) _hEvalCache[id].ok = false;
+  if (id >= 0 && (size_t)id < _hEvalCache.size()) _hEvalCache[id] = HessEvalCache();
 }
 
 // calcEtaHessian(), or the matrices evaluateInner() just computed at this very eta
 static bool calcEtaHessianKept(double *eta, int likId, int id, focei_ind *fInd, rx_solving_options_ind *ind,
                                mat &H, mat &H0) {
-  if (hEvalTake(eta, id, H, H0)) return true;
-  return calcEtaHessian(eta, likId, id, fInd, ind, H, H0);
+  bool hit = hEvalFind(eta, id, H, H0);
+  hEvalClear(id);
+  return hit || calcEtaHessian(eta, likId, id, fInd, ind, H, H0);
 }
 
 double LikInner2(double *eta, int likId, int id) {
@@ -5325,6 +5333,7 @@ static bool evaluateInner(double *eta, int id, FoceiInnerResult &result, mat &H,
   result.value = likInner0(eta,id);
   if (!R_FINITE(result.value)) return false;
   result.gradient = arma::vec(fInd->lp,op_focei.neta);
+  if (hEvalFind(eta, id, H, H0)) return true;
   if (!calcEtaHessian(eta,0,id,fInd,ind,H,H0,true)) return false;
   hEvalKeep(eta, id, H, H0);
   return true;
