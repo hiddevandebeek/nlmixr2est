@@ -246,6 +246,10 @@
   stops the fit), a refused `hess2` or theta-sensitivity model leaves their
   finite-difference routes, and nlm or SAEM stop when the `pred` model they solve
   is refused.
+- SAEM fits of a general-likelihood `mix()` model (e.g. `+ dt()`) now sample
+  during burn-in.  The mixture chains scored the current state as a zero loss,
+  so every proposal was rejected and the omegas and mixture probabilities did
+  not move until the numerical refinement began (#1924).
 - With `outerOpt = "trust"`, an error raised by the objective, the gradient or the Hessian no longer ends the
   fit silently at its current point (possibly the starting values) with an "iteration limit reached" message.
   `RcppTrust::trust()` caught the error; it is now kept and raised when trust returns, as `nlminb`, `bobyqa`
