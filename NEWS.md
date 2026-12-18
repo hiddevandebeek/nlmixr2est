@@ -213,6 +213,10 @@
   `rate()` or `dur()` that the doses do not use: a fixed rate or duration in the
   data, or `RATE = -1` with the eta in `dur()` (`RATE = -2` with it in `rate()`);
   such a fit runs on the forward gradient (#1880).
+- The `agqLow`/`agqHi` documentation now says that a node clamp that binds near the
+  estimates replaces the likelihood by a clamped objective, which can drive a residual
+  error to its boundary even from the unclamped fit's estimates, and recommends the
+  default bounds (#2089).
 - An error refusing a model's priors named the internal variable `'.ui'`; it now
   names the model passed to `nlmixr2()`, e.g. `'withPrior'` (#1995).
 - A general-likelihood `est = "saem"` fit with an exact phi1 Hessian peer (`saemControl(phi1Hessian = TRUE)`)
