@@ -168,6 +168,26 @@ nmTest({
     .decline(.base, .mdv, "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered")
   })
 
+  test_that("EVID = 7 records are served, replace, multiply and compartment-off records declined and named", {
+    .skipDisc()
+    .d <- .theo()
+    .ev <- function(evid, amt, cmt) {
+      .r <- .d[.d$EVID == 0 & .d$TIME > 5 & .d$TIME < 6, ][1:3, ]
+      .r$EVID <- evid
+      .r$AMT <- amt
+      .r$CMT <- cmt
+      .r$DV <- NA_real_
+      .r$TIME <- .r$TIME + 0.01
+      .e <- rbind(.d, .r)
+      .e[order(.e$ID, .e$TIME, -.e$EVID), ]
+    }
+    .why <- "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered"
+    .decline(.base, .ev(5, 10, 2), .why)
+    .decline(.base, .ev(6, 0.5, 2), .why)
+    .decline(.base, .ev(2, 0, -2), .why)
+    expect_true(.decline(.base, .ev(7, 5, 1), .why))
+  })
+
   test_that("time in a statement that reads no state and a dosing modifier reading time are declined and named", {
     .skipDisc()
     .pk <- .mk(
