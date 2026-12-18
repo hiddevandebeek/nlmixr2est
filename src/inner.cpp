@@ -5076,6 +5076,17 @@ static bool hEvalTake(const double *eta, int id, mat &H, mat &H0) {
   return true;
 }
 
+static void hEvalClear(int id) {
+  if (id >= 0 && (size_t)id < _hEvalCache.size()) _hEvalCache[id].ok = false;
+}
+
+// calcEtaHessian(), or the matrices evaluateInner() just computed at this very eta
+static bool calcEtaHessianKept(double *eta, int likId, int id, focei_ind *fInd, rx_solving_options_ind *ind,
+                               mat &H, mat &H0) {
+  if (hEvalTake(eta, id, H, H0)) return true;
+  return calcEtaHessian(eta, likId, id, fInd, ind, H, H0);
+}
+
 double LikInner2(double *eta, int likId, int id) {
   focei_ind *fInd = &(inds_focei[id]);
   lagCorrReset(likId, id);
@@ -5108,7 +5119,7 @@ double LikInner2(double *eta, int likId, int id) {
     mat H(op_focei.neta, op_focei.neta, fill::zeros);
     mat H0(op_focei.neta, op_focei.neta, fill::zeros);
 
-    if (!hEvalTake(eta, id, H, H0) && !calcEtaHessian(eta, likId, id, fInd, ind, H, H0)) {
+    if (!calcEtaHessianKept(eta, likId, id, fInd, ind, H, H0)) {
       return NA_REAL;
     }
     // A subject whose inner Hessian is nearly singular carries an objective error of about
@@ -5749,7 +5760,7 @@ static inline int innerOpt1(int id, int likId) {
   }
   fInd->nInnerF=0;
   fInd->nInnerG=0;
-  if ((size_t)id < _hEvalCache.size()) _hEvalCache[id].ok = false;
+  hEvalClear(id);
   // Zero when eta has changed from the last computed value.
   if (fInd->setup) {
     bool _etaChanged = false;
