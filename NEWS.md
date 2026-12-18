@@ -245,6 +245,8 @@
   lowers the objective by more than `rel.tol`, the fit keeps the lower result and
   `$runInfo` says so.  It used to stop 6.7 OFV short of the minimum without a
   warning on the #1114 model (#2099).
+- `options(nlmixr2est.outerHessianSweep = TRUE)`: under the same conditions a subject with such
+  a floored observation now stays in the one-sweep outer Hessian instead of being refused (#2094).
 - The analytic outer gradient and the analytic covariance step take Omega^-1 and its derivatives from one
   closed-form map (`src/omegaMap.cpp`) and no longer from rxode2's `rxSymInvCholCreate()` handle.  A zero inside
   an Omega block and an IOV block (`BLOCK SAME`) now get the analytic gradient instead of finite differences or
