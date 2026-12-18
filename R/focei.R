@@ -4875,7 +4875,7 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   # (a model without etas has no inner model: its table build has nothing to hand over)
   # (every peer model reads its parameters by position from the pool's vector: the pool model declares each one a peer's
   # text reads, so a peer's DV, CMT or covariate is not read past the subject's slice)
-  nlmixr2global$foceiPoolParams <- .poolParams <- .foceiPoolParams(
+  nlmixr2global$foceiPoolParams <- .foceiPoolParams(
     if (is.null(innerHess2)) inner else innerHess2,
     inner,
     .predOnly,
@@ -4885,6 +4885,15 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   .undoOuter <- if (!is.null(plainOuter)) plainOuter()
   .skipOuter <- "outer" %in% skip
   .outerAm <- if (.skipOuter) NULL else tryCatch(rxUiGet.foceiOuter(list(ui)), error = function(e) NULL)
+  # the sweep Hessian's model of an ll() / est = "laplace" fit (NULL otherwise)
+  # (it sizes the solve pool when it has the most states: then its outputs must be as many as the widest model's)
+  nlmixr2global$foceiPoolNlhs <- max(vapply(
+    list(inner, innerHess2, .outerAm$augMod),
+    function(.m) if (is.null(.m)) 0L else length(rxode2::rxModelVars(.m)$lhs),
+    integer(1)
+  ))
+  .sweepAm <- if (.skipOuter) NULL else tryCatch(rxUiGet.foceiOuterSweep(list(ui)), error = function(e) NULL)
+  nlmixr2global$foceiPoolNlhs <- NULL
   nlmixr2global$foceiPoolParams <- NULL
   # AGQ (nAGQ>1) only: the 1st-order model the nodes solve on, built here so it rides in the
   # disk cache next to `outer` rather than re-paying the symengine+gcc pass each session.
@@ -4892,30 +4901,9 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   if (!is.null(.undoOuter)) {
     .undoOuter()
   }
-  # options(nlmixr2est.laplaceAdjointH = TRUE): the objective's inner Hessian from one adjoint
-  # sweep over the first-order system; its model takes the place of the second-order inner
-  # model (slot rxHess2), which is then not built
-  .lapH <- NULL
-  .lapHWhy <- NULL
-  if (!("innerHess2" %in% skip) && .foceiLapHOn() && .foceiLapAdjScope(ui)) {
-    nlmixr2global$foceiPoolParams <- .poolParams
-    .pad <- !is.null(.outerAm) && isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))
-    .padTo <- if (.pad) length(rxode2::rxModelVars(.outerAm$augMod)$state) + 1L else 0L
-    .padLhs <- if (.pad) length(rxode2::rxModelVars(.outerAm$augMod)$lhs) else 0L
-    .lapH <- tryCatch(.foceiLapHBuild(ui, .padTo, .padLhs), error = function(e) .foceiAnalyticNote(conditionMessage(e)))
-    nlmixr2global$foceiPoolParams <- NULL
-    if (is.null(.lapH)) {
-      .lapHWhy <- .foceiAnalyticWhy$detail
-      if (is.null(.lapHWhy)) .lapHWhy <- "the sweep model did not build"
-    }
-  }
   .ret <- list(
     inner = inner,
-    # (an adjoint fit keeps no second-order model then: nothing reads it, and the sweep model sizes the pool)
-    innerHess2 = if (!is.null(.lapH) && isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) NULL else innerHess2,
-    lapHMod = .lapH$augMod,
-    lapH = .lapH$meta,
-    lapHWhy = .lapHWhy,
+    innerHess2 = innerHess2,
     innerOeta = innerOeta,
     predOnly = .predOnly,
     extra.pars = s$..extraPars,
@@ -5002,6 +4990,16 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     ## ,
     ## cache.file=cache.file
   )
+  # after the outer models, not last: the models are loaded in this order, and the last one loaded owns rxode2's
+  # event-sensitivity shape.  The compiled companions of the outer and the sweep model ride in the bundle too, so
+  # the on-disk cache holds them (their derivation is the expensive part of a sweep or adjoint model's set-up)
+  .xtra <- list(
+    outerComp = .foceiHessianSweepCompanionOf(.outerAm),
+    outerSweep = .sweepAm$augMod,
+    outerSweepMeta = if (!is.null(.sweepAm)) .sweepAm[setdiff(names(.sweepAm), "augMod")],
+    outerSweepComp = .foceiHessianSweepCompanionOf(.sweepAm)
+  )
+  .ret <- append(.ret, .xtra[!vapply(.xtra, is.null, NA)], after = match("outerNodeMeta", names(.ret)))
   class(.ret) <- "foceiModelList"
   .ret
 }
@@ -5395,6 +5393,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     .fast,
     "llikClosedForm3",
     if (.foceiSensPrune(.ui)) "sensPrune",
+    # (how rxode2 writes the companions the bundle carries)
+    if (!isTRUE(getOption("rxode2.adjointShare", TRUE))) "adjointNoShare",
     # a fit that reads the analytic outer Hessian needs the full second-order grid, a
     # gradient-only fit the minimal one: the two must not share a cached model
     if (.foceiOuterWantsHessian(.ui)) "outerHessianFullGrid",
@@ -5418,8 +5418,6 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
       # (with what rxode2 or the option says the adjoint gets right at doses: the text declines read it)
       c("adjointGrad", unlist(rxode2::rxGetControl(.ui, "adjointDataFacts", NULL)), .foceiAdjointDoseCaps())
     },
-    # the objective's Hessian from one sweep replaces the second-order inner model in the bundle
-    if (.foceiLapHOn()) c("laplaceAdjointH", .foceiHessianSweepDoses(.ui)),
     .iniDf$ntheta[!is.na(.iniDf$ntheta) & .iniDf$fix],
     rxode2::rxGetControl(.ui, "addProp", getOption("rxode2.addProp", "combined2")),
     # the zero-variance guard (.foceiZeroGuard) is added to the model text unless "legacy"
@@ -7031,20 +7029,6 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   ## injection is compartment-count guarded, so the smaller pred model solved in
   ## the same loop skips it safely.  Reset on exit.
   .eventSens <- tryCatch(.ret$control$eventSens, error = function(e) "jump")
-  ## laplaceAdjointH: the sweep model of the Llik build, when there is one, is the one that reads the pool's parameters
-  ## in the order of the inner model the core registers (innerLlik); its companion tables are the other build's
-  if (.foceiLapHOn() && exists("model", .ret) && !is.null(.ret$model$lapHModLlik) && !is.null(.ret$model$lapH)) {
-    .ret$model$lapHMod <- .ret$model$lapHModLlik
-  }
-  ## laplaceAdjointH: the sweep model's companion tables for the core (NULL clears what an earlier fit left)
-  if (.foceiLapHOn() && exists("model", .ret) && !is.null(.ret$model$lapHWhy)) {
-    .foceiLapHSay(.ret$model$lapHWhy)
-  }
-  foceiLapHLoad_(
-    if (exists("model", .ret) && !is.null(.ret$model$lapH) && !is.null(.ret$model$lapHMod)) {
-      tryCatch(.foceiLapHSetup(.ret$model$lapH, .ret$model$lapHMod), error = function(e) NULL)
-    }
-  )
   ## adjointGrad: the second-order inner model of the SAME family as the inner model the core registers (the
   ## closed-form one of a t / cauchy / dnorm endpoint).  The core takes `innerLlik` but the plain `innerHess2`, which
   ## lacks a parameter the closed-form inner model reads (`pi`); it sizes the solve pool as soon as the outer model
@@ -7053,7 +7037,6 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   if (
     exists("model", .ret) &&
       isTRUE(.ret$control$adjointGrad) &&
-      is.null(.ret$model$lapH) &&
       !is.null(.ret$model$innerLlik) &&
       !is.null(.ret$model$innerHess2Llik)
   ) {
@@ -7545,8 +7528,9 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     # differences.  (linCmt() models are downgraded below.)
     # Censored data only stays fast when every endpoint is an untransformed Gaussian
     # (.foceiLapCensOk): the outer model then carries the prediction and variance of a
-    # censored row (#1902), and adjointGrad seeds the censored density itself.
-    # `.foceiLLGradInScope()` only sees the model, so the data is checked here.
+    # censored row (#1902), and the Laplace adjoint (adjointGrad) seeds the censored
+    # density itself.  `.foceiLLGradInScope()` only sees the model, so the data
+    # is checked here.
     if (
       isTRUE(.control$fast) &&
         (!.foceiLLGradInScope(.ui) ||
@@ -7558,6 +7542,13 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
         .foceiLinCmtWarnOldLincmt(.ui)
       }
       .control <- .foceiDowngradeFast(.control)
+      if (isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) && .nlmixrDataHasCens(env$data)) {
+        # (the sweep lives in the analytic kernel, which a censored ll() fit keeps with the adjoint gradient only)
+        .minfo(paste0(
+          "outer Hessian sweep: censored observations (CENS / LIMIT) are covered with adjointGrad = TRUE only; ",
+          "keeping the quasi-Newton approximation"
+        ))
+      }
     }
   }
   # Mixture models are out of the fast path until the outer gradient has a proper

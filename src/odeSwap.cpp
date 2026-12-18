@@ -469,7 +469,6 @@ int odeSwapEsModelForSlot(int slot) {
   case odeSlotTable:     return odeEsPred;
   case odeSlotInner:     return odeEsInner;
   case odeSlotHess2:     return odeEsHess2;
-  case odeSlotLapH:      return odeEsLapH;
   case odeSlotThetaSens:
   case odeSlotOuter:
   case odeSlotOuterNode:

@@ -64,7 +64,7 @@
 #' covariance model over its own direction set.  They coexist for the life of a
 #' fit -- each has its own compiled entry points, and solving one calls those
 #' rather than re-registering a shared slot.  `tablePred` is the post-fit table
-#' predOnly model (`tablePool.cpp`); `laph` is the sweep model of `laplaceAdjointH`.
+#' predOnly model (`tablePool.cpp`).
 #' @noRd
 .odeSwapSlots <- c(
   "inner",
@@ -74,8 +74,7 @@
   "outer",
   "outerNode",
   "outerCov",
-  "tablePred",
-  "laph"
+  "tablePred"
 )
 
 #' Drive the shared bad-solve retry loop with stub side effects.
