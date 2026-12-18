@@ -440,9 +440,7 @@
       }
     },
     events = function(x) {
-      if (
-        isTRUE(x$facts$evTan) || (isTRUE(x$facts$evBad) && !(isTRUE(x$facts$evPairs) && .foceiHessianSweepOffEvents()))
-      ) {
+      if (isTRUE(x$facts$evBad) && !(isTRUE(x$facts$evPairs) && .foceiHessianSweepOffEvents())) {
         "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered"
       }
     },

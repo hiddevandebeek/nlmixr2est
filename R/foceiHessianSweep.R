@@ -488,9 +488,6 @@
   list(
     # compartment-off and EVID 7 records: what an rxode2 that forms their rows serves (.foceiHessianSweepOffEvents())
     evOff = any(.evid == 7) || .cmtOff,
-    # replace / multiply / compartment-off records: the gradient's objective solve does not jump the tangents of a
-    # compartment that has them (the objective is wrong at eta = 0: w734), so the adjoint gradient declines them
-    evTan = .rm || .cmtOff,
     evBad = if (.evPairs) any(.evid == 7) || .cmtOff else any(.evid %in% c(2, 7)) || .noObs || .rm || .cmtOff,
     ss = .ss,
     evPairs = .evPairs,

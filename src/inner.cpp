@@ -7597,8 +7597,9 @@ static void innerOptEtaStatsReset(bool doParallel) {
 
 static void adjKeepBegin();
 static void adjKeepEnd();
+static void adjTanRegister();
 struct AdjKeepScope {
-  AdjKeepScope() { adjKeepBegin(); }
+  AdjKeepScope() { adjTanRegister(); adjKeepBegin(); }
   ~AdjKeepScope() { adjKeepEnd(); }
 };
 
@@ -25126,6 +25127,13 @@ static void adjKeepRegister(const FoceiGradPooledSetup &G) {
   nmAdjJac2Set(G.adjJacVal.data(), (int)G.adjH2.size() / 4, G.adjH2.data(), G.adjH2Dim[0], G.adjH2Dim[1],
                G.adjH2Dim[2], 0);
   adjSeedPairSet(G);
+}
+// the tangent states of the adjoint model (it is also the inner model): its inner solves jump them at a replace, multiply
+// or compartment-off record (hess = 4: the map alone)
+static void adjTanRegister() {
+  const FoceiGradPooledSetup &G = _gradPooled;
+  if (nmAdjPairSet == NULL || nmAdjXComb == NULL || !G.ok || !G.adjOn || G.isLL || G.adjNbase <= 0 || G.adjBlk.empty()) return;
+  nmAdjPairSet(G.adjBlk.data(), NULL, NULL, (int)(G.adjBlk.size() / (size_t)G.adjNbase), G.adjNbase, G.adjNbase, 0, 0, 4);
 }
 // options(nlmixr2est.adjKeepLast): this objective's inner solves keep their forward record for the gradient
 static void adjKeepBegin() {

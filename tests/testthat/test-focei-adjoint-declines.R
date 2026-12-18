@@ -168,7 +168,7 @@ nmTest({
     .decline(.base, .mdv, "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered")
   })
 
-  test_that("EVID = 7 records are served, replace, multiply and compartment-off records declined and named", {
+  test_that("EVID = 7, replace, multiply and compartment-off records are served: the adjoint matches the forward", {
     .skipDisc()
     .d <- .theo()
     .ev <- function(evid, amt, cmt) {
@@ -182,10 +182,11 @@ nmTest({
       .e[order(.e$ID, .e$TIME, -.e$EVID), ]
     }
     .why <- "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered"
-    .decline(.base, .ev(5, 10, 2), .why)
-    .decline(.base, .ev(6, 0.5, 2), .why)
-    .decline(.base, .ev(2, 0, -2), .why)
-    expect_true(.decline(.base, .ev(7, 5, 1), .why))
+    # (.decline() compares the objective and the gradient of the adjoint fit with the forward's when it is served)
+    for (.e in list(.ev(5, 10, 2), .ev(6, 0.5, 2), .ev(2, 0, -2), .ev(5, 10, 1), .ev(6, 0.5, 1), .ev(7, 5, 1))) {
+      .decline(.base, .e, .why)
+      expect_gt(.fit(.base, .e, TRUE)$fit$env$nAdjSeeded, 0L)
+    }
   })
 
   test_that("time in a statement that reads no state and a dosing modifier reading time are declined and named", {
