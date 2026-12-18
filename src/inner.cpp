@@ -4644,28 +4644,31 @@ static void hessSingWarn(Environment &e) {
   warning(_("singular inner Hessian (*indefinite), %d ID(s): %s"), n, lst.c_str());
 }
 
-// Whether H is certainly positive definite for arma's is_sympd(): exactly symmetric with a diagonally dominant
-// correlation matrix, by a margin far above is_sympd's own tolerance, so the factorization is skipped.
+// Whether H is certainly positive definite for arma's is_sympd(): exactly symmetric, and its Cholesky factor
+// exists with the diagonal lowered by a margin far above is_sympd's own tolerance (100 eps |H|_F), so
+// is_sympd's factorization (of the diagonal lowered by that tolerance) cannot fail.  A decision only: no value
+// of it is used.
 static bool etaHessCertainlySympd(const mat &H) {
   const arma::uword n = H.n_rows;
-  if (n == 0 || H.n_cols != n) return false;
+  if (n == 0 || n > 16 || H.n_cols != n) return false;
   const double tol = 100.0 * std::numeric_limits<double>::epsilon() * arma::norm(H, "fro");
   if (!(tol >= 0.0) || !std::isfinite(tol)) return false;
-  double dmin = std::numeric_limits<double>::infinity(), rowMax = 0.0;
-  for (arma::uword i = 0; i < n; ++i) {
-    if (!(H(i, i) > 0.0)) return false;
-    if (H(i, i) < dmin) dmin = H(i, i);
-  }
-  for (arma::uword i = 0; i < n; ++i) {
-    double r = 0.0;
-    for (arma::uword j = 0; j < n; ++j) {
-      if (i == j) continue;
+  const double margin = 2.0 * (double)(n * n) * tol;
+  double L[16][16];
+  for (arma::uword j = 0; j < n; ++j) {
+    for (arma::uword i = j; i < n; ++i) {
       if (H(i, j) != H(j, i)) return false;
-      r += std::fabs(H(i, j)) / std::sqrt(H(i, i) * H(j, j));
+      double v = H(i, j) - (i == j ? margin : 0.0);
+      for (arma::uword k = 0; k < j; ++k) v -= L[i][k] * L[j][k];
+      if (i == j) {
+        if (!(v > 0.0)) return false;
+        L[j][j] = std::sqrt(v);
+      } else {
+        L[i][j] = v / L[j][j];
+      }
     }
-    if (r > rowMax) rowMax = r;
   }
-  return dmin * (1.0 - rowMax) > 10.0 * (double)n * tol;
+  return true;
 }
 
 // Repairs a non positive-definite eta Hessian in place.
