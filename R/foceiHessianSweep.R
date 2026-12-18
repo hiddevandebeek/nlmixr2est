@@ -32,8 +32,9 @@
   .m <- rxode2::rxGetControl(ui, "rxControl", rxode2::rxControl())$method
   .t <- rxode2::odeMethodToInt(NULL)
   .n <- if (is.character(.m)) .m else names(.t)[match(.m, .t)]
-  if (!identical(.n, "liblsoda")) {
-    paste0("the '", .n, "' solver is not covered (liblsoda only)")
+  if (!.n %in% c("liblsoda", "dop853")) {
+    # (ros4 and radau: the frozen-Jacobian term of their pair quadrature is not derived yet)
+    paste0("the '", .n, "' solver is not covered (liblsoda and dop853 only)")
   } else if (.foceiUsesLinCmt(ui)) {
     paste0(
       "a linCmt() model is not covered (its compartments are closed-form: ",
@@ -308,6 +309,11 @@
     hsDim = .h$dim,
     hsTan = as.integer(t(.tan)),
     hsNz = .nz,
+    # forward solver code and the adjoint method that reverses its steps, for liblsoda and dop853
+    hsMethods = {
+      .t <- rxode2::odeMethodToInt(NULL)
+      as.integer(.t[c("liblsoda", "liblsodaadj", "dop853", "dop853s")])
+    },
     hsNeq = length(.fst),
     hsDirSrc = .h$dirSrc,
     hsDirOwn = .h$dirOwn

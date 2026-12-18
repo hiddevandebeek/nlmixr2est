@@ -7,6 +7,7 @@
 #include <lbfgsb3ptr.h>
 #include "lbfgsbTask.h"
 #include "censEst.h"
+#include <array>
 #include "nearPD.h"
 #include "shi21.h"
 #include "fdHess.h"
@@ -9472,6 +9473,7 @@ struct FoceiGradPooledSetup : OuterCols {
   // the sweep direction of every prediction direction
   t_dydt hsFn = nullptr;
   int hsN = 0, hsNz = 0, hsNeq = 0;
+  std::vector<int> hsMethods;   // forward code, adjoint code of liblsoda, then of dop853
   bool hsMinimal = false;   // the outer model is the minimal second-order one
   std::vector<int> hsRow, hsCol, hsVal, hsH2, hsDim, hsTan, hsDirSrc, hsDirOwn;
 
@@ -9808,6 +9810,7 @@ static void loadGradPooledSetupSweep(List st, FoceiGradPooledSetup &G) {
       nmAdjSeedKSet == NULL || nmAdjLayoutSwap == NULL) return;
   G.hsFn = companionDydt(as<CharacterVector>(st["hsTrans"]));
   G.hsN = as<int>(st["hsN"]); G.hsNz = as<int>(st["hsNz"]); G.hsNeq = as<int>(st["hsNeq"]);
+  if (st.containsElementNamed("hsMethods")) G.hsMethods = as<std::vector<int> >(st["hsMethods"]);
   G.hsRow = _ivFrom(st["hsRow"]); G.hsCol = _ivFrom(st["hsCol"]); G.hsVal = _ivFrom(st["hsVal"]);
   G.hsH2 = _ivFrom(st["hsH2"]); G.hsDim = _ivFrom(st["hsDim"]); G.hsTan = _ivFrom(st["hsTan"]);
   G.hsDirSrc = _ivFrom(st["hsDirSrc"]);
@@ -33032,6 +33035,13 @@ static bool hsCorrectionPop(const FoceiGradPooledSetup &g, int id, const std::ve
   hsCorrection(corr0, hsDirScale(g, p0.a, p0.aR, (int)src.size()), Q0, src, p0.nobs, nullptr, nullptr, &del, &p0.AR);
   return true;
 }
+// The sweep's layout and adjoint method for the fit's solver: liblsoda reverses its Nordsieck steps (adjoint = 1), dop853
+// its explicit stages through the Jacobian companion (adjoint = 2); the others are declined before this point
+static std::array<int, 16> hsLayout(const FoceiGradPooledSetup &g, int fwd) {
+  const bool d = g.hsMethods.size() == 4 && fwd == g.hsMethods[2];
+  return {d ? 2 : 1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq,
+          g.hsMethods.size() == 4 ? g.hsMethods[d ? 3 : 1] : 202, -1};
+}
 // The solve and the sweep: base (expanded, as FoceiHessianModel::solve leaves it) and per subject the correction
 // the arrays lack, over the nd + nsg directions of the expanded layout
 static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vector<double> &theta,
@@ -33055,12 +33065,13 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
   {
     struct Reg {
       rx_solving_options *op; int lay[16];
+      Reg(rx_solving_options *o, const std::array<int, 16> &l) : op(o) { std::copy(l.begin(), l.end(), lay); }
       ~Reg() {
         nmAdjLayoutSwap(op, lay);
         nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
         nmAdjJacSet(NULL, 0, 0, NULL, NULL);
       }
-    } reg{op, {1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1}};
+    } reg{op, hsLayout(g, op->stiff)};
     nmAdjSeedKSet(hsCb, &X, 1);
     nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
     nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
@@ -33114,12 +33125,13 @@ static bool foceiHessianSweepSubject(const FoceiGradPooledSetup &g, const std::v
   {
     struct Reg {
       rx_solving_options *op; int lay[16];
+      Reg(rx_solving_options *o, const std::array<int, 16> &l) : op(o) { std::copy(l.begin(), l.end(), lay); }
       ~Reg() {
         nmAdjLayoutSwap(op, lay);
         nmAdjSeedKSet(NULL, NULL, 0); nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
         nmAdjJacSet(NULL, 0, 0, NULL, NULL);
       }
-    } reg{op, {1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1}};
+    } reg{op, hsLayout(g, op->stiff)};
     nmAdjSeedKSet(hsCb, &X, 1);
     nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
     nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
