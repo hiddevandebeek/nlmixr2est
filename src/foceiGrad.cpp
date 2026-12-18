@@ -148,13 +148,25 @@ static void foceiLagrangeLam(arma::vec* lamOut, const mat& HiM, const mat& Hti, 
 // determinant coefficients, the exact inner Hessian H, the determinant Ht, N (eta x dir), Nsg
 // (eta x sigma) and dHt/d(direction) (dHtD) and dHt/dsigma (dHtSg).  The coefficient sums over
 // observations are indexed (o, s) or (o, k) only, so they are computed once per s / k.
+// Unchecked column-major read views of a mat / cube: the hot o-loops below index them per element,
+// and arma's operator() bound-checks every read.  The sizes are fixed by the caller.
+struct MatV {
+  const double* p; arma::uword n;
+  explicit MatV(const arma::mat& m) : p(m.memptr()), n(m.n_rows) {}
+  double operator()(arma::uword o, arma::uword c) const { return p[o + c * n]; }
+};
+struct CubeV {
+  const double* p; arma::uword n, ns;
+  explicit CubeV(const arma::cube& c) : p(c.memptr()), n(c.n_rows), ns(c.n_rows * c.n_cols) {}
+  double operator()(arma::uword o, arma::uword c, arma::uword s) const { return p[o + c * n + s * ns]; }
+};
 struct FoceiEtaBlock {
   vec rf, rR, rff, rfR, rRR, dff, dfr, drr, pfff, pffR, pfRR, pRRR, pfrf;
   mat H, Ht, N, Nsg;
   CensLimMove lm;   // the LIMIT's own move under an estimated lambda (#2043)
   std::vector<mat> dHtD, dHtSg;
 };
-static void foceiEtaBlockHN(FoceiEtaBlock& B, const mat& a, const cube& A, const mat& aR, const cube& AR,
+static void foceiEtaBlockHN(FoceiEtaBlock& B, MatV a, CubeV A, MatV aR, CubeV AR,
                             const mat& dvSens, const mat& Oi, int nobs, int ndir) {
   const int neta = (int)Oi.n_rows;
   // a lambda DIRECTION also moves the DV, so the residual pred sensitivity is a-dvSens
@@ -174,10 +186,10 @@ static void foceiEtaBlockHN(FoceiEtaBlock& B, const mat& a, const cube& A, const
     for (int d = 0; d < ndir; d++) {
       double s = 0.0;
       for (int o = 0; o < nobs; o++) {
-        double ad = hasDv ? a(o, d) - dvSens(o, d) : a(o, d);  // residual pred sensitivity
+        double ad = hasDv ? a(o, d) - dvSens.at(o, d) : a(o, d);  // residual pred sensitivity
         s += B.rff[o] * a(o, l) * ad + B.rfR[o] * (a(o, l) * aR(o, d) + aR(o, l) * ad) +
           B.rRR[o] * aR(o, l) * aR(o, d) + B.rf[o] * A(o, l, d) + B.rR[o] * AR(o, l, d);
-        s += (B.lm.fL[o] * a(o, l) + B.lm.rL[o] * aR(o, l)) * B.lm.e(o, d);
+        s += (B.lm.fL[o] * a(o, l) + B.lm.rL[o] * aR(o, l)) * B.lm.e.at(o, d);
       }
       B.N(l, d) = s;
     }
@@ -187,7 +199,7 @@ static void foceiEtaBlockHN(FoceiEtaBlock& B, const mat& a, const cube& A, const
 // d(dff)/ddir_s = pfff*a(s) + pffR*aR(s); d(dfr)/ddir_s = pfrf*a(s) + pfRR*aR(s);
 // d(drr)/ddir_s = pfRR*a(s) + pRRR*aR(s).  The f-partial of dfr is pfrf, not pffR -- they
 // differ for the Gauss-Newton determinant, where dfr is identically zero.
-static void foceiEtaBlockDHtD(FoceiEtaBlock& B, const mat& a, const cube& A, const mat& aR, const cube& AR,
+static void foceiEtaBlockDHtD(FoceiEtaBlock& B, MatV a, CubeV A, MatV aR, CubeV AR,
                               int nobs, int ndir, int neta) {
   B.dHtD.assign(ndir, mat());
   vec ddff(nobs), ddfr(nobs), ddrr(nobs);
@@ -196,8 +208,8 @@ static void foceiEtaBlockDHtD(FoceiEtaBlock& B, const mat& a, const cube& A, con
       ddff[o] = B.pfff[o] * a(o, s) + B.pffR[o] * aR(o, s);
       ddfr[o] = B.pfrf[o] * a(o, s) + B.pfRR[o] * aR(o, s);
       ddrr[o] = B.pfRR[o] * a(o, s) + B.pRRR[o] * aR(o, s);
-      ddff[o] += B.lm.ffL[o] * B.lm.e(o, s); ddfr[o] += B.lm.frL[o] * B.lm.e(o, s);
-      ddrr[o] += B.lm.rrL[o] * B.lm.e(o, s);
+      ddff[o] += B.lm.ffL[o] * B.lm.e.at(o, s); ddfr[o] += B.lm.frL[o] * B.lm.e.at(o, s);
+      ddrr[o] += B.lm.rrL[o] * B.lm.e.at(o, s);
     }
     mat D(neta, neta, fill::zeros);
     for (int l = 0; l < neta; l++)
@@ -217,8 +229,8 @@ static void foceiEtaBlockDHtD(FoceiEtaBlock& B, const mat& a, const cube& A, con
 }
 // sigma moves R only: d(dff)/dsig = pffR*Rsig, d(dfr)/dsig = pfRR*Rsig, d(drr)/dsig = pRRR*Rsig;
 // aR moves via RsigDir, a is fixed.  Nsg is the eta x sigma block (df/dsigma=0).
-static void foceiEtaBlockSigma(FoceiEtaBlock& B, const mat& a, const mat& aR, const mat& Rsig,
-                               const cube& RsigDir, const ivec& sigCol, int nobs, int nsg, int neta) {
+static void foceiEtaBlockSigma(FoceiEtaBlock& B, MatV a, MatV aR, MatV Rsig,
+                               CubeV RsigDir, const ivec& sigCol, int nobs, int nsg, int neta) {
   B.Nsg = mat(neta, nsg, fill::zeros);
   for (int l = 0; l < neta; l++)
     for (int k = 0; k < nsg; k++) {
@@ -262,18 +274,20 @@ static void foceiEtaBlockFill(FoceiEtaBlock& B, const arma::mat& a, const arma::
   censGradCoefs(censv, limv, fv, yv, Rv, censOpt, nobs, B.rf, B.rR, B.rff, B.rfR, B.rRR, B.dff, B.dfr,
                 B.drr, B.pfff, B.pffR, B.pfRR, B.pRRR, B.pfrf);
   B.lm = censLimMove(dvSens, limSens, censv, limv, fv, yv, Rv, nobs, ndir, censOpt);
-  foceiEtaBlockHN(B, a, A, aR, AR, dvSens, Oi, nobs, ndir);
-  foceiEtaBlockDHtD(B, a, A, aR, AR, nobs, ndir, neta);
-  foceiEtaBlockSigma(B, a, aR, Rsig, RsigDir, sigCol, nobs, nsg, neta);
+  const MatV av(a), aRv(aR);
+  const CubeV Av(A), ARv(AR);
+  foceiEtaBlockHN(B, av, Av, aRv, ARv, dvSens, Oi, nobs, ndir);
+  foceiEtaBlockDHtD(B, av, Av, aRv, ARv, nobs, ndir, neta);
+  foceiEtaBlockSigma(B, av, aRv, MatV(Rsig), CubeV(RsigDir), sigCol, nobs, nsg, neta);
 }
 // d(Phi)/d(theta direction d) of the likelihood term: rho partials times the prediction sensitivity
 // (minus the DV-transform sensitivity when a lambda moves the DV) and the censored LIMIT move.
 static double foceiThetaDPhi(const arma::vec& rf, const arma::vec& rR, const CensLimMove& lm,
-                             const arma::mat& a, const arma::mat& aR, const arma::mat& dvSens,
+                             MatV a, MatV aR, const arma::mat& dvSens,
                              bool hasDv, int d, int nobs) {
   double s = 0.0;
   for (int o = 0; o < nobs; o++)
-    s += rf[o] * (hasDv ? a(o, d) - dvSens(o, d) : a(o, d)) + rR[o] * aR(o, d) + lm.L[o] * lm.e(o, d);
+    s += rf[o] * (hasDv ? a(o, d) - dvSens.at(o, d) : a(o, d)) + rR[o] * aR(o, d) + lm.L[o] * lm.e.at(o, d);
   return s;
 }
 void foceiGradSubjectFR_(const arma::mat& a, const arma::cube& A,
@@ -327,7 +341,7 @@ void foceiGradSubjectFR_(const arma::mat& a, const arma::cube& A,
     mat dHtStar; double dPhi;
     if (pp < nth) {
       int d = dirTh[pp] - 1; dHtStar = dHtD[d];
-      dPhi = foceiThetaDPhi(rf, rR, lm, a, aR, dvSens, hasDv, d, nobs);
+      dPhi = foceiThetaDPhi(rf, rR, lm, MatV(a), MatV(aR), dvSens, hasDv, d, nobs);
     } else if (pp < nth + nsg) {
       int c = sigCol[pp - nth] - 1; dHtStar = dHtSg[pp - nth];
       double s = 0.0; for (int o = 0; o < nobs; o++) s += rR[o] * Rsig(o, c);
