@@ -48,12 +48,23 @@ nmTest({
   )
   .d <- .d[order(.d$ID, .d$TIME, -.d$EVID), ]
   # the gradient and the counters at the starting estimates
-  .one <- function(method, adj, maxsteps, tol = 1e-9) {
+  .one <- function(method, adj, maxsteps, tol = 1e-9, fd = FALSE) {
     .st <- new.env()
     .msg <- character(0)
     .hook <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
       .st$f <- fn(par)
       .st$g <- as.numeric(gr(par))
+      # (the central difference of the objective itself, as this run solves it)
+      if (fd) {
+        .st$fd <- vapply(seq_along(par), function(.i) {
+          .h <- 1e-5 * max(1, abs(par[.i]))
+          .p <- par
+          .q <- par
+          .p[.i] <- par[.i] + .h
+          .q[.i] <- par[.i] - .h
+          (fn(.p) - fn(.q)) / (2 * .h)
+        }, 0)
+      }
       list(x = par, convergence = 0L, message = "probe")
     }
     .ctl <- foceiControl(
@@ -82,7 +93,7 @@ nmTest({
     if (inherits(.f, "try-error")) {
       return(list(error = as.character(.f), msg = .msg))
     }
-    list(g = .st$g, env = .f$env, msg = .msg)
+    list(g = .st$g, fd = .st$fd, env = .f$env, msg = .msg)
   }
   # the smallest maxsteps at which the plain solve of this data at the starting estimates completes
   .stepsNeeded <- function(method, dat, tol = 1e-9) {
@@ -127,11 +138,15 @@ nmTest({
     }
     .again <- sum(grepl("the fit starts again", .a$msg))
     # a subject the objective itself replaces by the penalty constant (its own solve died) has no gradient on any route: the
-    # fit says so (the penalty warning) and the adjoint gradient is the forward gradient of the same objective
+    # fit says so (the penalty warning) and the adjoint gradient is the forward gradient of the same objective.  ros4: the
+    # forward route's augmented solve does not die where the objective's does (at maxsteps 100 it has no penalised subject,
+    # nPenalSubjGrad 0 against 1, and its gradient keeps that subject's term: 5e-2 apart, while the adjoint gradient matches
+    # the difference of the penalised objective to 3e-6): the reference is the difference of the objective itself.  (dop853's
+    # penalised objective jumps where a perturbed subject dies: no difference there, the forward gradient agrees to 2e-10.)
     .pen <- !is.null(.a$env$nPenalSubjGrad) && .a$env$nPenalSubjGrad > 0L && .again == 0L
     if (.pen) {
       expect_true(any(grepl("badSolveObjfAdj", .a$env$runInfo)), info = paste0(method, ", maxsteps ", ms))
-      ref <- .one(method, FALSE, ms)
+      ref <- if (method == "ros4") list(g = .one(method, TRUE, ms, fd = TRUE)$fd) else .one(method, FALSE, ms)
     }
     .fin <- all(is.finite(.a$g))
     .err <- if (.fin) max(abs(.a$g - ref$g)) / max(abs(ref$g)) else Inf
