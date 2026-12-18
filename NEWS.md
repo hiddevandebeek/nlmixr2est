@@ -207,6 +207,10 @@
   not yet through `etTrans()` again matches it for an `EVID` 0 record with a
   `NaN` `DV` and a dose amount (a dose) or a missing `DV` and a `NaN` amount (an
   observation) (#2102).
+- `foceiControl(adjointGrad = TRUE)` no longer serves a wrong gradient for an eta in
+  `rate()` or `dur()` that the doses do not use: a fixed rate or duration in the
+  data, or `RATE = -1` with the eta in `dur()` (`RATE = -2` with it in `rate()`);
+  such a fit runs on the forward gradient (#1880).
 - An error refusing a model's priors named the internal variable `'.ui'`; it now
   names the model passed to `nlmixr2()`, e.g. `'withPrior'` (#1995).
 - A general-likelihood `est = "saem"` fit with an exact phi1 Hessian peer (`saemControl(phi1Hessian = TRUE)`)
