@@ -131,3 +131,6 @@ gc-protect
 lint-superassign
 nearPd
 sqrtm
+laplace-hessian-sweep
+laplace-cov-sweep
+focei-hessian-sweep
