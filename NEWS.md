@@ -178,6 +178,10 @@
   Searching up, it could stop at a step too small for the ETAs to respond,
   which overstated the R matrix: on a theo FOCE fit the `"r"` standard error
   of `om.eta.cl` was 14% below `"analytic"`; it is now within 1% (#1687).
+- `saemControl(phi1Hessian = TRUE)` now uses the analytic eta-Hessian model in
+  a `dnorm()`/`dt()`/`dcauchy()` fit and with a bounded theta (such as a
+  residual `add.sd`), where it fell back to a finite-difference Hessian.  It is
+  built from the same log-density as the phi1 step's other models (#2034).
 - An error refusing a model's priors named the internal variable `'.ui'`; it now
   names the model passed to `nlmixr2()`, e.g. `'withPrior'` (#1995).
 - A general-likelihood `est = "saem"` fit with an exact phi1 Hessian peer (`saemControl(phi1Hessian = TRUE)`)
