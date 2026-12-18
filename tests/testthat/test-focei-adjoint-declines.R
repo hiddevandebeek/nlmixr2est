@@ -61,8 +61,8 @@ nmTest({
       .g1 <- .foceiGradDirect(.a0$fit)
       .g0 <- .foceiGradDirect(.f0$fit)
       expect_lt(max(abs(.g1 - .g0)) / max(abs(.g0)), 1e-5)
-      # (3 outer iterations: the forward route's own event sensitivities are less exact than the adjoint's, so the end points differ at 1e-6)
-      expect_equal(.a$fit$objf, .f$fit$objf, tolerance = 1e-5)
+      # the objective at that same point (measured gradient agreement here 2e-7..3e-6: the forward event sensitivities at atol 1e-8 are the less exact); the 3-iteration end points are not compared (a small gradient difference moves nlminb path)
+      expect_equal(.a0$fit$objf, .f0$fit$objf, tolerance = 1e-6)
     } else {
       expect_equal(sum(grepl(paste0("adjointGrad: ", why), .a$msg, fixed = TRUE)), 1L)
       # the flag leaves no trace: the same fit as the call without it
