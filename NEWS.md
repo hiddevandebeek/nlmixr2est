@@ -86,6 +86,9 @@
   leaves the Newton decrement at the end of a run in doubt, a finite-difference
   Hessian (for `"hybrid"`, the exact one) decides, so a fit is not reported as
   stopped short of a stationary point because of the approximation.
+- With `options(nlmixr2est.outerHessianSweep = TRUE)`, an AGQ fit of a small model (at most 3 ODE states) with
+  more than `3 * (1 + 4 * neta)` quadrature nodes keeps the finite-difference outer Hessian and the full grid, and
+  says so once: there each node's sweep costs more than main's route saves (#1841).
 - FOCEi-family set-up is shorter: the model function is evaluated without the byte-code compiler's JIT, the pruned
   symengine environment is derived once per model and shared by every inner, outer, sweep and Hessian build, the
   outer-direction table is memoised per fit, and the sweep model and the `adjointGrad` plain models are compiled
