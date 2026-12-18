@@ -238,6 +238,11 @@
   node solves (`fast = TRUE`, `nAGQ > 1`) also treat such a floored observation as constant
   in eta: the conditional etas no longer stay at 0, and AGQ keeps the analytic outer
   gradient instead of finite differences (#2065).
+- A fast (`fast = TRUE`) gradient-only `outerOpt = "nlminb"` fit that stops on
+  relative convergence is re-entered at a 1000 times tighter `rel.tol`; when that
+  lowers the objective by more than `rel.tol`, the fit keeps the lower result and
+  `$runInfo` says so.  It used to stop 6.7 OFV short of the minimum without a
+  warning on the #1114 model (#2099).
 - The analytic outer gradient and the analytic covariance step take Omega^-1 and its derivatives from one
   closed-form map (`src/omegaMap.cpp`) and no longer from rxode2's `rxSymInvCholCreate()` handle.  A zero inside
   an Omega block and an IOV block (`BLOCK SAME`) now get the analytic gradient instead of finite differences or
