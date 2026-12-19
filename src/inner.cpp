@@ -11024,6 +11024,7 @@ extern "C" void outerGradNumOptim(int n, double *par, double *gr, void *ex);
 
 // covType="analytic" FD fallback: the augmented cov solves run through
 // rxode2::rxSolve, which calls rxSolveFree() and frees the fit's global solve.
+static void foceiLhsStoreOn(rx_solve *rx);
 // Stash foceiSetup_'s rxSolve_ setup args so foceiCalcR can re-run them and restore
 // the fit solve before the finite-difference Hessian.
 static SEXP covSolveArgs_ = R_NilValue;
@@ -11072,6 +11073,7 @@ static bool restoreFitSolve_() {
     rxode2::rxSolve_(obj, rxControl, R_NilValue, R_NilValue, params, data, R_NilValue, 1);
     covFitSolveLost_ = false;
     rx = getRxSolve_();
+    foceiLhsStoreOn(rx);
     // Straight off the fit's own rxControl, so this is the most authoritative reading of
     // the fit tolerance there is -- better than any guard's capture of whatever was live.
     {
@@ -12263,6 +12265,7 @@ NumericVector foceiSetup_(const RObject &obj,
                      R_NilValue, // inits
                      1);//const int setupOnly = 0
     rx = getRxSolve_();
+    foceiLhsStoreOn(rx);
     // a failed restore in an earlier fit's covariance step says nothing about this solve
     covFitSolveLost_ = false;
     // per-subject outer-retry counters, now that nsub is known
@@ -21590,6 +21593,16 @@ static bool outerETransClamped(const VaeOuterE &E, int nobs) {
   return false;
 }
 
+// EXPERIMENTAL, opt-in (NLMIXR2EST_LHS_STORE): a linCmt() carry model's solve-time rows are not
+// final (its per-eta lanes read zero there), so the read-back cannot use them; ODE models can.
+// Keep every record's lhs row of the pooled solves (rxode2's lhs store, tagged by the output function
+// that wrote it) so outerReadE() need not run calc_lhs again; a no-op on an rxode2 without
+// rxLhsStoreGetFn.  rxSolve_()'s set-up turns the store off, so every set-up calls this after it.
+static void foceiLhsStoreOn(rx_solve *rx) {
+  if (rxLhsStoreSet != NULL && rxLhsStoreGetFn != NULL && rx != NULL && getenv("NLMIXR2EST_LHS_STORE") != NULL)
+    rxLhsStoreSet(rx, 1);
+}
+
 // Read a solved subject's observation rows into E (sized by outerAllocE) and judge the
 // values read; `extra`, when given, also sees each observation's lhs row.  Shared by
 // outerSolveFill and the adjoint seed callback.
@@ -21604,13 +21617,28 @@ static bool outerReadE(int slot, rx_solve *rx, rx_solving_options *op, rx_solvin
   if (lhsScope != NULL) lhs = lhsScope->lhs();
   int ko = 0;
   LhsWalk lhsWalk;
+  // The rows this model's own solve of the subject stored (rxode2's lhs store, keyed by the output
+  // function and the subject's latest solve): read instead of running calc_lhs a second time per
+  // record, which for a linCmt() carry model repeats the whole carry advance.  NULL when the store
+  // is off, another model's solve came after, or the record count differs: the loop runs calc_lhs.
+  int stW = 0;
+  const double *stRows = NULL;
+  if (rxLhsStoreGetFn != NULL && getenv("NLMIXR2EST_LHS_STORE") != NULL) {
+    stRows = rxLhsStoreGetFn(rx, _rxId, fns->calc_lhs, &stW);
+    if (stW <= 0) stRows = NULL;
+  }
   for (int q = 0; q < getIndNallTimes(ind) && ko < nobs; ++q) {
     setIndIdx(ind, q);
     int kk = getIndIx(ind, q);
     double curT = getTime(kk, ind);
-    lhsWalkRecord(ind, q, lhsWalk);
-    odeLhs(*fns, _rxId, curT, getOpIndSolve(op, ind, q), lhs);
-    if (getIndEvid(ind, kk) != 0) continue;   // dose rows: solve advanced, no output
+    if (stRows != NULL) {
+      if (getIndEvid(ind, kk) != 0) continue;   // dose rows: nothing is read from them
+      std::copy(stRows + (size_t)q * stW, stRows + (size_t)(q + 1) * stW, lhs);
+    } else {
+      lhsWalkRecord(ind, q, lhsWalk);
+      odeLhs(*fns, _rxId, curT, getOpIndSolve(op, ind, q), lhs);
+      if (getIndEvid(ind, kk) != 0) continue;   // dose rows: solve advanced, no output
+    }
     if (ko == 0) {
       E.cs.set_size(C.cs.size());
       for (size_t c = 0; c < C.cs.size(); ++c) E.cs[c] = lhs[C.cs[c]];
