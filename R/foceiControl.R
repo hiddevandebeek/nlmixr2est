@@ -2542,9 +2542,10 @@ foceiControl <- function(
       attr(rxControl, "nlmixr2estSigdigTol") <- .rxControlTolFields
       genRxControl <- TRUE
     } else if (inherits(rxControl, "rxControl")) {
-      # a fully-formed rxControl object is the user's explicit solving spec; leave
-      # it untouched so any atol/rtol it carries is respected
+      # a fully-formed rxControl object is the user's explicit solving spec: its atol/rtol are
+      # respected, and the sensitivity tolerances still at rxode2's default follow a tighter one
       attr(rxControl, "nlmixr2estSigdigTol") <- NULL
+      rxControl <- .rxControlSensTight(rxControl)
     } else if (is.list(rxControl)) {
       .user <- names(rxControl)
       rxControl <- .rxControlScaleSigdig(do.call(rxode2::rxControl, rxControl), sigdig, skip = .user)

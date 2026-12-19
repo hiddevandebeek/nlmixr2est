@@ -25,3 +25,35 @@ test_that("foceiControl() solves and optimizes a small sigdig as sigdig = 2", {
 test_that("trustControl() derives fterm from the floored sigdig", {
   expect_equal(trustControl(sigdig = 1)$fterm, trustControl(sigdig = 2)$fterm)
 })
+
+test_that("an explicit tighter atol/rtol also tightens the sensitivity tolerances", {
+  # default: the sigdig rule, unchanged
+  .d <- .rxControlScaleSigdig(rxode2::rxControl(), 3)
+  expect_equal(.d$atolSens, .d$atol[1])
+  expect_equal(.d$rtolSens, .d$rtol[1])
+  # the user's tighter tolerance reaches the sensitivity (and adjoint companion) states
+  .u <- c("atol", "rtol")
+  .x <- .rxControlScaleSigdig(do.call(rxode2::rxControl, list(atol = 1e-12, rtol = 1e-11)), 3, skip = .u)
+  expect_equal(.x$atolSens, 1e-12)
+  expect_equal(.x$rtolSens, 1e-11)
+  # a looser one does not loosen them
+  .l <- .rxControlScaleSigdig(do.call(rxode2::rxControl, list(atol = 1e-3, rtol = 1e-2)), 3, skip = .u)
+  expect_equal(.l$atolSens, 1e-8)
+  expect_equal(.l$rtolSens, 1e-6)
+  # an explicit atolSens/rtolSens still wins
+  .y <- .rxControlScaleSigdig(
+    do.call(rxode2::rxControl, list(atol = 1e-12, rtol = 1e-11, atolSens = 1e-9, rtolSens = 1e-8)),
+    3, skip = c(.u, "atolSens", "rtolSens")
+  )
+  expect_equal(.y$atolSens, 1e-9)
+  expect_equal(.y$rtolSens, 1e-8)
+})
+
+test_that("a ready-made rxControl keeps a changed sensitivity tolerance and tightens rxode2's default", {
+  .x <- .rxControlSensTight(rxode2::rxControl(atol = 1e-12, rtol = 1e-11))
+  expect_equal(c(.x$atolSens, .x$rtolSens), c(1e-12, 1e-11))
+  .y <- .rxControlSensTight(rxode2::rxControl(atol = 1e-12, rtol = 1e-11, atolSens = 1e-9, rtolSens = 1e-9))
+  expect_equal(c(.y$atolSens, .y$rtolSens), c(1e-9, 1e-9))
+  .z <- .rxControlSensTight(rxode2::rxControl())
+  expect_equal(c(.z$atolSens, .z$rtolSens), c(1e-8, 1e-6))
+})
