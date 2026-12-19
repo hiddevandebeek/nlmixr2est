@@ -2539,7 +2539,8 @@ attr(rxUiGet.foceiModel0ll, "rstudio") <- quote(rxModelVars({}))
 rxUiGet.loadPruneSens <- function(x, ...) {
   .s <- .foceiPruneLoadCached(x)
   # one pruning decision per fit: every inner/outer build starts from this env
-  .s$..nmSensPrune <- .foceiSensPrune(x[[1]])
+  # a modeled f/alag/rate/dur needs its second order unpruned for the third-order (eta, eta, dir) states
+  .s$..nmSensPrune <- .foceiSensPrune(x[[1]]) && length(.foceiAnalyticDoseVars(.s)) == 0L
   .s
 }
 

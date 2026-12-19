@@ -399,11 +399,13 @@ NULL
 #' @noRd
 .foceiSensFpRefresh <- function(txt) {
   .re <- "(?m)^rx__sensEvFp__~[0-9]+(?=;|$)"
-  if (!grepl(.re, txt, perl = TRUE)) {
-    return(txt)
-  }
+  .has <- grepl(.re, txt, perl = TRUE)
   .f <- function(.n) utils::getFromNamespace(.n, "rxode2")
   .mv <- rxode2::rxModelVars(txt)
+  # an unpruned layout (modeled dose quantity, prune = FALSE) has no stamp: give it one only when it needs one
+  if (!.has && !length(unlist(.f(".rxEventSensProp")(.mv)))) {
+    return(txt)
+  }
   .map <- .f(".rxEventSensMap")(.mv)
   .stt <- .map$states
   if (is.null(.map)) {
@@ -412,7 +414,8 @@ NULL
   .s <- .f(".rxLoadPrune")(.mv, doConst = FALSE, pkTime = TRUE)
   .vars <- unique(c(.map$sensParams, .map$map2$q))
   .now <- .f(".rxSensEventFp")(.f(".rxSensEventExprs")(.s, .stt), .stt, .vars, .s)
-  sub(.re, paste0("rx__sensEvFp__~", .now), txt, perl = TRUE)
+  .line <- paste0("rx__sensEvFp__~", .now)
+  if (.has) sub(.re, .line, txt, perl = TRUE) else paste0(txt, "\n", .line, ";\n")
 }
 
 #' The sweep Hessian's model of an ll() / est = "laplace" fit (`options(nlmixr2est.outerHessianSweep = TRUE)`)
@@ -441,7 +444,8 @@ NULL
   .sg <- paste0("rx_sg_", .st)
   # tangents of x and S: the thetas' first-order states and the eta x direction second-order states
   .t1 <- if (length(split$adjTheta)) as.character(.nmRxSens(s, split$adjTheta)) else character(0)
-  .t2 <- as.character(.nmRxSens(s, .dirs, .eta, symmetric = TRUE))
+  # a modeled f()/alag()/rate()/dur() has its event jumps on the full ordered pair grid
+  .t2 <- as.character(.nmRxSens(s, .dirs, .eta, symmetric = .foceiAnalyticSymOk(s)))
   .has <- sub(
     "^\\s*d/dt\\(\\s*([^) ]+)\\s*\\).*$",
     "\\1",
