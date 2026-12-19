@@ -389,6 +389,32 @@ NULL
   )
 }
 
+#' Re-stamp the fingerprint of a pruned sensitivity layout after states were added to its model
+#'
+#' The sweep model appends the contracted states sigma (and their tangents) to the model the sensitivities were pruned
+#' for.  rxode2 fingerprints the d/dt() and initial values of every non-sensitivity state of the model it compiles, so
+#' the stamp made before the append is stale; this recomputes it from the final text exactly as rxode2 checks it.
+#' @param txt the model text
+#' @return the text with the fingerprint line of the model as it is (unchanged without one)
+#' @noRd
+.foceiSensFpRefresh <- function(txt) {
+  .re <- "(?m)^rx__sensEvFp__~[0-9]+(?=;|$)"
+  if (!grepl(.re, txt, perl = TRUE)) {
+    return(txt)
+  }
+  .f <- function(.n) utils::getFromNamespace(.n, "rxode2")
+  .mv <- rxode2::rxModelVars(txt)
+  .map <- .f(".rxEventSensMap")(.mv)
+  .stt <- .map$states
+  if (is.null(.map)) {
+    .stt <- grep("^rx__", .mv$normal.state, value = TRUE, invert = TRUE)
+  }
+  .s <- .f(".rxLoadPrune")(.mv, doConst = FALSE, pkTime = TRUE)
+  .vars <- unique(c(.map$sensParams, .map$map2$q))
+  .now <- .f(".rxSensEventFp")(.f(".rxSensEventExprs")(.s, .stt), .stt, .vars, .s)
+  sub(.re, paste0("rx__sensEvFp__~", .now), txt, perl = TRUE)
+}
+
 #' The sweep Hessian's model of an ll() / est = "laplace" fit (`options(nlmixr2est.outerHessianSweep = TRUE)`)
 #'
 #' The contracted model E = (x, S, sigma) of the Laplace adjoint gradient with, as further states of the same
@@ -411,13 +437,6 @@ NULL
   .st <- rxode2::rxStateOde(s)
   .eta <- split$dirs
   .dirs <- c(.eta, split$adjTheta)
-  .dose <- grep("^\\s*(f|alag|lag|rate|dur)\\(", eLines, value = TRUE)
-  .reads <- function(.t, .d) any(grepl(paste0("(^|[^A-Za-z0-9_.])", .d, "($|[^A-Za-z0-9_.])"), .foceiUnbracket(.t)))
-  if (any(vapply(.dirs, function(.d) .reads(.dose, .d), logical(1)))) {
-    return(.foceiAnalyticNote(
-      "a bioavailability, lag, rate or duration that reads an estimated direction is not covered"
-    ))
-  }
   .sens <- function(.x, ...) paste0("rx__sens_", .x, "_BY_", paste(c(...), collapse = "_BY_"), "__")
   .sg <- paste0("rx_sg_", .st)
   # tangents of x and S: the thetas' first-order states and the eta x direction second-order states
@@ -504,6 +523,7 @@ NULL
     paste(c(.param, .cmtPre, .modTxt, .foceiToCmtLinesAndDvid(ui)), collapse = "\n"),
     wNames
   )
+  .modTxt <- .foceiSensFpRefresh(.modTxt)
   .augMod <- .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuterSweep", eventSens = "jump", ui = ui))
   .mv <- rxode2::rxModelVars(.augMod)
   if (!identical(utils::tail(.mv$params, length(wNames)), wNames)) {
