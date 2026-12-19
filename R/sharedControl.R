@@ -279,6 +279,46 @@ getValidNlmixrCtl.default <- function(control) {
   rxControl
 }
 
+#' Value the sensitivity tolerance takes
+#'
+#' The sensitivity (and adjoint companion) states solve at `atolSens`/`rtolSens`.
+#' They are never looser than the main solve: the sigdig-derived value, or the
+#' user's own `atol`/`rtol` when that was passed explicitly and is tighter.
+#' Without this an explicit `atol = rtol = 1e-12` left the sensitivity states at
+#' rxode2's 1e-8 / 1e-6, so the gradient could not get closer than about 1e-7 to
+#' the exact one.  A looser user value changes nothing: the sensitivity tolerance stays
+#' at the sigdig-derived value.
+#' @param rxControl an `rxode2::rxControl()` object
+#' @param main name of the main tolerance field (`"atol"` or `"rtol"`)
+#' @param derived the sigdig-derived value
+#' @param skip field names the user set explicitly
+#' @return the value for the matching sensitivity field
+#' @noRd
+.sensTolFollow <- function(rxControl, main, derived, skip) {
+  if (main %in% skip && length(rxControl[[main]]) > 0L) min(derived, rxControl[[main]][1L]) else derived
+}
+
+#' Tighten rxode2's default sensitivity tolerances to a tighter main solve
+#'
+#' For a ready-made `rxControl` object: an `atolSens`/`rtolSens` still at
+#' rxode2's default (1e-8 / 1e-6) follows a tighter `atol`/`rtol`.  A value the
+#' user changed is left alone.
+#' @param rxControl an `rxode2::rxControl()` object
+#' @return `rxControl`
+#' @noRd
+.rxControlSensTight <- function(rxControl) {
+  .def <- rxode2::rxControl()
+  for (.p in c("atol", "rtol")) {
+    .s <- paste0(.p, "Sens")
+    .d <- .def[[.s]]
+    .m <- rxControl[[.p]]
+    if (length(.m) > 0L && length(rxControl[[.s]]) == 1L && isTRUE(rxControl[[.s]] == .d) && all(.m < .d)) {
+      rxControl[[.s]] <- .m[1L]
+    }
+  }
+  rxControl
+}
+
 #' Scale ODE solver tolerances from the optimization `sigdig`
 #'
 #' An objective solved to relative error `rtol` locates its minimum only to about
@@ -308,8 +348,8 @@ getValidNlmixrCtl.default <- function(control) {
   # objective).  Steady-state solves stay one order looser than the main solve.
   rxControl <- .rxControlSetTol(rxControl, "rtol", .rtol, skip)
   rxControl <- .rxControlSetTol(rxControl, "atol", .atol, skip)
-  rxControl <- .rxControlSetTol(rxControl, "rtolSens", .rtol, skip)
-  rxControl <- .rxControlSetTol(rxControl, "atolSens", .atol, skip)
+  rxControl <- .rxControlSetTol(rxControl, "rtolSens", .sensTolFollow(rxControl, "rtol", .rtol, skip), skip)
+  rxControl <- .rxControlSetTol(rxControl, "atolSens", .sensTolFollow(rxControl, "atol", .atol, skip), skip)
   rxControl <- .rxControlSetTol(rxControl, "ssRtol", 10 * .rtol, skip)
   rxControl <- .rxControlSetTol(rxControl, "ssAtol", 10 * .atol, skip)
   if (!is.null(rxControl$ssRtolSens)) {
