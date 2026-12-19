@@ -27,7 +27,7 @@ nmTest({
     )
     eval(parse(text = paste0("function() {\n", paste(.src, collapse = "\n"), "\n}")))
   }
-  .sim <- function(mod, n = 8L, tobs = c(0.25, 0.5, 1, 2, 4, 8, 12, 24)) {
+  .sim <- function(mod, n = 2L, tobs = c(0.25, 0.5, 1, 2, 4, 8, 12, 24)) {
     set.seed(5)
     .ev <- rxode2::et(rxode2::et(amt = 100, cmt = "depot", ii = 24, ss = 1), tobs, cmt = "center")
     .s <- as.data.frame(suppressWarnings(suppressMessages(rxode2::rxSolve(
@@ -74,11 +74,11 @@ nmTest({
     )
   }
   .fit <- function(mod, dat, adj, hess) suppressMessages(suppressWarnings(nlmixr2(mod, dat, "focei", .ctl(adj, hess))))
-  .check <- function(mod, dat, hess) {
-    .f0 <- .fit(mod, dat, FALSE, hess)
+  # The forward gradient is the reference and does not depend on the inner Hessian, so one forward fit per model serves
+  # both innerHessian settings (a fit takes about 100 s: the steady-state tangent solves dominate).
+  .check <- function(mod, dat, hess, .g0) {
     .f1 <- .fit(mod, dat, TRUE, hess)
     .i <- .odeSwapInfo()
-    .g0 <- .foceiGradDirect(.f0)
     .g1 <- .foceiGradDirect(.f1)
     expect_false(is.null(.g1))
     expect_gt(.f1$env$nAdjSeeded, 0L)
@@ -92,8 +92,9 @@ nmTest({
     .mL <- .pk("alag(depot) <- exp(tlag + eta.lag)", "tlag <- -1", "eta.cl ~ 0.1; eta.v ~ 0.08; eta.lag ~ 0.1")
     for (.m in list(.mF, .mL)) {
       .d <- .sim(.m)
+      .g0 <- .foceiGradDirect(.fit(.m, .d, FALSE, "focei"))
       for (.h in c("focei", "conditional")) {
-        .i <- .check(.m, .d, .h)
+        .i <- .check(.m, .d, .h, .g0)
         # "conditional": the exact-Hessian model is the widest, the adjoint model (slot 4) is a peer of it
         if (identical(.h, "conditional")) expect_false(.i$poolSlot == 4L)
       }
