@@ -7,33 +7,53 @@ nmTest({
         fn(par)
         gr(par)
         .hh <- control$hessian(par)
-        .fd <- vapply(seq_along(par), function(j) {
-          .e <- numeric(length(par))
-          .e[j] <- h * max(1, abs(par[j]))
-          fn(par + .e)
-          .gp <- gr(par + .e)
-          fn(par - .e)
-          .gm <- gr(par - .e)
-          (.gp - .gm) / (2 * .e[j])
-        }, numeric(length(par)))
+        .fd <- vapply(
+          seq_along(par),
+          function(j) {
+            .e <- numeric(length(par))
+            .e[j] <- h * max(1, abs(par[j]))
+            fn(par + .e)
+            .gp <- gr(par + .e)
+            fn(par - .e)
+            .gm <- gr(par - .e)
+            (.gp - .gm) / (2 * .e[j])
+          },
+          numeric(length(par))
+        )
         .out <<- list(H = .hh, FD = .fd)
       }
       list(x = par, convergence = 0L, message = "probe")
     }
-    withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), {
+    .fit <- withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), {
       suppressMessages(suppressWarnings(nlmixr2(
         model,
         nlmixr2data::theo_sd,
         "focei",
-        do.call(foceiControl, c(list(
-          print = 0L, calcTables = FALSE, covMethod = "", sigdig = 8L, fast = TRUE, outerOpt = .opt,
-          rxControl = rxode2::rxControl(
-            method = "liblsoda", atol = 1e-11, rtol = 1e-11, atolSens = 1e-11, rtolSens = 1e-11
+        do.call(
+          foceiControl,
+          c(
+            list(
+              print = 0L,
+              calcTables = FALSE,
+              covMethod = "",
+              sigdig = 8L,
+              fast = TRUE,
+              outerOpt = .opt,
+              rxControl = rxode2::rxControl(
+                method = "liblsoda",
+                atol = 1e-11,
+                rtol = 1e-11,
+                atolSens = 1e-11,
+                rtolSens = 1e-11
+              )
+            ),
+            ctl
           )
-        ), ctl))
+        )
       )))
     })
-    .out
+    # the Hessian the optimizer read came from the one-sweep route (fit$env$nHessSweep), not the full-grid one
+    c(.out, list(nSweep = .fit$env$nHessSweep))
   }
   .addFixed <- function() {
     ini({
@@ -87,6 +107,7 @@ nmTest({
         .skipSweep()
         one <- if (.f == "add") .addFixed else .propFixed
         .r <- .hessProbe(one, list(adjointGrad = TRUE, etaPolish = "none"))
+        expect_gt(.r$nSweep, 0L)
         expect_equal(dim(.r$H), c(6L, 6L))
         expect_lt(.relErr(.r), 1e-3)
       })
@@ -119,6 +140,7 @@ nmTest({
     }
     # (the separate sweep once solved under another model's event sensitivities: the tf entry was 39.7, not 261.2)
     .r <- .hessProbe(one, list(adjointGrad = TRUE, etaPolish = "none"))
+    expect_gt(.r$nSweep, 0L)
     expect_equal(dim(.r$H), c(8L, 8L))
     expect_lt(.relErr(.r), 1e-3)
   })
@@ -146,6 +168,7 @@ nmTest({
       })
     }
     .r <- .hessProbe(one, list(interaction = FALSE, foce = "nonmem", adjointGrad = TRUE, etaPolish = "none"))
+    expect_gt(.r$nSweep, 0L)
     expect_lt(.relErr(.r), 1e-3)
   })
 })
