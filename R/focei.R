@@ -3616,6 +3616,69 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   .lines
 }
 
+#' Why the analytic `fast` gradient does not cover a model, or `NULL` when it can
+#'
+#' The model-level checks `.foceiSetup()` runs once, before any model is built: a
+#' log-likelihood endpoint outside the gradient's scope (censoring, nAGQ > 1, IOV), a mixture,
+#' a linCmt() model without second-order derivatives, `lag()` of a calculated variable, an
+#' `ar()` residual, and a matExp() model.  The exact-covariance recompute asks the same
+#' question first, so a model that is not covered declines at once instead of after the
+#' recompute's model builds.
+#' @param ui model ui
+#' @param data fit data
+#' @param control focei control list
+#' @param needOptimHess `TRUE` when the endpoint is not Gaussian
+#' @return `NULL`, or `list(msg =, warnOld =)` with the setup message
+#' @noRd
+.foceiFastDeclineReason <- function(ui, data, control, needOptimHess) {
+  if (
+    isTRUE(needOptimHess) &&
+      (!.foceiLLGradInScope(ui) ||
+        (.nlmixrDataHasCens(data) && !.foceiLapCensOk(ui)))
+  ) {
+    # rx_pred_ IS the per-observation log-density of a log-likelihood endpoint, so the analytic
+    # outer gradient differentiates it directly; only the out-of-scope cases (censoring,
+    # nAGQ>1, IOV) use finite differences.  An old rxode2 / rxode2lincmt is one way out of scope.
+    return(list(
+      msg = "log-likelihood endpoint: the analytic 'fast' gradient does not apply -- using fast = FALSE",
+      warnOld = .foceiLinCmtNoSecondOrder(ui)
+    ))
+  }
+  # a mixture's outer gradient needs the probability-weighted per-component contributions
+  if (isTRUE(tryCatch(length(ui$thetaMixIndex) > 0L, error = function(e) FALSE))) {
+    return(list(msg = "mixture model: the analytic 'fast' gradient does not apply yet -- using fast = FALSE"))
+  }
+  # linCmt() has no symbolic state sensitivities, so the augmented `..outer` model cannot be built
+  if (.foceiLinCmtNoSecondOrder(ui)) {
+    return(list(
+      msg = "linCmt() model: the analytic 'fast' gradient does not apply -- using fast = FALSE",
+      warnOld = TRUE
+    ))
+  }
+  if (.foceiUsesLagVar(ui)) {
+    return(list(
+      msg = "lag() of a calculated variable: the analytic 'fast' gradient does not apply -- using fast = FALSE"
+    ))
+  }
+  if (.foceiUsesAr(ui)) {
+    return(list(msg = "ar() residual: the analytic 'fast' gradient does not apply -- using fast = FALSE"))
+  }
+  # matExp() models solve natively through rxode2's matrix-exponential driver (#860), which forces
+  # the pooled solve to method="indLin"; the ODE-flattened `..outer` gradient model reads that as
+  # matExp() text it is not (#861/#862).  A mu-referenced/IRLS or non-interaction (foce) fit with an
+  # indLin() forcing term (matMM-style) is flattened by .sensEtaOrTheta() itself and needs no downgrade.
+  .mv <- rxode2::rxModelVars(ui)
+  if (is.list(.mv$indLin) && length(.mv$indLin) == 4L) {
+    .isForcingFlattened <- !is.null(.mv$indLin$f) &&
+      (isTRUE(!identical(control$muModel, "none") && isTRUE(control$muRefCovAlg)) ||
+        !isTRUE(if (is.null(control$interaction)) TRUE else control$interaction))
+    if (!.isForcingFlattened) {
+      return(list(msg = "matExp() model: the analytic 'fast' gradient does not apply -- using fast = FALSE"))
+    }
+  }
+  NULL
+}
+
 #' Turn off `fast` after the control was built
 #'
 #' Restore the ordinary default after disabling an automatically selected fast
@@ -7473,87 +7536,17 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     if (.control$innerOpt == 4L) {
       .foceiAssertHessianMethod(.control$hessianMethod, 1L, note = " (\"auto\" picks \"n1qn1\" here)")
     }
-    # A log-likelihood / generalized endpoint has no Gaussian add/prop a/B/c error
-    # machinery.  But rx_pred_ IS the per-observation log-density, so the analytic outer
-    # gradient differentiates it directly (gradPooledCoreLL, exact inner Hessian +
-    # fd2 dH/dtheta) -- keep fast=TRUE for models in that scope.  Only downgrade the
-    # out-of-scope cases (censoring, nAGQ>1, IOV), where the augmented `..outer` model
-    # cannot supply the gradient and the fit uses finite
-    # differences.  (linCmt() models are downgraded below.)
-    # Censored data only stays fast when every endpoint is an untransformed Gaussian
-    # (.foceiLapCensOk): the outer model then carries the prediction and variance of a
-    # censored row (#1902).  `.foceiLLGradInScope()` only sees the model, so the data
-    # is checked here.
-    if (
-      isTRUE(.control$fast) &&
-        (!.foceiLLGradInScope(.ui) ||
-          (.nlmixrDataHasCens(env$data) && !.foceiLapCensOk(.ui)))
-    ) {
-      .minfo("log-likelihood endpoint: the analytic 'fast' gradient does not apply -- using fast = FALSE")
-      # an old rxode2 / rxode2lincmt is one way out of scope; say so here, the linCmt() branch below is not reached
-      if (.foceiLinCmtNoSecondOrder(.ui)) {
+  }
+  # the models the analytic `fast` gradient does not cover (.foceiFastDeclineReason): fast goes
+  # off once here, before any model is built
+  if (isTRUE(.control$fast)) {
+    .why <- .foceiFastDeclineReason(.ui, env$data, .control, .optimHess)
+    if (!is.null(.why)) {
+      .minfo(.why$msg)
+      if (isTRUE(.why$warnOld)) {
         .foceiLinCmtWarnOldLincmt(.ui)
       }
       .control <- .foceiDowngradeFast(.control)
-    }
-  }
-  # Mixture models are out of the fast path until the outer gradient has a proper
-  # treatment for them.  The mixture objective is a sum of component likelihoods
-  # WEIGHTED by each component's probability, so the outer gradient needs the
-  # weighted per-component contributions -- it is not "the eta of the winning
-  # component".  Both simple readings are wrong: indexing inds_focei[_id] takes
-  # component 0 regardless of which won, and picking the winner still drops the
-  # probability weighting and the derivative of the weights themselves.
-  if (
-    isTRUE(.control$fast) &&
-      isTRUE(tryCatch(length(.ui$thetaMixIndex) > 0L, error = function(e) FALSE))
-  ) {
-    .minfo("mixture model: the analytic 'fast' gradient does not apply yet -- using fast = FALSE")
-    .control <- .foceiDowngradeFast(.control)
-  }
-  # linCmt() has no symbolic state sensitivities, so the augmented `..outer` model
-  # cannot be built -- downgrade fast once here (plain focei gradient) instead of
-  # re-attempting the symengine build on every outer-gradient call.
-  if (isTRUE(.control$fast) && .foceiLinCmtNoSecondOrder(.ui)) {
-    .minfo("linCmt() model: the analytic 'fast' gradient does not apply -- using fast = FALSE")
-    .foceiLinCmtWarnOldLincmt(.ui)
-    .control <- .foceiDowngradeFast(.control)
-  }
-  if (isTRUE(.control$fast) && .foceiUsesLagVar(.ui)) {
-    .minfo("lag() of a calculated variable: the analytic 'fast' gradient does not apply -- using fast = FALSE")
-    .control <- .foceiDowngradeFast(.control)
-  }
-  if (isTRUE(.control$fast) && .foceiUsesAr(.ui)) {
-    .minfo("ar() residual: the analytic 'fast' gradient does not apply -- using fast = FALSE")
-    .control <- .foceiDowngradeFast(.control)
-  }
-  # matExp() models: the inner model now solves natively via rxode2's
-  # matrix-exponential driver (#860, .sensMatExpNative()), which forces the
-  # whole fit's shared pooled-solve method to method="indLin" (see
-  # .foceiOptEnvAssignTol()).  foceiCovAnalytic.R's augmented `..outer`
-  # gradient model is a SEPARATE, still ODE-flattened build (out of #860's
-  # scope, tracked in #861/#862) that shares the same pool -- solving it
-  # under method="indLin" reads it as matExp() text it is not, giving a
-  # zero/garbage analytic gradient.  Downgrade fast once here, same pattern
-  # as the linCmt()/mixture/log-likelihood cases above.
-  #
-  # EXCEPT a mu-referenced/IRLS or non-interaction (foce) fit with an
-  # indLin() forcing term (matMM-style Michaelis-Menten): .sensEtaOrTheta()
-  # itself falls back to the ODE flatten for those combinations (see
-  # rxUiGet.foceiEtaS()/.foceiMatExpForcingOk()), so the inner model there
-  # is NOT matExp-native and needs no downgrade -- matching this check to
-  # that decision exactly, rather than to "matExp() appears in the model
-  # text", avoids downgrading fast=TRUE for a case that never needed it.
-  if (isTRUE(.control$fast)) {
-    .mv0 <- rxode2::rxModelVars(.ui)
-    if (is.list(.mv0$indLin) && length(.mv0$indLin) == 4L) {
-      .isForcingFlattened <- !is.null(.mv0$indLin$f) &&
-        (isTRUE(!identical(.control$muModel, "none") && isTRUE(.control$muRefCovAlg)) ||
-          !isTRUE(if (is.null(.control$interaction)) TRUE else .control$interaction))
-      if (!.isForcingFlattened) {
-        .minfo("matExp() model: the analytic 'fast' gradient does not apply -- using fast = FALSE")
-        .control <- .foceiDowngradeFast(.control)
-      }
     }
   }
   # Prior spec (nlmixr2/nlmixr2est#929): built once here, from whatever this ui

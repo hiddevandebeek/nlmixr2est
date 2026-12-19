@@ -1107,6 +1107,31 @@
 #' @noRd
 .covExactBusy <- new.env(parent = emptyenv())
 
+#' Why the analytic gradient model cannot serve a fit's exact covariance, or `NULL`
+#' @param fit completed nlmixr2 fit (object or its env)
+#' @param control the fit's `foceiControl()`
+#' @return `character(1)` reason, or `NULL` when the model-level checks pass
+#' @noRd
+.foceiExactCovModelDecline <- function(fit, control) {
+  .ui <- .fitUiCopy(fit)
+  if (is.null(.ui)) {
+    return(NULL)
+  }
+  .optimHess <- isTRUE(any(.ui$predDfFocei$distribution != "norm"))
+  .r <- tryCatch(
+    .foceiFastDeclineReason(.ui, getData(fit), control, .optimHess),
+    error = function(e) NULL
+  )
+  if (is.null(.r)) {
+    return(NULL)
+  }
+  paste0(
+    "the analytic gradient model does not cover this fit (",
+    sub(": the analytic 'fast' gradient does not apply.*$", "", .r$msg),
+    ")"
+  )
+}
+
 #' Install the exact covariance on a `fast = FALSE` FOCEi fit (`covExact`)
 #'
 #' The fit's own covariance step ran the finite-difference stencil (a `fast = FALSE` fit has
@@ -1137,6 +1162,13 @@
   }
   .covExactBusy$on <- TRUE
   on.exit(.covExactBusy$on <- FALSE, add = TRUE)
+  # a model the analytic gradient does not cover (the checks the fit's set-up runs, before any
+  # model is built) declines here, not after the recompute's model builds and stencil
+  .why <- .foceiExactCovModelDecline(fit, .control)
+  if (!is.null(.why)) {
+    .foceiExactCovSay(.env, .why)
+    return(invisible(.foceiExactCovStencil(fit, est, .env, .control)))
+  }
   # the recompute is a zero-iteration fit: a gradient-based outer optimizer keeps `fast` on
   .ctl <- .foceiOuterOptSet(.control, "trust")
   .ctl$fast <- TRUE
