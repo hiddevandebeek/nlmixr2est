@@ -8097,7 +8097,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     }
     .rdUp <- .rd
     names(.rdUp) <- toupper(names(.rdUp))
-    .bad <- ("SS" %in% names(.rdUp) && any(.rdUp[["SS"]] > 0, na.rm = TRUE)) ||
+    .dose <- .rxFoceiCarryDoseRows(.rd)
+    .bad <- any(.dose[["SS"]] > 0, na.rm = TRUE) ||
       ("EVID" %in% names(.rdUp) && any(.rdUp[["EVID"]] == 2L, na.rm = TRUE))
     # only warn when the model would actually have used the carry
     .pairs <- tryCatch(.foceiLinCmtCarryPairs(ui), error = function(e) NULL)
@@ -8118,6 +8119,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     }
     if (!is.null(.why)) {
       rxode2::rxAssignControlValue(ui, "linCmtSensCarry", "none")
+      # without the carry these etas have no exact sensitivity
+      rxode2::rxAssignControlValue(ui, "foceiLinCmtFdEta", as.integer(gsub("[^0-9]", "", unique(.pairs$eta))))
       warning(.why, ": linCmt() carry gradient off for this fit", call. = FALSE)
     }
   })

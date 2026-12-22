@@ -178,18 +178,29 @@
   .inf
 }
 
-#' Dose rows (EVID 1/4/101) of an event data.frame with upper-case names,
-#' or NULL when there is nothing to check
+#' Dose rows of an event data.frame with upper-case names, or NULL when
+#' there is nothing to check
+#'
+#' EVID 1 and 4 read their `RATE`, `DUR`, `SS` and `CMT` columns.  A classic
+#' event id (100 and up) carries all of these itself, so they are decoded
+#' into the same columns.
 #' @noRd
 .rxFoceiCarryDoseRows <- function(data) {
-  .d <- data
+  .d <- as.data.frame(data)
   names(.d) <- toupper(names(.d))
   if (!("EVID" %in% names(.d))) {
     return(NULL)
   }
-  .dose <- .d[.d[["EVID"]] %in% c(1L, 4L, 101L), , drop = FALSE]
+  .dose <- .d[.d[["EVID"]] %in% c(1L, 4L) | (!is.na(.d[["EVID"]]) & .d[["EVID"]] >= 100), , drop = FALSE]
   if (nrow(.dose) == 0L) {
     return(NULL)
+  }
+  .cls <- which(.dose[["EVID"]] >= 100)
+  if (length(.cls) > 0L) {
+    .p <- .foceiEvidParts(.dose[["EVID"]][.cls])
+    .dose[.cls, "CMT"] <- .p$cmt
+    .dose[.cls, "RATE"] <- as.numeric(.p$infusion)
+    .dose[.cls, "SS"] <- as.numeric(.p$ss)
   }
   .dose
 }
@@ -218,6 +229,9 @@
   .needBolus <- any(!is.na(.jump$lagD)) || any(isTRUE(.jump$fCov))
   if (.needBolus && .rxFoceiCarryHasInfusion(.dose)) {
     return("infusions with alag()/covariate f()")
+  }
+  if (any(!is.na(.jump$lagD)) && any(.dose[["SS"]] > 0, na.rm = TRUE)) {
+    return("steady-state doses with alag()")
   }
   NULL
 }

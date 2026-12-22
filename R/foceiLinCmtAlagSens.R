@@ -386,5 +386,9 @@
   if (!is.null(env$model$eventEtaLin)) {
     env$model$eventEta <- .foceiEventEtaData(env$model, env$dataSav$EVID)
   }
+  .fd <- if (!is.null(env$model$eventEta)) rxode2::rxGetControl(env$ui, "foceiLinCmtFdEta", NULL)
+  if (length(.fd) > 0L) {
+    env$model$eventEta[.fd] <- 1L
+  }
   invisible(env)
 }
