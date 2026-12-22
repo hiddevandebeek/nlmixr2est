@@ -507,11 +507,14 @@
 #' @param sp result of [.foceiLapSplit()]
 #' @param order 2 or 3
 #' @param toRx symengine to text
+#' @param moving optional logical vector, one per argument: `TRUE` when the argument moves along an eta.  The chain
+#'   rule `foceiLapChain` reads a second partial only with at least one moving index and a third partial only with at
+#'   least two (its A2 and A3 pair an eta with the other direction); the rest are not written.  `NULL` writes all.
 #' @return named character vector of lines, with the output names
 #'   (`rx_Lp1_i_`, `rx_Lp2_i_j_`, `rx_Lp3_i_j_k_`; the trailing `_` keeps a
 #'   constant an output column), and `attr(, "defs")`, the shared temporaries' lines (empty without sharing)
 #' @noRd
-.foceiLapPartials <- function(sp, order, toRx) {
+.foceiLapPartials <- function(sp, order, toRx, moving = NULL) {
   .n <- length(sp$syms)
   # an ifelse() guard in G (a residual-error floor) is differentiated piece by piece
   .D <- function(.e, .i) .foceiPwMap(.e, function(.x) symengine::D(.x, symengine::S(sp$syms[.i])))
@@ -522,17 +525,27 @@
     .pw[[paste0("rx_Lp1_", .i, "_")]] <- .d1
     for (.j in .i:.n) {
       .d2 <- .D(.d1, .j)
-      .pw[[paste0("rx_Lp2_", .i, "_", .j, "_")]] <- .d2
+      if (is.null(moving) || moving[.i] || moving[.j]) {
+        .pw[[paste0("rx_Lp2_", .i, "_", .j, "_")]] <- .d2
+      }
       if (order >= 3L) {
         for (.k in .j:.n) {
-          .pw[[paste0("rx_Lp3_", .i, "_", .j, "_", .k, "_")]] <- .D(.d2, .k)
+          if (is.null(moving) || sum(moving[c(.i, .j, .k)]) >= 2L) {
+            .pw[[paste0("rx_Lp3_", .i, "_", .j, "_", .k, "_")]] <- .D(.d2, .k)
+          }
         }
       }
     }
   }
+  .foceiLapPartialsText(.pw, toRx)
+}
+
+# rx text of the partials' piece trees (`.foceiPw()`), the zero ones dropped; the pieces of all of them share one
+# graph when rxode2 can, and the shared temporaries' lines are attr(, "defs")
+.foceiLapPartialsText <- function(ex, toRx) {
   .out <- character(0)
   .defs <- character(0)
-  if (.rxHasSeShare() && length(.pw)) {
+  if (.rxHasSeShare() && length(ex)) {
     # every piece and condition on one shared graph; the texts are then assembled per partial
     .leaves <- function(.tr) {
       if (is.null(.tr$cond)) {
@@ -541,7 +554,7 @@
       c(list(.tr$cond), .leaves(.tr$t), .leaves(.tr$f))
     }
     .lv <- list()
-    for (.p in .pw) {
+    for (.p in ex) {
       for (.tr in .p) {
         .lv <- c(.lv, .leaves(.tr))
       }
@@ -551,15 +564,15 @@
     .txt <- stats::setNames(.sh$text, vapply(.lv, symengine::get_str, character(1)))
     .defs <- .sh$defs
     .toShared <- function(.e) .txt[[symengine::get_str(.e)]]
-    for (.nm in names(.pw)) {
-      .t <- .foceiPwText(.pw[[.nm]], .toShared)
+    for (.nm in names(ex)) {
+      .t <- .foceiPwText(ex[[.nm]], .toShared)
       if (!identical(.t, "0")) {
         .out[[.nm]] <- .t
       }
     }
   } else {
-    for (.nm in names(.pw)) {
-      .t <- .foceiPwText(.pw[[.nm]], toRx)
+    for (.nm in names(ex)) {
+      .t <- .foceiPwText(ex[[.nm]], toRx)
       if (!identical(.t, "0")) {
         .out[[.nm]] <- .t
       }
