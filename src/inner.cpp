@@ -35358,6 +35358,7 @@ static bool hsCorrectionPop(const FoceiGradPooledSetup &g, int id, const std::ve
 static void hsPairSetBlocks(const FoceiGradPooledSetup &g, int nz) {
   if (nmAdjXComb == NULL || nz <= 0 || g.hsBlk.empty() || g.hsBlk.size() % (size_t)nz != 0) return;
   nmAdjPairSet(g.hsBlk.data(), NULL, NULL, (int)(g.hsBlk.size() / (size_t)nz), nz, nz, 0, g.hsDim[2], 3);
+  op_focei.nAdjBlock++;
 }
 // The sweep's engine while it lives: liblsoda (rxode2's liblsodaadj, 202) with its steps recorded, whatever solver the
 // fit uses; every state of the solve is a base state.
