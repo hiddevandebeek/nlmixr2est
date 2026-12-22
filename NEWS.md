@@ -208,6 +208,11 @@
 
 ## Bug fixes
 
+- `linCmt()` with a time-varying covariate and an eta on `alag()` or `f()` gave a wrong objective without a
+  warning when the doses were classic event ids (steady state 110, infusions 10101): the checks that turn the
+  sensitivity carry off read only EVID 1 and 4.  When the data turn the carry off, its etas are now
+  finite-differenced, so the objective is right there too.
+
 - `linCmt()` models with an eta on `rate()` or `dur()` ignored that eta in the inner problem (its sensitivity
   was 0) with the default `eventSens = "jump"`, so the etas, the objective and the estimates were wrong.  The
   same held for an eta on `f()` with an infusion given by its rate, and an eta on `alag()` had no sensitivity
