@@ -47,12 +47,18 @@
 #' Close a background-compile scope, joining every pending build
 #'
 #' @param tok token from `.nlmixr2estCompileAsyncBegin()`
+#' @param keep library paths (`rxode2::rxDll()`) left pending, joined at their first load; dropped for an rxode2
+#'   whose scope end does not take it (every build is joined then)
 #' @return invisible NULL; raises the error of a failed build
 #' @noRd
-.nlmixr2estCompileAsyncEnd <- function(tok) {
+.nlmixr2estCompileAsyncEnd <- function(tok, keep = character(0)) {
   .f <- .nlmixr2estCompileAsyncFun(".rxCompileAsyncEnd")
   if (!is.null(tok) && !is.null(.f)) {
-    .f(tok)
+    if (length(keep) && "keep" %in% names(formals(.f))) {
+      .f(tok, keep = keep)
+    } else {
+      .f(tok)
+    }
   }
   invisible()
 }

@@ -2,6 +2,9 @@
 
 ## New features
 
+- A Laplace, `t()`, `cauchy()` or `dnorm()` fit, which builds the models of its tables only when they are
+  asked for, now compiles them in the background while the optimizer runs instead of after it.  The fit and
+  its tables are unchanged.
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.

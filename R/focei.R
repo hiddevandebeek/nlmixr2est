@@ -7147,13 +7147,73 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
 
 #' End the fit's background-compile scope: every pending model library is joined
 #' @noRd
-.foceiCompileAsyncEnd <- function() {
+.foceiCompileAsyncEnd <- function(keep = character(0)) {
   .t <- nlmixr2global$compileAsync
   if (!is.null(.t)) {
     on.exit(nlmixr2global$compileAsync <- NULL, add = TRUE)
-    .nlmixr2estCompileAsyncEnd(.t)
+    .nlmixr2estCompileAsyncEnd(.t, keep)
   }
   invisible()
+}
+
+#' Join the table models' builds a fit left pending (`.foceiTablePrebuild()`), whether or not they were used
+#' @noRd
+.foceiTablePrebuildJoin <- function() {
+  .m <- nlmixr2global$tablePrebuild
+  nlmixr2global$tablePrebuild <- NULL
+  for (.i in .m) {
+    try(.nlmixr2estCompileAsyncJoin(.i), silent = TRUE)
+  }
+  invisible()
+}
+
+#' End the fit's background-compile scope, leaving the table models' builds running beside the optimisation
+#'
+#' A fit that builds its table models (the plain `inner` and `predOnly`) on request compiles them after the
+#' optimisation, one after the other.  Nothing reads them until the tables, so they are generated here, at the end of
+#' the set-up, and their `gcc` runs in the background while the optimiser works; each build is joined (and its library
+#' loaded) at its first use, after the fit's solves, so no library is loaded during the fit (`.foceiTablePrebuildJoin()`
+#' joins what the tables did not use).  Both builds start at once (`rxode2.compile.jobs` of 2 for them): nothing pumps
+#' a queued build while the optimiser runs.
+#' @param ret fit environment
+#' @return nothing
+#' @noRd
+.foceiCompileAsyncEndTables <- function(ret) {
+  .foceiTablePrebuildJoin()
+  .f <- .nlmixr2estCompileAsyncFun(".rxCompileAsyncEnd")
+  .m <- get0("model", envir = ret, inherits = FALSE)
+  .spec <- if (!is.null(.m)) attr(.m, "nlmixr2estLazy", exact = TRUE)
+  if (
+    is.null(.f) ||
+      !("keep" %in% names(formals(.f))) ||
+      !isTRUE(nlmixr2global$compileAsync$open) ||
+      is.null(.spec) ||
+      isFALSE(tryCatch(ret$control$calcTables, error = function(e) TRUE)) ||
+      !is.null(.subset2(.m, "predOnly")) ||
+      !.foceiLazyAsk(.spec, "predOnly")
+  ) {
+    return(.foceiCompileAsyncEnd())
+  }
+  .j <- getOption("rxode2.compile.jobs", NULL)
+  if (is.null(.j) || .j < 2L) {
+    .o <- options(rxode2.compile.jobs = 2L)
+    on.exit(options(.o), add = TRUE)
+  }
+  # in the order the tables ask for them: the plain `inner` builds the whole plain set when it is the one left to build
+  .ok <- tryCatch(
+    {
+      if (is.null(.subset2(.m, "inner")) && .foceiLazyAsk(.spec, "inner")) {
+        .m$inner
+      }
+      .m$predOnly
+      TRUE
+    },
+    error = function(e) FALSE
+  )
+  .mods <- mget(c("inner", "predOnly", "innerOeta"), envir = .spec$env, ifnotfound = list(NULL))
+  .mods <- if (.ok) Filter(function(i) inherits(i, "rxode2"), .mods) else list()
+  nlmixr2global$tablePrebuild <- unname(.mods)
+  .foceiCompileAsyncEnd(keep = unname(vapply(.mods, function(i) as.vector(unclass(rxode2::rxDll(i)))[1], "")))
 }
 
 #' Internal focei fit function in R
@@ -7250,7 +7310,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   # only the fit that opened the scope closes it; a nested fit leaves it open
   if (isTRUE(.ret$compileAsyncOwn)) {
     rm("compileAsyncOwn", envir = .ret)
-    .foceiCompileAsyncEnd()
+    .foceiCompileAsyncEndTables(.ret)
   }
   if (getOption("nlmixr2.retryFocei", TRUE)) {
     while (this.env$err %in% c("theta reset", "theta freeze")) {
@@ -8377,6 +8437,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
       .iwresShrinkWarn(.ret$shrink)
     }
   }
+  .foceiTablePrebuildJoin()
   assign("sessioninfo", .sessionInfo(), envir = .env)
   nlmixrWithTiming("compress", {
     if (exists("saem", .env)) {
