@@ -469,7 +469,7 @@ test_that("slot-146 work-around: rxode2's rxPeerSolvable()", {
 .depSlot151Remove <- paste(
   "rxode2's rxode2AdjKeepCtl() (slot 151): remove nmAdjKeepCtl and nmSlotAdjKeepCtl from src/rxode2Optional.h,",
   "its row of rxode2OptionalSlots and the NULL checks (the kept record of the last inner solve) in src/inner.cpp,",
-  "the skip in test-focei-adjoint-keep.R, and this block"
+  "the skips in test-focei-adjoint-keep.R and test-laplace-adjoint-keep.R, and this block"
 )
 
 # The slot-151 block's warning for the installed rxode2
