@@ -208,6 +208,13 @@
 
 ## Bug fixes
 
+- `linCmt()` models with an eta on `rate()` or `dur()` ignored that eta in the inner problem (its sensitivity
+  was 0) with the default `eventSens = "jump"`, so the etas, the objective and the estimates were wrong.  The
+  same held for an eta on `f()` with an infusion given by its rate, and an eta on `alag()` had no sensitivity
+  (`NA`) after a steady-state infusion.  These etas are now finite-differenced, as with `eventSens = "fd"`.
+  The `nlm` family differences the thetas that enter a dose of a `linCmt()` compartment, whose gradient was 0
+  (#1334).
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
