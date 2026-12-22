@@ -2,9 +2,21 @@
 
 ## New features
 
+- With an rxode2 that has the one-pass adjoint sweep (`rxode2AdjXComb`), the FOCEi adjoint gradient
+  (`adjointGrad = TRUE`) and the one-sweep outer Hessian declare which states of their models repeat the layout
+  of the model's own states, so rxode2 sweeps adjoints of the model states only instead of inverting the
+  iteration matrix of the whole augmented model.  The values do not change.  An older rxode2 works as before;
+  `options(nlmixr2est.adjointBlocks = FALSE)` switches the gradient's declaration off.
+
 - A repeated `nlmixr2ObjGrad()` call (and other refits of the same model) reuses the gradient
   models built on request instead of building them again, which about halves the time per call of
   a Laplace fit with `adjointGrad = TRUE`.
+
+- User-visible change: with `fast = TRUE` and the default `outerOpt = "trust"`, `outerTrustHessian = "auto"` now
+  uses the exact outer Hessian from one backward sweep (it was the damped-BFGS update) when the installed rxode2 has
+  the sweep engine and the model is one it serves (liblsoda, no steady-state doses, no replace/multiply records, ...).
+  The covariance step then takes R from the same sweep.  A fit the sweep cannot serve keeps the BFGS update, as before,
+  and `fast = FALSE` is unchanged.  `options(nlmixr2est.outerHessianSweep = FALSE)` restores the previous behaviour.
 
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the
@@ -238,8 +250,10 @@
   models now define it before an ODE that reads it (#2284).
 - The inner-mode Newton polish of an `ll()`/Laplace subject is skipped when its eta Hessian is singular to
   its own finite-difference noise (`lambda_min <= 1e-6 lambda_max`), instead of running for every subject (#2235).
-- The outer Hessian sweep's message for a theta-dependent extended mu-referenced scale now names that reason
+- The outer Hessian sweep's message for an extended mu-referenced scale it cannot carry now names that reason
   instead of blaming dosing modifiers or unclosed tangent states (#2237).
+- `options(nlmixr2est.outerHessianSweep = TRUE)` works again: the sweep's model build called a removed
+  internal function, so every fit that asked for the sweep lost its exact outer Hessian (#1824).
 - `foceiControl(adjointGrad = TRUE)` no longer serves a wrong gradient for an eta in
   `rate()` or `dur()` that the doses do not use: a fixed rate or duration in the
   data, or `RATE = -1` with the eta in `dur()` (`RATE = -2` with it in `rate()`);

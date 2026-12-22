@@ -989,11 +989,12 @@ is.latex <- function() {
 
 #' Does `outerTrustHessian = "auto"` read the exact outer Hessian?
 #'
-#' Only when `options(nlmixr2est.outerHessianSweep = TRUE)` makes the exact Hessian cheap (one reverse sweep).
+#' Only when the sweep Hessian is on (the default, unless `options(nlmixr2est.outerHessianSweep = FALSE)`) and
+#' serves the fit: the exact Hessian is then cheap (one reverse sweep); otherwise the BFGS update.
 #' @return logical(1)
 #' @noRd
 .foceiOuterAutoExact <- function() {
-  isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE))
+  .foceiSweepOn()
 }
 
 #' Which curvature source `outerOpt="trust"` starts from
@@ -1020,7 +1021,12 @@ is.latex <- function() {
   } else if (.method == "auto") {
     # BFGS reached the exact-Hessian optimum in less time than the hybrid; the one-sweep exact Hessian
     # (an opt-in option) is cheap, so it serves every iteration
-    .method <- if (.foceiOuterAutoExact()) "analytic" else "bfgs"
+    # (a fit records whether the sweep serves it; a fit the sweep declines keeps BFGS)
+    .exact <- control$outerAutoExact
+    if (is.null(.exact)) {
+      .exact <- .foceiOuterAutoExact()
+    }
+    .method <- if (isTRUE(.exact)) "analytic" else "bfgs"
   }
   .method
 }
@@ -5532,7 +5538,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 26: an mtime() declared after its use is hoisted above it, so the switch moves with it (#2290).
   ## Version 27: the models of a fit with a shared outer model write the constant pi as M_PI (no pi parameter).
   ## Version 28: a linCmt() ll() outer model leaves out the third-order block (dH/dX is differenced).
-  .cacheFormat <- 28L
+  ## Version 29: the adjoint and one-sweep Hessian set-ups carry the blocks of their base states.
+  .cacheFormat <- 29L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -5594,7 +5601,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     {
       .plan <- .foceiHessianSweepPlan(.ui)
       # the dose kinds decide whether the companion accepts a parameter-dependent dosing modifier
-      c(.plan$ask, .plan$why, if (.plan$ask) .foceiHessianSweepDoses(.ui))
+      # ("auto" trust keeps the minimal model when the companion does not build, an exact Hessian the full grid)
+      c(.plan$ask, .plan$why, if (.plan$ask) c(.foceiHessianSweepDoses(.ui), .foceiOuterAutoTrust(.ui)))
     },
     # the adjoint route builds another outer model, from the data facts
     if (isTRUE(rxode2::rxGetControl(.ui, "adjointGrad", FALSE))) {

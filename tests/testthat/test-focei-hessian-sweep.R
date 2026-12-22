@@ -446,7 +446,9 @@ nmTest({
       sum(grepl("outer Hessian sweep: the installed rxode2 does not provide the sweep", .m, fixed = TRUE)),
       1L
     )
-    expect_false(any(.grid))
+    # "auto" with a sweep the rxode2 cannot serve is the BFGS update: no consumer of theta-theta rows, so only
+    # the minimal grid is built (main's full grid is for an explicit outerTrustHessian = "analytic")
+    expect_true(length(.grid) > 0L && all(.grid))
   })
 
   test_that("a subject the engine refuses at run time: the Hessian call names the reason and trust continues with BFGS, once", {
@@ -528,6 +530,7 @@ nmTest({
   test_that("the trust curvature supplier warns with the reason and keeps BFGS for the rest of the fit", {
     .env <- new.env()
     .env$n <- 0L
+    # an explicit "analytic" says so; the "auto" default falls back to BFGS silently (the sweep is on by default)
     .cur <- .trustOuterCurvature(
       .refusingCtl("analytic", .env),
       function(x) sum(x^2),
@@ -674,7 +677,7 @@ nmTest({
     expect_lt(max(abs(.on$h - .off$h)) / max(abs(.off$h)), 1e-7)
   })
 
-  test_that("a trust fit on AGQ takes the same steps and reaches main's objective with the sweep Hessian", {
+  test_that("a trust fit on AGQ takes no more steps and reaches main's objective with the sweep Hessian", {
     skip_on_cran()
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
     .fit <- function(sweep) {
@@ -700,7 +703,8 @@ nmTest({
     .on <- .fit(TRUE)
     .off <- .fit(FALSE)
     .it <- function(f) max(f$parHistData$iter[f$parHistData$type %in% c("Unscaled", "Scaled")])
-    expect_identical(.it(.on), .it(.off))
+    # the exact Hessian reaches the same optimum in no more steps than the BFGS update ("auto" with the sweep off)
+    expect_lte(.it(.on), .it(.off))
     expect_equal(.on$objf, .off$objf, tolerance = 1e-6)
     expect_equal(.on$theta, .off$theta, tolerance = 1e-5)
   })
@@ -861,9 +865,39 @@ nmTest({
     expect_false(any(grepl("a dosing modifier that reads a direction", .m, fixed = TRUE)))
   })
 
-  test_that("a theta-dependent extended mu-reference decline names that reason, not the dosing one", {
+  test_that("a theta-dependent extended mu-reference is served; a scale it cannot carry is named as the reason", {
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
     skip_on_cran()
+    # the scale 1 / (THETA[2] * WT) moves with a covariate too, which the curvature of the thetas alone cannot carry
+    .cm <- list(ETA_1_ = list(scaleSE = symengine::S("1/(THETA_2_*WT)")))
+    expect_identical(.foceiHessianSweepCurv(.cm, c("ETA_1_", "THETA_2_")), NA)
+    .cm <- list(ETA_1_ = list(scaleSE = symengine::S("1/THETA_2_")))
+    expect_equal(.foceiHessianSweepCurv(.cm, c("ETA_1_", "THETA_2_"))(c(0, 2)), matrix(c(0, 0, -0.25, 0), 2, 2))
+    .say <- function(model) {
+      .msg <- character(0)
+      withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), {
+        withCallingHandlers(
+          suppressWarnings(nlmixr2(
+            model,
+            nlmixr2data::theo_sd,
+            "focei",
+            foceiControl(
+              print = 0L,
+              calcTables = FALSE,
+              covMethod = "",
+              fast = TRUE,
+              outerOpt = "trust",
+              maxOuterIterations = 2L
+            )
+          )),
+          message = function(m) {
+            .msg <<- c(.msg, conditionMessage(m))
+            invokeRestart("muffleMessage")
+          }
+        )
+      })
+      .msg
+    }
     .m <- function() {
       ini({
         tka <- 0.45
@@ -883,30 +917,35 @@ nmTest({
         cp ~ add(add.sd)
       })
     }
-    .msg <- character(0)
-    withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), {
-      withCallingHandlers(
-        suppressWarnings(nlmixr2(
-          .m,
-          nlmixr2data::theo_sd,
-          "focei",
-          foceiControl(
-            print = 0L,
-            calcTables = FALSE,
-            covMethod = "",
-            fast = TRUE,
-            outerOpt = "trust",
-            maxOuterIterations = 2L
-          )
-        )),
-        message = function(m) {
-          .msg <<- c(.msg, conditionMessage(m))
-          invokeRestart("muffleMessage")
-        }
-      )
-    })
+    expect_false(any(grepl("outer Hessian sweep", .say(.m), fixed = TRUE)))
+    # its own model, so the declined build is not the one another fit reads from the model cache
+    .m2 <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 2.7
+        tv <- 3.45
+        add.sd <- 0.7
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- tcl * exp(eta.cl)
+        v <- exp(tv)
+        d/dt(gut) <- -ka * gut
+        d/dt(blood) <- ka * gut - cl / v * blood
+        cp <- blood / v
+        cp ~ add(add.sd)
+      })
+    }
+    local_mocked_bindings(.foceiHessianSweepCurv = function(...) NA)
+    .msg <- .say(.m2)
     expect_equal(
-      sum(grepl("outer Hessian sweep: a theta-dependent extended mu-referenced scale", .msg, fixed = TRUE)),
+      sum(grepl(
+        "outer Hessian sweep: an extended mu-referenced scale that reads a theta and a covariate",
+        .msg,
+        fixed = TRUE
+      )),
       1L
     )
     expect_false(any(grepl("a dosing modifier that reads a direction", .msg, fixed = TRUE)))
@@ -1099,5 +1138,134 @@ nmTest({
       expect_false(identical(.sweep, .main))
       expect_lt(max(abs(.sweep - .main)) / max(abs(.main)), 1e-7)
     }
+  })
+
+  test_that("by default a trust fit the sweep declines keeps BFGS: no exact Hessian, even on the full grid", {
+    skip_if_not(.foceiSweepEngine())
+    one <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        add.sd <- 0.7
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    .fit <- function(..., model = one, sweep = NULL) {
+      withr::with_options(list(nlmixr2est.outerHessianSweep = sweep), {
+        suppressMessages(suppressWarnings(nlmixr2(
+          model,
+          nlmixr2data::theo_sd,
+          "focei",
+          foceiControl(
+            print = 0L,
+            calcTables = FALSE,
+            covMethod = "",
+            sigdig = 3L,
+            fast = TRUE,
+            outerOpt = "trust",
+            maxOuterIterations = 3L,
+            ...
+          )
+        )))
+      })
+    }
+    .dop <- rxode2::rxControl(method = "dop853")
+    # the minimal grid, and the full grid a conditional inner Hessian builds
+    for (.f in list(.fit(rxControl = .dop), .fit(innerHessian = "conditional", rxControl = .dop))) {
+      expect_identical(.f$env$optReturn$hessianEvaluations, 0L)
+    }
+    # declines the plan's data facts do not see: an ll() endpoint, and a companion that does not build
+    .ll <- rxode2::model(one, cp ~ add(add.sd) + dnorm())
+    .time <- rxode2::model(one, cl <- exp(tcl + eta.cl) * (1 + 0.01 * t))
+    for (.m in list(.ll, .time)) {
+      .f <- .fit(model = .m)
+      expect_identical(.f$env$optReturn$hessianEvaluations, 0L)
+      expect_equal(.f$objf, .fit(model = .m, sweep = FALSE)$objf)
+    }
+    # a fit the sweep serves reads its exact Hessian
+    .served <- .fit()
+    expect_gt(.served$env$optReturn$hessianEvaluations, 0L)
+    expect_false(isTRUE(.served$env$optReturn$hessianFallback))
+  })
+
+  test_that("the model key separates trust 'auto' from 'analytic' when the sweep is asked for", {
+    .ui <- function(h) {
+      .u <- rxode2::rxUiDecompress(rxode2::rxode2(function() {
+        ini({
+          tcl <- 1
+          eta.cl ~ 0.3
+          add.sd <- 0.7
+        })
+        model({
+          cl <- exp(tcl + eta.cl)
+          cl ~ add(add.sd)
+        })
+      }))
+      rxode2::rxAssignControlValue(.u, "outerOptTxt", "trust")
+      rxode2::rxAssignControlValue(.u, "outerTrustHessian", h)
+      .u
+    }
+    expect_true(.foceiOuterAutoTrust(.ui("auto")))
+    expect_true(.foceiOuterAutoTrust(.ui(NULL)))
+    expect_false(.foceiOuterAutoTrust(.ui("analytic")))
+  })
+
+  test_that("the sweep's plan declines what the Hessian entry refuses: priors and an estimated lambda", {
+    .ui <- function(model) rxode2::rxUiDecompress(rxode2::rxode2(model))
+    .m <- function() {
+      ini({
+        tcl <- 1
+        eta.cl ~ 0.3
+        add.sd <- 0.7
+        lambda <- c(-2, 1, 2)
+      })
+      model({
+        cl <- exp(tcl + eta.cl)
+        cl ~ add(add.sd) + boxCox(lambda)
+      })
+    }
+    expect_match(.foceiHessianSweepWhy(.ui(.m)), "boxCox / yeoJohnson lambda is not covered")
+    .fixed <- rxode2::ini(.ui(.m), lambda <- fix(1))
+    expect_false(grepl("lambda", paste0("", .foceiHessianSweepWhy(.fixed))))
+    .prior <- .ui(.m)
+    rxode2::rxAssignControlValue(.prior, "priorSpec", list(1))
+    expect_match(.foceiHessianSweepWhy(.prior), "priors is not covered")
+  })
+
+  test_that("an explicit covMethod = \"analytic\" says that the sweep's R replaces it, with the option unset", {
+    skip_if_not(.foceiSweepEngine())
+    .fit <- function(...) {
+      .m <- character(0)
+      withr::with_options(list(nlmixr2est.outerHessianSweep = NULL), {
+        .f <- withCallingHandlers(
+          suppressWarnings(nlmixr2(
+            .sweepModel,
+            nlmixr2data::theo_sd,
+            "focei",
+            foceiControl(print = 0L, calcTables = FALSE, fast = TRUE, ...)
+          )),
+          message = function(m) {
+            .m <<- c(.m, conditionMessage(m))
+            invokeRestart("muffleMessage")
+          }
+        )
+      })
+      list(fit = .f, msg = .m)
+    }
+    .a <- .fit(covMethod = "analytic")
+    skip_if_not(isTRUE(.a$fit$env$covRSweep), "the sweep did not serve this covariance")
+    expect_equal(sum(grepl("R is from the exact sweep Hessian", .a$msg, fixed = TRUE)), 1L)
+    expect_false(any(grepl("R is from the exact sweep Hessian", .fit()$msg, fixed = TRUE)))
   })
 })
