@@ -208,6 +208,9 @@
 
 ## Bug fixes
 
+- `freezeFlatTheta = TRUE` with `fast = TRUE` rebuilds the analytic gradient set-up after a theta
+  is frozen; the covariance silently fell back from the exact R to finite differences.
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong

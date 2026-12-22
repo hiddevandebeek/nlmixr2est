@@ -7392,6 +7392,12 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .ui$iniDf <- .iniDf
     .ret$ui <- .ui
   }
+  # the analytic gradient's set-up lists the free thetas: built before the freeze, it is stale
+  if (exists(".foceiGradPooledSetup", envir = .ret, inherits = FALSE)) {
+    rm(".foceiGradPooledSetup", envir = .ret)
+    .gpSetup <- tryCatch(.foceiGradPooledSetup(.ret$ui, .ret), error = function(e) NULL)
+    if (!is.null(.gpSetup)) assign(".foceiGradPooledSetup", .gpSetup, envir = .ret)
+  }
   .nm <- .ret$thetaNames[.flat]
   .ret$frozenTheta <- c(.ret$frozenTheta, .nm)
   for (.n in .nm) {

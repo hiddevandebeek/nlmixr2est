@@ -75,3 +75,46 @@ test_that("freezeFlatTheta is validated", {
   expect_false(foceiControl()$freezeFlatTheta)
   expect_error(foceiControl(freezeFlatTheta = NA))
 })
+
+test_that("freezeFlatTheta with fast = TRUE keeps the exact covariance R", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tflat <- 0.5
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl + 0 * tflat)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  f <- suppressWarnings(suppressMessages(nlmixr2(
+    one.cmt,
+    nlmixr2data::theo_sd,
+    "focei",
+    foceiControl(
+      print = 0L,
+      fast = TRUE,
+      covGrad = TRUE,
+      freezeFlatTheta = TRUE,
+      covMethod = "r",
+      rxControl = rxode2::rxControl(cores = 1L)
+    )
+  )))
+  expect_true(f$ui$iniDf$fix[f$ui$iniDf$name == "tflat"])
+  # the set-up built before the freeze mapped every later theta onto its neighbour: R was
+  # singular and the finite-difference covariance replaced it without a word
+  expect_true(isTRUE(f$env$covRGrad))
+})
