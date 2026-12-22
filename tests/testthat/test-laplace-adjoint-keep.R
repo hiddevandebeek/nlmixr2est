@@ -102,9 +102,9 @@ nmTest({
       for (.c in c(1L, 4L)) {
         .on <- .grads(.m, TRUE, .c)
         expect_equal(.on$seeded, .off$seeded)
-        # every subject of the gradients that follow an objective at their point
-        expect_gte(.on$keep[3], 2 * 12)
-        expect_equal(.on$keep[2], .on$keep[3])
+        # every subject of the two gradients that follow an objective at their point; a repeated gradient finds its
+        # record spent and solves again
+        expect_equal(.on$keep[3], 2 * 12)
         # (the kept solve and the gradient's own take different steps: equal to the solver's tolerance)
         expect_equal(.on$g, .off$g, tolerance = 1e-6)
       }
