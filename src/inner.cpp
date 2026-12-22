@@ -12344,19 +12344,6 @@ static void foceiRequireFdPred() {
     }
   }
 }
-// the inner model sizes the pool and spells the parameters THETA_1_ (the adjoint model that serves as the inner model):
-// the columns carry that spelling, the parameter vector is the model's own
-static void poolParamsSpelling_(SEXP pool, CharacterVector &paramsNames) {
-  if (pool == R_NilValue || odeSwapPlan().poolSlot != odeSlotInner) return;
-  List mv = rxode2::rxModelVars_(RObject(pool));
-  CharacterVector pars = as<CharacterVector>(mv["params"]);
-  for (int q = 0; q < pars.size(); ++q) {
-    const std::string own = as<std::string>(pars[q]), alias = foceiBracketPar_(own);
-    if (alias == own) continue;
-    for (int r = 0; r < paramsNames.size(); ++r)
-      if (as<std::string>(paramsNames[r]) == alias) paramsNames[r] = pars[q];
-  }
-}
 NumericVector foceiSetup_(const RObject &obj,
                           const RObject &data,
                           NumericVector theta,
@@ -25942,6 +25929,7 @@ static void adjKeepCount(int nsub) {
   if ((int)_akl.allow.size() != nsub) return;
   for (int i = 0; i < nsub; ++i)
     if (_akl.allow[(size_t)i] && nmAdjKeepCtl(7, i, NULL) == 1) _akl.nReplay.fetch_add(1);
+}
 
 // ---- linCmt() costate sweep (rxode2lincmt's linCmtAdjObs): the callback of a pure linCmt() subject ------------------
 // The forward outer model gives f = C = A/v, R(f), the slots s with D = ds/deta and D2, dR/df, d2R/df2 and d2R/dfdsigma;
