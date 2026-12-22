@@ -40,6 +40,7 @@ struct OdeModelReg {
   bool peerOk = false;
   const char *name = NULL;
   std::vector<std::string> lhsNames;
+  std::vector<std::string> stNames;   // the integrated states, in order
   int neq = 0;
   int nlhs = 0;
   // The model's OWN parameter layout, from rxModelVars$params.  Generated calc_lhs
@@ -245,7 +246,8 @@ bool odeSwapDeclare(int slot, const char *name, SEXP obj) {
   // (measured: state=8, stateExtra=1, op->neq=8).  Adding stateExtra pushes neq
   // above op->neq, and rxEffNeq() then ignores the override entirely, silently
   // disabling every compaction.
-  m.neq = as<CharacterVector>(mv["state"]).size();
+  m.stNames = as<std::vector<std::string> >(mv["state"]);
+  m.neq = (int)m.stNames.size();
   m.nlhs = lhs.size();
   m.npars = as<CharacterVector>(mv["params"]).size();
   m.lhsNames.resize((size_t)lhs.size());
@@ -926,7 +928,9 @@ static bool odeSwapParLayoutOk(int slot, rx_solve *rx) {
   return odeSwapParLayoutMatch(std::vector<std::string>(m.parNames.begin(), m.parNames.end() - m.nPriv),
                                _odeReg[p.poolSlot].parNames);
 }
+const std::vector<std::string> &odeSwapStates(int slot) { return _odeReg[slot].stNames; }
 int odeSwapNPrivPars(int slot) { return odeSwapLoaded(slot) ? _odeReg[slot].nPriv : 0; }
+int odeSwapNSharedPars(int slot) { return odeSwapLoaded(slot) ? _odeReg[slot].npars - _odeReg[slot].nPriv : 0; }
 OdeSwapParScope::OdeSwapParScope(int slot, rx_solve *rx, rx_solving_options_ind *ind) {
   if (rx == NULL || ind == NULL || !odeSwapLoaded(slot) || _odeReg[slot].nPriv == 0) return;
   const OdeModelReg &m = _odeReg[slot];

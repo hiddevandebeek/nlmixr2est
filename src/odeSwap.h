@@ -222,6 +222,9 @@ SEXP odeSwapModelSEXP(int slot); // R_NilValue when unloaded
 // pool npars + k) for as long as it lives, and puts the subject's own slice back on every exit path.
 // A no-op for a slot without private parameters.
 int odeSwapNPrivPars(int slot);
+int odeSwapNSharedPars(int slot);   // the others, at the front
+// the names of the slot's integrated states, in order (a declared slot)
+const std::vector<std::string> &odeSwapStates(int slot);
 struct OdeSwapParScope {
   OdeSwapParScope(int slot, rx_solve *rx, rx_solving_options_ind *ind);
   ~OdeSwapParScope();

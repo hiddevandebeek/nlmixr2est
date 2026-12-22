@@ -3501,6 +3501,7 @@ static inline int likInner0ScopedRetry(rx_solving_options *op, rx_solving_option
 // subject, for the gradient's solve at the same (theta, eta, tolerance factor) to replay
 struct AdjKeepLast {
   bool on = false, reg = false;   // reg: the gradient's seed registrations are set (liblsoda's record)
+  bool lap = false;            // Laplace: the solve of the inner Hessian is kept (adjKeepLapMap), not the last inner one
   std::vector<double> theta;   // the structural thetas of this objective's inner phase
   std::vector<double> key;     // per subject: its etas, then the tolerance factor the kept solve ran with
   std::vector<char> have;      // a kept solve of this subject has its key
@@ -3522,14 +3523,14 @@ struct AdjKeepStashScope {
 // Only a solve that makes a small move from the subject's last one is kept: the final solve of an inner problem is a
 // polishing step (its move is ~1e-4 where the others are ~1e-2); the first solve of an objective is never kept
 static inline bool adjKeepWant(int id, const double *eta) {
-  if (!_akl.on || id < 0 || id >= (int)_akl.have.size() || _akl.nSolve[(size_t)id] == 0) return false;
+  if (!_akl.on || _akl.lap || id < 0 || id >= (int)_akl.have.size() || _akl.nSolve[(size_t)id] == 0) return false;
   double st = 0.0;
   for (int j = 0; j < op_focei.neta; ++j)
     st = std::max(st, fabs(eta[j] - _akl.lastEta[(size_t)id * (size_t)op_focei.neta + j]));
   return st < _akl.stepTol;
 }
 static void adjKeepNote(int id, const double *eta, rx_solving_options_ind *ind, bool stashed) {
-  if (!_akl.on || id < 0 || id >= (int)_akl.have.size()) return;
+  if (!_akl.on || (_akl.lap && !stashed) || id < 0 || id >= (int)_akl.have.size()) return;
   _akl.nSolve[(size_t)id]++;
   for (int j = 0; j < op_focei.neta; ++j) _akl.lastEta[(size_t)id * (size_t)op_focei.neta + j] = eta[j];
   if (!stashed) return;   // (the slot and its key stay those of the last kept solve)
@@ -4495,7 +4496,12 @@ static bool calcModelEtaHessian(double *eta, int id, focei_ind *fInd,
   setIndSolve(ind, -1);
   resetOpBadSolve(op);
   countSolve(spHess2);
-  odeSwapSolveInd(odeSlotHess2, _rxId);
+  const bool stash = _akl.on && _akl.lap && !conditional;
+  {
+    AdjKeepStashScope stashOn(stash);
+    odeSwapSolveInd(odeSlotHess2, _rxId);
+  }
+  adjKeepNote(_rxId, eta, ind, stash);
   if (odeSwapIndBadSolveSlot(op, ind, odeSlotHess2)) return false;
   iniSubjectE(_rxId, 1, ind, op, rx, rxHess2.update_inis);
   OdeSwapCmtScope _h2Cmt(odeSlotHess2, op, ind);   // pooled table -> hess2's basis
@@ -25201,12 +25207,57 @@ static bool adjKeepOptionOff() {
 }
 static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
-  if (!G.ok || !G.adjOn || G.isLL || G.adjMethod != 202) return false;
-  if (G.neta <= 0 || op_focei.covFdDirect) return false;
+  if (!G.ok || !G.adjOn || G.adjMethod != 202 || G.neta <= 0 || op_focei.covFdDirect) return false;
+  if (G.lapOn) return true;   // (adjKeepLapMap() decides)
+  if (G.isLL) return false;
   return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
 static void adjPairSetBlocks(const FoceiGradPooledSetup &G);
+// The Laplace adjoint: the objective's last solve of a subject is the one of its exact inner Hessian, at the final
+// etas, with the states (x, S = dx/deta, S2 = d2x/deta2).  The gradient's model (x, S, sigma = sum_kl W_kl S2_kl) is
+// linear in S2, so that solve's record contracted with W is the gradient's forward record.  map: how rxode2 makes the
+// states of the one from the other (rxode2AdjKeepCtl, what = 8); a second-order state the inner Hessian's model does
+// not have is identically zero there.  False: the two models do not match
+static bool adjKeepLapMap(const FoceiGradPooledSetup &G, int nBase, std::vector<int> &map) {
+  if (op_focei.predHess2Offset < 0 || op_focei.hess2LinCmt || !odeSwapLoaded(odeSlotHess2) ||
+      odeSwapHasEs(odeSlotHess2)) return false;
+  const std::vector<std::string> &from = odeSwapStates(odeSlotHess2), &to = odeSwapStates(odeSlotOuter);
+  if ((int)to.size() != nBase || odeSwapNPrivPars(odeSlotOuter) != G.neta * (G.neta + 1) / 2) return false;
+  std::map<std::string, int> at;
+  for (size_t i = 0; i < from.size(); ++i) at[from[i]] = (int)i;
+  auto by = [](int k) { return "_BY_ETA_" + std::to_string(k + 1) + "_"; };
+  std::vector<int> cp, tm;
+  std::map<std::string, std::string> tan;   // the gradient model's name of a tangent state -> the inner Hessian model's
+  for (const std::string &x : to)
+    for (int k = 0; k < G.neta; ++k)
+      tan["rx_as_" + x + "_ETA_" + std::to_string(k + 1) + "_"] = "rx__sens_" + x + by(k) + "__";
+  const int w0 = odeSwapNSharedPars(odeSlotOuter);   // the weights follow the shared parameters (OdeSwapParScope)
+  for (int i = 0; i < nBase; ++i) {
+    const std::string &nm = to[(size_t)i];
+    if (nm.compare(0, 6, "rx_sg_") != 0) {
+      auto t = tan.find(nm);
+      auto j = at.find(t == tan.end() ? nm : t->second);
+      if (j == at.end()) return false;
+      cp.insert(cp.end(), {i, j->second});
+      continue;
+    }
+    const std::string x = "rx__sens_" + nm.substr(6);
+    if (at.find(nm.substr(6)) == at.end()) return false;
+    for (int l = 0, c = 0; l < G.neta; ++l)
+      for (int k = 0; k <= l; ++k, ++c) {
+        auto j = at.find(x + by(k) + by(l) + "__");
+        if (j == at.end()) j = at.find(x + by(l) + by(k) + "__");
+        // (a term of factor 0 for a state that is not there: it still names the weight, no parameter of the kept solve)
+        tm.insert(tm.end(), {i, j == at.end() ? 0 : j->second, w0 + c, j == at.end() ? 0 : k == l ? 1 : 2});
+      }
+  }
+  if (tm.empty()) return false;
+  map = {(int)from.size(), nBase, (int)cp.size() / 2, (int)tm.size() / 4};
+  map.insert(map.end(), cp.begin(), cp.end());
+  map.insert(map.end(), tm.begin(), tm.end());
+  return true;
+}
 // the registrations of the gradient's solve, so that the kept record has the form that solve asks for
 static void adjKeepRegister(const FoceiGradPooledSetup &G) {
   nmAdjSeedKSet(adjKeepCbNone, NULL, G.neta + 1);
@@ -25222,7 +25273,10 @@ static void adjKeepBegin() {
   _akl.allow.clear();
   const FoceiGradPooledSetup &G = _gradPooled;
   int lay[ODESWAP_ADJ_LAY_N];
-  if (!adjKeepEligible(G) || !odeSwapAdjLay(odeSlotOuter, G.adjMethod, lay)) {
+  std::vector<int> map;
+  _akl.lap = G.lapOn;
+  if (!adjKeepEligible(G) || !odeSwapAdjLay(odeSlotOuter, G.adjMethod, lay) ||
+      (_akl.lap && !adjKeepLapMap(G, lay[1], map))) {
     if (nmAdjKeepCtl != NULL) nmAdjKeepCtl(4, -1, NULL);
     return;
   }
@@ -25238,6 +25292,10 @@ static void adjKeepBegin() {
   _akl.stepTol = TYPEOF(st) == REALSXP && Rf_length(st) == 1 ? REAL(st)[0] : 1e-3;
   _akl.theta.assign(op_focei.fullTheta, op_focei.fullTheta + op_focei.ntheta);
   nmAdjKeepCtl(0, nsub, NULL);
+  if (_akl.lap) {
+    if (nmAdjKeepCtl(8, 0, map.data()) != 0) return;   // (an rxode2 without the map: the gradient solves again)
+    lay[1] = map[0];   // the kept solve integrates the inner Hessian's states
+  }
   nmAdjKeepCtl(1, 0, lay);
   adjKeepRegister(G);
   _akl.on = true;
@@ -25322,20 +25380,21 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   if (!lay.on()) return 34;
   // rxode2's check of the reversal: with the tangent map a subject that needs it is verified (else it comes back
   // refused)
+  const bool keepOk = mode.kind == (_akl.lap ? adjLap : adjEta) && mode.lapW == nullptr;
   const bool chkOn = nmAdjCheckSet != NULL && nmAdjCheckStat != NULL && !G.adjChkTan.empty();
   if (chkOn) nmAdjCheckSet(G.adjChkTan.data(), G.adjChkPar.data(), (int)G.adjChkPar.size(), G.adjNbase);
   if (chkOn) {
     OuterTolTightScope tightOn(op_focei.adjTolTight[mode.kind == adjPop ? 1 : 0], nsub);
     const double fMin = adjChkMinFactor();
     op_focei.nAdjChkSolve += nsub;
-    if (mode.kind == adjEta) adjKeepAllow(thVals, ebes, nsub, neta);   // (a tightened factor does not match)
+    if (keepOk) adjKeepAllow(thVals, ebes, nsub, neta);   // (a tightened factor does not match)
     adjChkFirstFill(G, thVals, ebes, cores, op, nsub, neta, Es, pre, fMin, tightOn.tight, priv);
-    if (mode.kind == adjEta) adjKeepCount(nsub);
+    if (keepOk) adjKeepCount(nsub);
     adjChkLadder(G, thVals, ebes, cores, op, nsub, neta, Es, S, pre, ok, fMin, tightOn.tight, priv);
   } else {
-    if (mode.kind == adjEta) adjKeepAllow(thVals, ebes, nsub, neta);
+    if (keepOk) adjKeepAllow(thVals, ebes, nsub, neta);
     outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, ebes, G, cores, op, nsub, neta, Es, -1, &pre, nullptr, priv);
-    if (mode.kind == adjEta) adjKeepCount(nsub);
+    if (keepOk) adjKeepCount(nsub);
   }
   int n = 0;
   for (int i = 0; i < nsub; ++i) {
