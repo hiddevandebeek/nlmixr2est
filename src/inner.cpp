@@ -2983,6 +2983,19 @@ static inline bool nnOuterUsable() {
   return true;
 }
 
+// a finished covariance bar, for a covariance computed after the fit (rxProgress() does not
+// reset par_progress()'s 100 % latch, nmProgressStart() does)
+extern "C" SEXP _nlmixr2est_covProgressDone(void) {
+  clock_t t0 = clock();
+  bool inPlace = nmProgressInPlace();
+  nmProgressEnd(1, nmProgressStart(1, t0), t0, inPlace);
+  return R_NilValue;
+}
+
+extern "C" SEXP _nlmixr2est_hasNnOuterFn(void) {
+  return Rf_ScalarLogical(_nnOuterFn != NULL);
+}
+
 // Outer-problem NN training: hand the current per-observation prediction + state
 // matrix to the registered callback (nlmixr2nn) so it can step the network
 // weights.  Only on real objective evaluations (not gradient FD) and when the
@@ -15549,7 +15562,9 @@ struct EsShapeKeep {
 // the sweep Hessian is on (the default) and a fit with the sweep model: the full stage takes R from
 // the one sweep (finite-difference "r,s" sandwich shape), so the augmented solves are not run
 static bool covSweepTakesR(Environment e, std::string &rung) {
-  if (!op_focei.covFull || !foceiCovSweepAsked() || !foceiHessianSweepOn(foceiHessianView())) return false;
+  // "analytic" (observed information) is another estimator: only the option set explicitly replaces it
+  if (Rf_GetOption1(Rf_install("nlmixr2est.outerHessianSweep")) == R_NilValue) return false;
+  if (!op_focei.covFull || !foceiCovSweepAsked() || !foceiHessianSweepOn(_gradPooled)) return false;
   int slot = covAnalyticFallbackSlot(e, rung);
   if (slot == 0) return false;
   op_focei.covMethod = slot;

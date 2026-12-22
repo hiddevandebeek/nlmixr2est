@@ -42,6 +42,7 @@
   and `fast = FALSE` is unchanged.  `options(nlmixr2est.outerHessianSweep = FALSE)` restores the previous behaviour.
 - A Laplace, `t()`, `cauchy()` or `dnorm()` fit with `adjointGrad = TRUE` no longer generates its inner
   models a second time at the start of the fit.
+  A requested `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
 
 - `adjointGrad = TRUE` on a `linCmt()` model now serves reset, replace and multiply records, doses into any
   compartment, several doses at one time, `EVID = 2` / missing `DV` / `MDV = 1` records and steady-state doses
