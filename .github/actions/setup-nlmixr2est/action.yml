@@ -108,7 +108,7 @@ runs:
           nlmixr2/lotri
           nlmixr2/rxode2ll
           nlmixr2/rxode2lincmt
-          nlmixr2/rxode2
+          hiddevandebeek/rxode2@feat/sweep-ss-inf-fdep
           nlmixr2/PreciseSums
           nlmixr2/RcppTrust
           qs=?ignore
