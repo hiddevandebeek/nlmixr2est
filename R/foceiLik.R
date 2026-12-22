@@ -80,6 +80,7 @@
   .env$aqHi <- Inf
   .env$nEstOmega <- 0L
   .env$etaMat <- etaMat
+  .foceiEventEtaSet(.env)
   .env
 }
 

@@ -4888,22 +4888,9 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   ## the flags ARE the fallback switches, so an error still propagates.
   .scanErr <- tryCatch(
     {
-      for (.v in s$..eventVars) {
-        .vars <- as.character(get(.v, envir = s))
-        .vars <- rxode2::rxGetModel(paste0("rx_lhs=", rxode2::rxFromSE(.vars)))$params
-        for (.v2 in .vars) {
-          .reg <- rex::rex(start, "ETA[", capture(any_numbers), "]", end)
-          if (regexpr(.reg, .v2) != -1) {
-            .num <- as.numeric(sub(.reg, "\\1", .v2))
-            .eventEta[.num] <- 1L
-          }
-          .reg <- rex::rex(start, "THETA[", capture(any_numbers), "]", end)
-          if (regexpr(.reg, .v2) != -1) {
-            .num <- as.numeric(sub(.reg, "\\1", .v2))
-            .eventTheta[.num] <- 1L
-          }
-        }
-      }
+      .par <- .foceiEventParams(s, s$..eventVars)
+      .eventEta[.par$eta] <- 1L
+      .eventTheta[.par$theta] <- 1L
       NULL
     },
     error = function(e) e
@@ -4923,9 +4910,14 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     .eventTheta[] <- 0L
     .eventEtaAll[] <- NA_integer_
   }
+  .eventEtaLin <- NULL
   if (identical(.eventSens, "jump")) {
     .eventEta[] <- 0L
     .eventTheta[] <- 0L
+    ## linCmt() compartments have no jump sensitivity states: the etas the
+    ## closed form has no term for stay on the finite difference
+    .eventEtaLin <- .foceiLinCmtEventEta(s, ui)
+    .eventEta[.eventEtaLin$always] <- 1L
   }
   ## A delay() duration's parameters are finite-differenced in every mode (#1300)
   .delayLag <- .foceiDelayLagParams(s)
@@ -5124,6 +5116,8 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     eventEta = .eventEta,
     ## which etas enter a dosing expression, regardless of eventSens mode (#1016)
     eventEtaAll = .eventEtaAll,
+    ## etas that enter a dose of a linCmt() compartment, by what they need of the data
+    eventEtaLin = .eventEtaLin,
     ## an estimated parameter reaches a delay() duration (#1300)
     delayLag = length(.delayLag$eta) + length(.delayLag$theta) > 0L
     ## ,
@@ -5482,7 +5476,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 26: an mtime() declared after its use is hoisted above it, so the switch moves with it (#2290).
   ## Version 27: the models of a fit with a shared outer model write the constant pi as M_PI (no pi parameter).
   ## Version 28: a linCmt() ll() outer model leaves out the third-order block (dH/dX is differenced).
-  .cacheFormat <- 28L
+  ## Version 29: the bundle names the etas in a dose of a linCmt() compartment (eventEtaLin).
+  .cacheFormat <- 29L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -7201,6 +7196,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   ) {
     .ret$model$innerHess2 <- .ret$model$innerHess2Llik
   }
+  .foceiEventEtaSet(.ret)
   ## the model the C++ core registers as the inner slot: innerLlik when present
   ## (an ll() fit), else inner.  Installing another model's shape under the inner
   ## role lets the inner solves compact to a width its dydt overruns.

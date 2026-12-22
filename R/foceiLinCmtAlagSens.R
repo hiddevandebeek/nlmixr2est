@@ -291,3 +291,88 @@
   .dTdPred <- symengine::subs(.dTdPred, .ph, pred)
   lapply(extraPred, function(.e) .dTdPred * .e)
 }
+
+#' ETA and THETA numbers that some variables of a symengine environment depend on
+#' @param s symengine env
+#' @param vars variable names
+#' @return list(eta =, theta =) of integer numbers
+#' @noRd
+.foceiEventParams <- function(s, vars) {
+  .par <- unlist(lapply(vars, function(.v) {
+    .e <- as.character(get(.v, envir = s))
+    rxode2::rxGetModel(paste0("rx_lhs=", rxode2::rxFromSE(.e)))$params
+  }))
+  .num <- function(what) {
+    .reg <- paste0("^", what, "\\[([0-9]+)\\]$")
+    unique(as.integer(sub(.reg, "\\1", grep(.reg, .par, value = TRUE))))
+  }
+  list(eta = .num("ETA"), theta = .num("THETA"))
+}
+
+#' Dosing-modifier variables (`rx_<kind>_<compartment>_`) of the `linCmt()` compartments
+#' @param s symengine env
+#' @param ui rxode2 ui
+#' @param kind modifiers to keep
+#' @return character vector of variable names
+#' @noRd
+.foceiLinCmtEventVars <- function(s, ui, kind = c("f", "lag", "alag", "rate", "dur")) {
+  if (rxode2::.rxLinNcmt(ui)["numLin"] <= 0L) {
+    return(character(0))
+  }
+  .lin <- grep("^rx__sens_", rxode2::.rxLinCmt(ui), value = TRUE, invert = TRUE)
+  intersect(s$..eventVars, paste0("rx_", rep(kind, each = length(.lin)), "_", .lin, "_"))
+}
+
+#' ETAs in the dosing expressions of the `linCmt()` compartments, for `eventSens = "jump"`
+#'
+#' The jump sensitivities live in the sensitivity states of the ODE
+#' compartments, which a `linCmt()` compartment does not have.  The inner
+#' model has a closed-form term for `alag()` and `f()`
+#' (`.rxFoceiLinCmtEventPredExtra()`) and none for `rate()` and `dur()`, whose
+#' eta sensitivity came out 0.
+#' @param s symengine env
+#' @param ui rxode2 ui
+#' @return list of ETA numbers: `always` (`rate()`, `dur()`), `f`, `lag`
+#' @noRd
+.foceiLinCmtEventEta <- function(s, ui) {
+  .eta <- function(kind) .foceiEventParams(s, .foceiLinCmtEventVars(s, ui, kind))$eta
+  list(always = .eta(c("rate", "dur")), f = .eta("f"), lag = .eta(c("lag", "alag")))
+}
+
+#' Finite-difference flags of the inner model, completed with what the data need
+#'
+#' The closed-form `f()` term is `pred / F`, right for a bolus; an infusion
+#' given by its rate changes its length with `F`, not its height.  The
+#' `alag()` term is `NA` after a steady-state infusion.
+#' @param model focei model bundle
+#' @param evid translated event ids of the data (`$dataSav$EVID`)
+#' @return `model$eventEta`
+#' @noRd
+.foceiEventEtaData <- function(model, evid) {
+  .flag <- model$eventEta
+  .lin <- model$eventEtaLin
+  if (length(.lin$f) + length(.lin$lag) == 0L) {
+    return(.flag)
+  }
+  .dose <- unique(evid[evid >= 100])
+  .inf <- .dose[(.dose %/% 10000) %% 10 %in% c(1, 2, 6:9)]
+  if (length(.inf) > 0L) {
+    .flag[.lin$f] <- 1L
+  }
+  # 1: a plain dose, 30: compartment off, 50 to 70: phantom and transit records
+  if (!all(.inf %% 100 %in% c(1, 30, 50, 60, 70))) {
+    .flag[.lin$lag] <- 1L
+  }
+  .flag
+}
+
+#' Set the finite-difference flags of a fit environment's model for its data
+#' @param env fit environment with `$model` and `$dataSav`
+#' @return `env`, invisibly
+#' @noRd
+.foceiEventEtaSet <- function(env) {
+  if (!is.null(env$model$eventEtaLin)) {
+    env$model$eventEta <- .foceiEventEtaData(env$model, env$dataSav$EVID)
+  }
+  invisible(env)
+}

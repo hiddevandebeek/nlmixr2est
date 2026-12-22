@@ -599,10 +599,12 @@ attr(rxUiGet.nlmParams, "rstudio") <- "params()"
 #' Flag the THETAs that dosing parameters (alag/F/rate/dur) depend on
 #'
 #' @param s symengine environment
-#' @param flag when `FALSE`, return all zeros
+#' @param flag when `FALSE`, only the dosing parameters of the `linCmt()`
+#'   compartments count: these have no jump sensitivity states
+#' @param ui rxode2 ui, needed with `flag = FALSE`
 #' @return 0/1 integer vector, one element per THETA
 #' @noRd
-.nlmFamilyEventTheta <- function(s, flag = TRUE) {
+.nlmFamilyEventTheta <- function(s, flag = TRUE, ui = NULL) {
   if (exists("..maxTheta", s)) {
     .eventTheta <- rep(0L, s$..maxTheta)
   } else {
@@ -611,20 +613,8 @@ attr(rxUiGet.nlmParams, "rstudio") <- "params()"
   ## a delay() duration's thetas are finite-differenced in every mode (#1300)
   .dl <- .foceiDelayLagParams(s)$theta
   .eventTheta[.dl[.dl <= length(.eventTheta)]] <- 1L
-  if (!flag) {
-    return(.eventTheta)
-  }
-  for (.v in s$..eventVars) {
-    .vars <- as.character(get(.v, envir = s))
-    .vars <- rxode2::rxGetModel(paste0("rx_lhs=", rxode2::rxFromSE(.vars)))$params
-    for (.v2 in .vars) {
-      .reg <- rex::rex(start, "THETA[", capture(any_numbers), "]", end)
-      if (regexpr(.reg, .v2) != -1) {
-        .num <- as.numeric(sub(.reg, "\\1", .v2))
-        .eventTheta[.num] <- 1L
-      }
-    }
-  }
+  .vars <- if (flag) s$..eventVars else .foceiLinCmtEventVars(s, ui)
+  .eventTheta[.foceiEventParams(s, .vars)$theta] <- 1L
   .eventTheta
 }
 
@@ -1093,9 +1083,11 @@ attr(rxUiGet.nlmEnv, "rstudio") <- emptyenv()
   )
   .s$..outer <- NULL
   ## eventTheta flags dosing-parameter (alag/F/rate/dur) THETAs, whose gradient
-  ## is then taken by finite differences.  Under eventSens="jump" none are
-  ## flagged: rxode2 injects the jump sensitivities analytically.
-  .s$.eventTheta <- .nlmFamilyEventTheta(.s, !identical(rxode2::rxGetControl(x[[1]], "eventSens", "jump"), "jump"))
+  ## is then taken by finite differences.  Under eventSens="jump" rxode2 injects
+  ## the jump sensitivities of the ODE compartments analytically; only those of
+  ## a linCmt() compartment are flagged.
+  .jump <- identical(rxode2::rxGetControl(x[[1]], "eventSens", "jump"), "jump")
+  .s$.eventTheta <- .nlmFamilyEventTheta(.s, !.jump, x[[1]])
   ## A lagged calculated variable the analytic sensitivities cannot follow
   ## (.nlmFamilyLagFd()): finite-difference every theta
   if (length(.foceiLagDefs(.s)) > 0L && .nlmFamilyLagFd(.s)) {
