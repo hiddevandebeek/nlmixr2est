@@ -781,6 +781,7 @@ struct focei_options {
   // those that failed it and were re-solved at a tighter tolerance (and then verified), and those left to the
   // per-subject finite difference
   int nAdjChkNeed = 0, nAdjChkVerified = 0, nAdjChkRetight = 0, nAdjChkFailed = 0;
+  int nAdjChkHess = 0;   // of nAdjChkNeed: flagged by the asymmetry of the Hessian quadratures
   // subject solves started tighter than the fit's tolerance (a past check needed it), and per subject the factor that
   // tightening is (eta-hat and eta = 0 solves; OuterTolScope applies it on top of outerTolFactorPer in an adjoint pass)
   int nAdjChkSticky = 0;
@@ -14313,6 +14314,7 @@ Environment foceiOuter(Environment e){
   op_focei.lapKink=0;
   op_focei.nLapHRecalc=0;
   op_focei.nAdjChkNeed=0; op_focei.nAdjChkVerified=0; op_focei.nAdjChkRetight=0; op_focei.nAdjChkFailed=0;
+  op_focei.nAdjChkHess=0;
   op_focei.nAdjChkSticky=0; op_focei.adjTolTight[0].clear(); op_focei.adjTolTight[1].clear();
   op_focei.nAdjChkSolve=0; op_focei.nAdjChkResolve=0;
   op_focei.adjChkFailedIds.clear(); op_focei.outerFdFitTol=0;
@@ -16998,7 +17000,8 @@ static void foceiFinalizeAdjCounts(Environment e) {
     _["failed"] = op_focei.nAdjChkFailed,
     _["sticky"] = op_focei.nAdjChkSticky,
     _["solves"] = op_focei.nAdjChkSolve,
-    _["resolves"] = op_focei.nAdjChkResolve);
+    _["resolves"] = op_focei.nAdjChkResolve,
+    _["hess"] = op_focei.nAdjChkHess);
   if (op_focei.nAdjChkNeed > 0) {
     // said once per fit, in subject gradients over all its gradient evaluations
     Rcpp::message(Rcpp::CharacterVector::create(
@@ -22492,6 +22495,7 @@ struct AdjSub {
   arma::uvec floored;
   std::vector<double> out;   // the swept thetas' quadratures
   arma::vec lam;             // objective Lagrangian multiplier H^-1 u = mu - 2 H^-1 G (FOCEI)
+  bool hBad = false;         // the Hessian quadratures are not symmetric: the solve did not resolve them
   FoceiAdj K;
   // the Laplace adjoint (adjLap, see lapCb0)
   arma::mat Q, Hi;
@@ -22529,6 +22533,7 @@ struct AdjCtx {
   std::vector<AdjSub> *S;
   std::vector<int> *ok;
   AdjMode mode;
+  bool hChk = false;           // the reversal check's ladder is on: an asymmetric H is flagged for it
 };
 // the last seeded solve of FOCE's Newton iteration: a subject that did not move afterwards (its eta is `eta`)
 // keeps its read-back and adjoint pieces, so the gradient needs no solve of its own
@@ -23727,6 +23732,14 @@ static std::vector<int> adjChkReadStat(int nsub, const std::vector<std::pair<int
   }
   return cur;
 }
+// a subject whose Hessian quadratures were not symmetric failed the check like one rxode2 flagged (counted at the
+// first attempt when rxode2's own check had not already failed it)
+static void adjChkHessFlag(const std::vector<AdjSub> &S, std::vector<int> &st, bool first) {
+  for (size_t i = 0; i < st.size(); ++i) if (S[i].hBad) {
+    if (first && st[i] != 2) op_focei.nAdjChkHess++;
+    st[i] = 2;
+  }
+}
 // take a re-solve's statuses for the re-solved subjects, counting those it fixed
 static void adjChkUpdateStat(const std::vector<int> &cur, const std::vector<char> &redo,
                              const std::vector<int> &ok, std::vector<int> &st) {
@@ -23807,12 +23820,15 @@ static void adjChkLadder(const FoceiGradPooledSetup &G, const std::vector<double
   const bool lap = priv != nullptr;
   const std::vector<std::pair<int, int> > force = adjChkForce();
   std::vector<int> st = adjChkReadStat(nsub, force, nullptr, ok);
+  adjChkHessFlag(S, st, true);
   adjChkCountFirst(nsub, ok, st, lap);
   std::vector<char> redo((size_t)nsub, 0);
   for (int k; (k = adjChkStepRedo(st, fMin, redo, ok, pre, S, Es, tight, lap)) > 0;) {
     op_focei.nAdjChkResolve += k;
     outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, ebes, G, cores, op, nsub, neta, Es, -1, &pre, &redo, priv);
-    adjChkUpdateStat(adjChkReadStat(nsub, force, &redo, ok), redo, ok, st);
+    std::vector<int> cur = adjChkReadStat(nsub, force, &redo, ok);
+    adjChkHessFlag(S, cur, false);
+    adjChkUpdateStat(cur, redo, ok, st);
   }
   adjChkMarkFailed(nsub, st, ok);
   for (int i = 0; i < nsub; ++i) if (st[(size_t)i] == 2 || st[(size_t)i] == 3) tight[(size_t)i] = 1.0;
@@ -24965,6 +24981,29 @@ static void adjCbLam(const arma::mat &H, const arma::vec &ehat, const arma::mat 
   arma::vec x;
   if (Gs.is_finite() && arma::solve(x, H, Gs) && x.is_finite()) S.lam = S.K.mu - 2.0 * x;
 }
+// The exact Hessian of the objective is symmetric, and so is its quadrature to the solve's tolerance.  The reversal
+// check of rxode2 covers the first derivatives (d x / d eta) only; the second-order quadratures of a stiff mode can go
+// wrong where it passes (one subject's H off-diagonal 25.7 against 2.33, the other subjects' within 1e-3).  The
+// asymmetry relative to the largest entry, above 3 rtol (the solve's own, floor 1e-6), flags the subject.  The others
+// of this model stay at 0.01 to 0.5 rtol; one at 5 rtol left the gradient 4e-5 off the forward one (rtol 6e-6).
+// The rtol is the subject's own: the solve's times its sticky tolerance factor.
+static bool adjHessAsymmetric(const arma::mat &H, int cSub) {
+  double a0 = NA_REAL, r0 = NA_REAL;
+  rxGetSolveAtolRtol(&a0, &r0);
+  rx_solving_options_ind *ind = getSolvingOptionsInd(rx, cSub);
+  const double tf = ind == NULL ? 1.0 : getIndTolFactor(ind);
+  const double thr = std::max(3.0 * (R_FINITE(r0) ? r0 : 1e-5) * (R_FINITE(tf) && tf > 0.0 ? tf : 1.0), 1e-6);
+  const double sc = arma::abs(H).max();
+  return !(arma::abs(H - H.t()).max() <= thr * sc);
+}
+// H symmetrized (not for foce+: its score Jacobian is not symmetric); false: flagged for a tighter solve (only with
+// the check's ladder on; without it H is symmetrized as before)
+static bool adjHessSymmetrize(arma::mat &H, bool live, bool chk, int cSub, AdjSub &S) {
+  if (live || !H.is_finite()) return true;
+  if (chk && adjHessAsymmetric(H, cSub)) { S.hBad = true; return false; }
+  H = 0.5 * (H + H.t());
+  return true;
+}
 // adjEta read: the exact Hessian H, the mode's sensitivity mu and the swept thetas from the sets' quadratures
 static void adjCbReadEta(int cSub, int nSet, int neta, int nAdj, int np, const double *grad, const AdjCtx &X,
                          AdjSub &S, int &ok) {
@@ -24974,7 +25013,7 @@ static void adjCbReadEta(int cSub, int nSet, int neta, int nAdj, int np, const d
   for (int k = 0; k < nSet; ++k)
     for (int p = 0; p < np; ++p) Q(k, p) = grad[(size_t)k * np + p];
   arma::mat H = *X.Oi + Q.submat(0, nAdj, neta - 1, nAdj + neta - 1);
-  if (!M.live) H = 0.5 * (H + H.t());
+  if (!adjHessSymmetrize(H, M.live, X.hChk, cSub, S)) return;
   if (!H.is_finite()) return;
   S.C = H;   // the exact Hessian (a FOCE Newton iteration reads it)
   if (M.foce && !M.live) { S.Ra = E.a.each_col() % S.K.rfR; S.Ra.rows(S.floored).zeros(); }
@@ -25059,6 +25098,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   // rxode2's check of the reversal: with the tangent map a subject that needs it is verified (else it comes back
   // refused)
   const bool chkOn = nmAdjCheckSet != NULL && nmAdjCheckStat != NULL && !G.adjChkTan.empty();
+  X.hChk = chkOn;
   if (chkOn) nmAdjCheckSet(G.adjChkTan.data(), G.adjChkPar.data(), (int)G.adjChkPar.size(), G.adjNbase);
   if (chkOn) {
     OuterTolTightScope tightOn(op_focei.adjTolTight[mode.kind == adjPop ? 1 : 0], nsub);
