@@ -21,9 +21,19 @@
 - A repeated `nlmixr2ObjGrad()` call (and other refits of the same model) reuses the gradient
   models built on request instead of building them again, which about halves the time per call of
   a Laplace fit with `adjointGrad = TRUE`.
+- User-visible change: the default covariance of a `fast = FALSE` FOCEi/FOCE fit (`covMethod = "r,s"`, `"r"`, `"s"`)
+  now comes from the exact route instead of the finite-difference stencil, whose SEs were off by up to 9 percent
+  (warfarin omega) against a tight Richardson reference; the exact route is within 0.06 percent.  The fit's own
+  stencil step is left out; after the fit the covariance is computed at the converged estimates on the analytic
+  gradient model (the exact sweep Hessian where it serves, else the central difference of the exact gradient).  A
+  model it does not cover (`covFull = FALSE`, a model the gradient model declines, Laplace until its sweep Hessian
+  serves it) gets the stencil afterwards and says why in one message (`fit$env$covExactNote`).  `foceiControl(covExact
+  = FALSE)` restores the previous behaviour.  The gradient model is compiled once per model, which adds a few seconds
+  to a small model and saves the stencil time (warfarin fit 26 to 22 s).
+
 - User-visible change: with `fast = TRUE` and the default `outerOpt = "trust"`, `outerTrustHessian = "auto"` now
   uses the exact outer Hessian from one backward sweep (it was the damped-BFGS update) when the installed rxode2 has
-  the sweep engine and the model is one it serves (liblsoda, no steady-state doses, no replace/multiply records, ...).
+  the sweep engine and the model is one it serves (liblsoda, no steady-state doses, no replace records, multiply records only on compartments whose bioavailability and lag time read no direction, ...).
   The covariance step then takes R from the same sweep.  A fit the sweep cannot serve keeps the BFGS update, as before,
   and `fast = FALSE` is unchanged.  `options(nlmixr2est.outerHessianSweep = FALSE)` restores the previous behaviour.
 

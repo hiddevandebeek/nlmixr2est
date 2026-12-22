@@ -8131,6 +8131,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .control$covMethod <- 1L
   }
   .control <- .foceiEtaPriorWeightControl(.ui, .control, noOuter = noOuter)
+  .control <- .foceiExactCovDefer(.control, type, noOuter = noOuter)
   assign("control", .control, envir = .ui)
 }
 
