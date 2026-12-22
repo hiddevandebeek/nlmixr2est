@@ -256,6 +256,9 @@
   already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
+- The warning that a mixed `linCmt()` + ODE model is solved as ODEs no longer says this is slower: in timed
+  FOCEi and Laplace fits the ODE form was the faster one.  Estimates and objective are unchanged.
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
