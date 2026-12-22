@@ -2,6 +2,10 @@
 
 ## New features
 
+- The Laplace adjoint gradient (`adjointGrad = TRUE`, `liblsoda`) replays the objective's last solve of the inner Hessian,
+  contracted with the weights of the log-determinant, instead of solving each subject forward again.  Needs an rxode2
+  whose `rxode2AdjKeepCtl` takes `what = 8`; the gradient agrees to the solver's tolerance.
+
 - `adjointGrad = TRUE` (FOCE/FOCEi, `liblsoda`) compiles one model for the inner solves and the gradient, and the
   gradient replays the last inner solve's recorded steps instead of solving each subject again.  Needs an rxode2 with
   `rxode2AdjKeepCtl`; `options(nlmixr2est.adjKeepLast = FALSE)` solves again, with the same gradient.
