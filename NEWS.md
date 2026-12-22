@@ -43,6 +43,9 @@
 - A Laplace, `t()`, `cauchy()` or `dnorm()` fit with `adjointGrad = TRUE` no longer generates its inner
   models a second time at the start of the fit.
 
+- `adjointGrad = TRUE` on a `linCmt()` model now serves reset, replace and multiply records, doses into any
+  compartment, several doses at one time, `EVID = 2` / missing `DV` / `MDV = 1` records and steady-state doses
+  (`SS = 1` and `2`, without a lag).
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.

@@ -332,7 +332,7 @@ extern "C" {
     {"adjKeepCtl", nmSlotAdjKeepCtl, "rxode2AdjKeepCtl", (DL_FUNC *) &nmAdjKeepCtl},
     // remove with test-dependency-workarounds.R's slot-146 block
     {"peerSolvable", 146, "rxPeerSolvable", (DL_FUNC *) &nmPeerSolvable},
-    {"linCmtAdjSet", 149, "rxode2LinCmtAdjSet", (DL_FUNC *) &nmLinCmtAdjSet},
+    {"linCmtAdjSet", 149, "rxode2LinCmtAdjArm", (DL_FUNC *) &nmLinCmtAdjSet},
   };
   static const int rxode2OptionalN =
     (int)(sizeof(rxode2OptionalSlots) / sizeof(rxode2OptionalSlots[0]));
@@ -2009,7 +2009,9 @@ static inline bool muPrintActive() {
 
 static void releaseCovSolveArgs_(); // defined with covSolveArgs_ below; teardown backstop
 
+static void adjLinBuffersFree();
 extern "C" void rxOptionsFreeFocei() {
+  adjLinBuffersFree();
   // Single owner for the persistent neq pin.  This runs at the start of
   // foceiSetup_ and at every teardown, so a fit cannot leave a pin behind for
   // the next one -- which is what happened when only the impmap driver cleared
@@ -9939,6 +9941,7 @@ struct OuterCols {
   // (slot-major, then the pairs i <= j in column order) and the A-level first-order lane value g
   std::vector<int> lcSlot, lcD, lcD2, lcUsed, lcRf, lcRff, lcRfs;   // dR/df, d2R/df2, d2R/df dsigma (R a function of f only)
   int lcNEta = 0, lcNcmt = 0, lcOral = 0;
+  bool lcOn = false;   // the adjoint gradient runs this sweep (adjCbLin), not the ODE companion
 };
 
 struct FoceiGradPooledSetup : OuterCols {
@@ -10000,7 +10003,6 @@ struct FoceiGradPooledSetup : OuterCols {
   // companion of the expansion (its entries and second-derivative block, which hold the output gradients)
   // and the solver code the engine runs.  The engine forms the covers and explicit terms from output seeds.
   bool adjOn = false;
-  bool lcOn = false;   // adjOn through the linCmt() costate sweep (adjCbLin), not the ODE companion
   std::vector<int> adjType, adjSrc, adjScale, adjJacRow, adjJacCol, adjJacVal, adjH2, adjH2Dim;
   std::vector<int> adjChkTan, adjChkPar;   // rxode2's reversal check: the tangent map (empty: not given)
   std::vector<int> hsBlk;    // the one-sweep Hessian's base states: the same blocks
@@ -22426,6 +22428,12 @@ static bool outerETransClamped(const VaeOuterE &E, int nobs) {
   return false;
 }
 
+// the outputs of a record; false on a dose row: its solve advanced, it has no output (and the slots of a costate
+// linCmt() model carry nothing to the next record, so the model is not run there)
+static inline bool outerRowLhs(const OuterCols &C, rxSolveF &fns, int id, double t, double *A, bool obs, double *lhs) {
+  if (obs || !C.lcOn) odeLhs(fns, id, t, A, lhs);
+  return obs;
+}
 // Read a solved subject's observation rows into E (sized by outerAllocE) and judge the
 // values read; `extra`, when given, also sees each observation's lhs row.  Shared by
 // outerSolveFill and the adjoint seed callback.
@@ -22445,8 +22453,7 @@ static bool outerReadE(int slot, rx_solve *rx, rx_solving_options *op, rx_solvin
     int kk = getIndIx(ind, q);
     double curT = getTime(kk, ind);
     lhsWalkRecord(ind, q, lhsWalk);
-    odeLhs(*fns, _rxId, curT, getOpIndSolve(op, ind, q), lhs);
-    if (getIndEvid(ind, kk) != 0) continue;   // dose rows: solve advanced, no output
+    if (!outerRowLhs(C, *fns, _rxId, curT, getOpIndSolve(op, ind, q), getIndEvid(ind, kk) == 0, lhs)) continue;
     if (ko == 0) {
       E.cs.set_size(C.cs.size());
       for (size_t c = 0; c < C.cs.size(); ++c) E.cs[c] = lhs[C.cs[c]];
@@ -23084,6 +23091,30 @@ struct AdjMode {
   // Hn^-1 / 2 from the objective's Hessian at these etas (the AGQ contraction and its node solves)
   int lapSets = 7;
   const arma::mat *lapW = nullptr;
+};
+// The per-subject buffers of the linCmt() costate route, kept between the gradients of a fit (the subjects and their
+// sizes stay the same, so nothing is allocated again); rxOptionsFreeFocei() frees them.  Every solve fills what it
+// reads.
+static std::vector<VaeOuterE> _adjLinEs;
+static std::vector<AdjSub> _adjLinS;
+static void adjLinBuffersFree() {
+  std::vector<VaeOuterE>().swap(_adjLinEs);
+  std::vector<AdjSub>().swap(_adjLinS);
+}
+static void adjSubReset(const FoceiGradPooledSetup &G, int nsub, std::vector<AdjSub> &S) {
+  if (!G.lcOn) S.clear();
+  S.resize((size_t)nsub);
+}
+struct AdjLinBuffers {   // lends them to one gradient
+  const bool on;
+  std::vector<VaeOuterE> &Es;
+  std::vector<AdjSub> &S;
+  AdjLinBuffers(bool on_, std::vector<VaeOuterE> &Es_, std::vector<AdjSub> &S_) : on(on_), Es(Es_), S(S_) {
+    if (!on) return;
+    Es.swap(_adjLinEs); S.swap(_adjLinS);
+    for (VaeOuterE &E : Es) { E.ok = E.fNegInf = false; E.nobs = 0; }
+  }
+  ~AdjLinBuffers() { if (on) { Es.swap(_adjLinEs); S.swap(_adjLinS); } }
 };
 struct AdjCtx {
   const FoceiGradPooledSetup *G;
@@ -23760,6 +23791,20 @@ static rx_solving_options *innerEtaPolishGate(const FoceiGradPooledSetup &G, boo
   return op;
 }
 
+// The eta = 0 solve of every subject, FOCE's frozen R: its R and dR/deta.  A linCmt() model of the adjoint route has
+// 0 in its first-order columns, so it is solved with the callback armed, which fills them from the tape.
+static void foceE0Solve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &Oi,
+                        int cores, rx_solving_options *op, int nsub, int neta, std::vector<VaeOuterE> &E0s) {
+  const arma::mat zeroEta((unsigned int)nsub, (unsigned int)neta, arma::fill::zeros);
+  E0s.resize((size_t)nsub);
+  if (!G.lcOn) {
+    outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, zeroEta, G, cores, op, nsub, neta, E0s);
+    return;
+  }
+  std::vector<AdjSub> S;
+  adjSolve(G, thVals, zeroEta, Oi, cores, op, nsub, neta, E0s, S, AdjMode{adjPop, true});
+}
+
 // FOCE "nonmem": the eta = 0 solve, shared by the warm Newton and the polish at one point
 static std::vector<VaeOuterE> _nwE0s;
 static void foceE0Fill(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, int cores,
@@ -23781,7 +23826,7 @@ static void innerEtaPolishFoce(const FoceiGradPooledSetup &G, const std::vector<
                                rx_solving_options *op, int nsub, int neta,
                                const std::vector<char> &rest, int nRest, bool needE0,
                                InnerPolishState &P, arma::mat &etaHat) {
-  if (needE0 && !_nwE0Ok) foceE0Fill(G, thVals, cores, op, nsub, neta, P.E0s);
+  if (needE0 && !_nwE0Ok) foceE0Solve(G, thVals, Oi, cores, op, nsub, neta, P.E0s);
   if (needE0) innerPolishMarkE0(P, nsub);
   if (nRest <= 0) return;
   std::vector<char> sk = P.foceSkip;   // the warm-converged subjects are not polished again
@@ -25655,7 +25700,10 @@ static void adjReadBackLcRow(const FoceiGradPooledSetup &G, int ko, int nobs, co
     for (size_t p = 0; p < G.lcD2.size(); ++p) S.lcD2[p] = l[G.lcD2[p]];
   }
   for (size_t p = 0; p < nSg; ++p) S.lcRfs[(size_t)ko * nSg + p] = l[G.lcRfs[p]];
-  if (!G.lcRf.empty()) { S.lcRf[(size_t)ko] = l[G.lcRf[0]]; S.lcRff[(size_t)ko] = l[G.lcRff[0]]; }
+  if (G.lcRf.empty()) return;
+  const bool flat = l[G.rvarf] < foceiRFloor;   // a floored R is constant (its d2R/df2 may be Inf at f = 0)
+  S.lcRf[(size_t)ko] = flat ? 0.0 : l[G.lcRf[0]];
+  S.lcRff[(size_t)ko] = flat ? 0.0 : l[G.lcRff[0]];
 }
 // A subject the engine refuses or fails keeps ok = 0.
 // The subject's read-back: E as outerSolveFill reads it, the covariate-scale columns, the raw R and the
@@ -25668,7 +25716,9 @@ static bool adjReadBack(int cSub, int nobs, const AdjCtx &X, AdjSub &S) {
   outerAllocE(E, G, nobs, G.neta);
   E.nobs = nobs;
   S.rawR.zeros(nobs); S.csVal.zeros(G.adjScale.size());
-  std::vector<double> lhs((size_t)std::max(op_focei.vaeOuterNlhs, odeSwapNlhs(odeSlotOuter)));
+  static thread_local std::vector<double> lhsWork;
+  std::vector<double> &lhs = lhsWork;
+  lhs.assign((size_t)std::max(op_focei.vaeOuterNlhs, odeSwapNlhs(odeSlotOuter)), 0.0);
   const size_t nSl = G.lcUsed.size();
   if (nSl) adjReadBackAllocLc(G, nobs, S);
   std::function<void(int, const double *)> grab = [&](int ko, const double *l) {
@@ -25952,15 +26002,37 @@ typedef struct {   // rxode2lincmt's linCmtAdjObsArgs (linCmtAdjApi.h)
   double *H, *p;
   int why;
 } lcAdjObsArgs;
+// rxode2lincmt's LINCMT_ADJ_OBS_LAYOUT for this struct; its entry linCmtAdjObsLayout gives the installed one
+static const int lcAdjObsLayout = 1000 + (int)sizeof(lcAdjObsArgs);
+static int lcAdjObsLayoutInstalled(void) {
+  return ((int (*)(void))R_GetCCallable("rxode2lincmt", "linCmtAdjObsLayout"))();
+}
+static void lcAdjObsLayoutCheck(void) {
+  if (lcAdjObsLayoutInstalled() != lcAdjObsLayout)
+    Rcpp::stop("the linCmt() costate sweep of the installed rxode2lincmt has another layout: "
+               "reinstall rxode2lincmt and nlmixr2est");
+}
+extern "C" SEXP _nlmixr2est_lincmtLayout(void) {   // c(installed, needed)
+  SEXP ret = PROTECT(Rf_allocVector(INTSXP, 2));
+  INTEGER(ret)[0] = lcAdjObsLayoutInstalled();
+  INTEGER(ret)[1] = lcAdjObsLayout;
+  UNPROTECT(1);
+  return ret;
+}
 typedef int (*lcAdjObs_t)(rx_solving_options_ind *ind, lcAdjObsArgs *a);
 static lcAdjObs_t lcAdjObsFn = NULL;
 typedef void (*lcAdjValue_t)(int on);
 static lcAdjValue_t lcAdjValueFn = NULL;
 
+struct AdjLinWork {   // buffers of one thread, kept between subjects
+  std::vector<int> obsRow, lane;
+  std::vector<double> th, H, p, kap, gw, aw, wC, b, gb;
+};
 struct AdjLin {   // one subject's call
   const AdjCtx &X;
   AdjSub &S;
   VaeOuterE &E;
+  AdjLinWork &W;
   int cSub, nobs, q, m, vp;   // observations, etas, slots, the central volume's place among them
   double v;
   arma::mat Q;                 // the sets' values, (q + 1) x q
@@ -26003,7 +26075,8 @@ static void adjLinGb(const AdjLin &L, const double *g, const double *b, double *
 static void adjLinRows(AdjLin &L, const double *g, double *w) {
   const FoceiAdj &K = L.S.K;
   const bool foce = L.X.mode.foce, live = L.X.mode.live;
-  std::vector<double> kap((size_t)L.nobs), gw((size_t)L.m), aw((size_t)L.q, 0.0);
+  std::vector<double> &kap = L.W.kap, &gw = L.W.gw, &aw = L.W.aw;
+  kap.resize((size_t)L.nobs); gw.resize((size_t)L.m); aw.assign((size_t)L.q, 0.0);
   for (int o = 0; o < L.nobs; ++o) kap[(size_t)o] = foce && !live ? 0.0 : 1.0;   // 1: R's seeds are on
   for (arma::uword o : L.S.floored) kap[o] = 0.0;
   for (int o = 0; o < L.nobs; ++o) {
@@ -26031,7 +26104,8 @@ static void adjLinRows(AdjLin &L, const double *g, double *w) {
 static void adjLinGrad(AdjLin &L, const double *g, double *wA) {
   const int q = L.q, m = L.m, nobs = L.nobs;
   const arma::mat &A = L.S.K.seedA;
-  std::vector<double> wC(A.colptr(0), A.colptr(0) + nobs), ba((size_t)nobs, 0.0), b((size_t)nobs), gb((size_t)m);
+  std::vector<double> &wC = L.W.wC, &b = L.W.b, &gb = L.W.gb;
+  wC.assign(A.colptr(0), A.colptr(0) + nobs); b.resize((size_t)nobs); gb.resize((size_t)m);
   for (int o = 0; o < nobs; ++o) wC[(size_t)o] += A(o, 1) * L.S.lcRf[(size_t)o];
   double bva = 0.0;
   for (int l = 0; l < q; ++l) {
@@ -26082,14 +26156,18 @@ static int adjCbLinRun(rx_solving_options_ind *ind, int cSub, const AdjCtx &X) {
   AdjSub &S = (*X.S)[(size_t)cSub];
   int &ok = (*X.ok)[(size_t)cSub];
   ok = 0;
-  std::vector<int> obsRow, lane;
+  static thread_local AdjLinWork work;
+  AdjLinWork &W = work;   // one look-up of the thread's own
+  std::vector<int> &obsRow = W.obsRow, &lane = W.lane;
+  obsRow.clear(); lane.clear();
   for (int i = 0; i < ind->n_all_times; ++i) {
     const int raw = ind->ix[i];
     if ((raw >= 0 ? ind->evid[raw] : ind->extraDoseEvid[-1 - raw]) == 0) obsRow.push_back(i);
   }
   const int nobs = (int)obsRow.size(), q = G.neta, m = (int)G.lcUsed.size();
   if (nobs == 0 || !adjReadBack(cSub, nobs, X, S)) return 0;
-  std::vector<double> th((size_t)(2 * G.lcNcmt + G.lcOral), 0.0), H((size_t)m * m), p((size_t)m);
+  std::vector<double> &th = W.th, &H = W.H, &p = W.p;
+  th.assign((size_t)(2 * G.lcNcmt + G.lcOral), 0.0); H.resize((size_t)m * m); p.resize((size_t)m);
   int vp = -1;
   for (int s = 0; s < m; ++s) {
     const int k = G.lcUsed[(size_t)s];
@@ -26098,7 +26176,7 @@ static int adjCbLinRun(rx_solving_options_ind *ind, int cSub, const AdjCtx &X) {
     if (k == 2) vp = s;
   }
   if (vp < 0) return 0;
-  AdjLin L = {X, S, (*X.Es)[(size_t)cSub], cSub, nobs, q, m, vp, S.lcSlot[(size_t)vp],
+  AdjLin L = {X, S, (*X.Es)[(size_t)cSub], W, cSub, nobs, q, m, vp, S.lcSlot[(size_t)vp],
               arma::mat(q + 1, q, arma::fill::zeros)};
   lcAdjObsArgs a = {G.lcNcmt, G.lcOral, 1, th.data(), m, lane.data(), nobs, obsRow.data(), adjLinSeed, &L,
                     H.data(), p.data(), 0};
@@ -26135,7 +26213,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   op_focei.nAdjSolve++;
   // a trust fit on the sweep has no adjoint companion; a linCmt() fit needs none
   if (G.adjJacFn == nullptr && !G.lcOn) return 35;
-  S.assign((size_t)nsub, AdjSub());
+  adjSubReset(G, nsub, S);
   std::vector<char> pre((size_t)nsub, 0);
   std::vector<int> ok((size_t)nsub, 0);
   AdjCtx X{&G, &ebes, &Oi, op, &Es, &pre, &S, &ok, mode};
@@ -26149,6 +26227,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   } reg;
   if (G.lcOn) {   // pure linCmt(): the forward outer model is solved with the tape on, adjCbLin sweeps it
     // (the model's first-order columns are 0, so the rows are solved for their amounts only)
+    lcAdjObsLayoutCheck();
     lcAdjValueFn = (lcAdjValue_t)R_GetCCallable("rxode2lincmt", "linCmtAdjValueOnly");
     struct LcReg { ~LcReg() { nmLinCmtAdjSet(NULL, NULL); lcAdjValueFn(0); } } lcReg;
     lcAdjObsFn = (lcAdjObs_t)R_GetCCallable("rxode2lincmt", "linCmtAdjObs");   // here: the main thread
@@ -26640,9 +26719,7 @@ static bool gradPooledCore(const FoceiGradPooledSetup &G,
     if (!anyOk) { op_focei.nDeclineNewton++; return declineHere(10); }
   } else {
     if (needE0) {
-      E0s.resize((size_t)nsub);
-      arma::mat zeroEta((unsigned int)nsub, (unsigned int)neta, arma::fill::zeros);
-      outerSolveFill(slotO, fnsO, thVals, zeroEta, G, cores, op, nsub, neta, E0s);
+      foceE0Solve(G, thVals, Oi, cores, op, nsub, neta, E0s);
       for (int i = 0; i < nsub; ++i)
         if (!E0s[(size_t)i].ok) { op_focei.nDeclineE0++; foceSkip[(size_t)i] = 1; }
     }
@@ -26662,8 +26739,10 @@ static bool gradPooledCore(const FoceiGradPooledSetup &G,
   _gradEtaHat = ebesKer;
   _gradEtaKer = ebesUse;
 
-  std::vector<VaeOuterE> Es((size_t)nsub);
+  std::vector<VaeOuterE> Es;
   std::vector<AdjSub> adjS, popS;
+  const AdjLinBuffers lcBuffers(G.lcOn, Es, adjS);
+  Es.resize((size_t)nsub);
   if (!gradPooledSolveAll(G, thVals, ebesUse, Oi, cores, op, nsub, neta, isFoce, needE0, E0s, foceEta, foceSkip,
                           adjKeep, esNewton, Es, adjS, popS)) return false;
   if (isFoce) {
