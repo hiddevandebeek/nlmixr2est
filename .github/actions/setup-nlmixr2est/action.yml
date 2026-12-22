@@ -107,8 +107,8 @@ runs:
           nlmixr2/n1qn1c
           nlmixr2/lotri
           nlmixr2/rxode2ll
-          nlmixr2/rxode2lincmt
-          nlmixr2/rxode2
+          hiddevandebeek/rxode2lincmt@w1144/lincmt-events
+          hiddevandebeek/rxode2@w1144/lincmt-events
           nlmixr2/PreciseSums
           nlmixr2/RcppTrust
           qs=?ignore
