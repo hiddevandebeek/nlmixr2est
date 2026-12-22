@@ -6,7 +6,7 @@ nmTest({
     "rx_expr_1~exp(THETA_1_+ETA_1_)*(WT/70)^0.75",
     "d/dt(depot)=-rx_expr_1*depot+1e-05*t",
     "d/dt(rx__sens_depot_BY_ETA_1___)=-rx_expr_1*(depot+rx__sens_depot_BY_ETA_1___)",
-    "rx_pred_=depot*2.5E+3+(depot>0)*M_PI",
+    "rx_pred_=depot*2.5E+3+(depot>0)*M_PI-0.5*log(M_2PI)",
     "cmt(cp)",
     "dvid(2)",
     sep = "\n"
