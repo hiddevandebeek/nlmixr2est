@@ -1421,9 +1421,9 @@ nmTest({
         )))
       })
     }
-    .dop <- rxode2::rxControl(method = "dop853")
+    .fixed <- rxode2::rxControl(method = "rk4")
     # the minimal grid, and the full grid a conditional inner Hessian builds
-    for (.f in list(.fit(rxControl = .dop), .fit(innerHessian = "conditional", rxControl = .dop))) {
+    for (.f in list(.fit(rxControl = .fixed), .fit(innerHessian = "conditional", rxControl = .fixed))) {
       expect_identical(.f$env$optReturn$hessianEvaluations, 0L)
     }
     # declines the plan's data facts do not see: an ll() endpoint, and a companion that does not build
