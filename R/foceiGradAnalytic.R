@@ -1095,7 +1095,13 @@ rxUiGet.foceiOuter <- function(x, ...) {
   .adj <- if (!.swServes) .foceiAdjointSplit(.ui, .dir)
   .why <- if (!.swServes) .foceiAdjointWhy$split
   if (!is.null(.adj)) {
-    .am <- if (is.null(.dirLL)) {
+    .am <- if (isTRUE(.adj$lc)) {
+      .a0 <- .foceiAnalyticAugModelDirs(.ui, .adj$dirs, order = 1L, lcSlots = TRUE)
+      if (!is.null(.a0)) {
+        .a0$adj <- .adj
+      }
+      .a0
+    } else if (is.null(.dirLL)) {
       .foceiAnalyticAugModelDirs(.ui, .adj$dirs, order = 1L, adj = .adj, unify = nlmixr2global$foceiUnifyInner)
     } else {
       .foceiLapAugModel(.ui, .dir, .adj)

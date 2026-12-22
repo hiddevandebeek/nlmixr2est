@@ -2434,7 +2434,8 @@
   llik = .foceiOuterLlik(ui),
   minimal = FALSE,
   adj = NULL,
-  unify = NULL
+  unify = NULL,
+  lcSlots = FALSE
 ) {
   order <- as.integer(order)
   # the ll() route (third) has its own symmetric layout (.symL below): the minimal grid is for FOCEI / FOCE
@@ -2457,6 +2458,7 @@
       "|lcn",
       rxode2::rxGetControl(ui, "foceiLinCmtCarryN", 0L),
       if (isTRUE(third) && order >= 2L) "|f3",
+      if (isTRUE(lcSlots)) "|lcs",
       if (isTRUE(llik)) "|llk",
       if (.foceiOuterShare(ui)) "|shr",
       if (minimal) "|min",
@@ -2646,7 +2648,7 @@
       # Shared text (see .foceiOuterShare()): the heavy expressions (prediction / variance derivatives) are
       # collected as symengine expressions, each right-hand side stays a token until all are written at once
       # from one expression graph, every distinct sub-expression once.
-      .shr <- .foceiOuterShare(ui)
+      .shr <- !lcSlots && .foceiOuterShare(ui)
       .shBox <- new.env(parent = emptyenv())
       .shBox$expr <- list()
       .toRxS <- function(.l) {
@@ -3243,6 +3245,21 @@
       if (is.null(.pastLines)) {
         .pastLines <- character(0)
       }
+      # the linCmt() costate sweep's slot derivatives, as extra lhs columns
+      .lcs <- NULL
+      if (isTRUE(lcSlots)) {
+        .lcs <- if (is.null(.lcc)) {
+          .foceiLinCmtSlotLines(ui, .s, dirs[startsWith(dirs, "ETA_")], .sigTh)
+        } else {
+          "a time-varying linCmt() parameter"
+        }
+        if (is.character(.lcs)) {
+          return(.foceiAnalyticNote(.lcs))
+        }
+        .fL1 <- .foceiLinCmtZeroFirst(.fL1)
+        .rvarL <- .foceiLinCmtZeroFirst(.rvarL)
+        .sigL <- .foceiLinCmtZeroFirst(.sigL)
+      }
       .predfL <- paste0("rx_predf_=", .toRxS(.pred))
       .fDefs <- character(0)
       if (.shr && length(.shBox$expr) > 0L) {
@@ -3275,6 +3292,7 @@
           .pastLines,
           .lcc$lines,
           .foceiLinCmtCarryPad(ui, .s),
+          .lcs$lines,
           .fDefs,
           .predfL,
           .fL1,
@@ -3380,7 +3398,7 @@
       })
       # a layout rxode2's dose jumps refuse: use the full grid instead
       if (minimal && .dosed && !.foceiSymGuardOk(.augMod)) {
-        return(.foceiAnalyticAugModelDirs(ui, dirs, order, third, llik, minimal = FALSE, adj = adj))
+        return(.foceiAnalyticAugModelDirs(ui, dirs, order, third, llik, minimal = FALSE, adj = adj, lcSlots = lcSlots))
       }
       list(
         augMod = .augMod,
@@ -3406,7 +3424,10 @@
               list(i3 = match(.P3$i, dirs), j3 = match(.P3$j, dirs), k3 = match(.P3$k, dirs))
             )
           },
-          if (!is.null(.lapCols)) list(lap = .lapCols)
+          if (!is.null(.lapCols)) list(lap = .lapCols),
+          if (!is.null(.lcs)) {
+            list(lc = c(.lcs$cols, list(used = .lcs$used, nEta = .lcs$nEta, ncmt = .lcs$ncmt, oral = .lcs$oral)))
+          }
         ),
         cores = .cores,
         key = .key,

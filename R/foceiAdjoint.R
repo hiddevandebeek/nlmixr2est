@@ -23,6 +23,71 @@
     "liblsodaadj" %in% names(rxode2::odeMethodToInt(NULL))
 }
 
+#' Does the installed rxode2lincmt register the entry points of the linCmt() costate sweep?
+#'
+#' rxode2 resolves the tape's entries (and `linCmtAdjSweep`) from rxode2lincmt when the callback is armed, nlmixr2est
+#' resolves the sweep itself (`linCmtAdjObs`); an older rxode2lincmt lacks them and the resolution is an error, so the capability check asks first.
+#' `options(nlmixr2est.lincmtEntries)` (a logical) overrides the answer, for tests.
+#' @return logical; FALSE carries the reason in `attr(, "reason")`
+#' @noRd
+.foceiLinCmtEntriesOk <- function() {
+  .o <- getOption("nlmixr2est.lincmtEntries")
+  if (is.logical(.o) && length(.o) == 1L && !is.na(.o)) {
+    .ok <- .o
+  } else {
+    .ok <- tryCatch(
+      {
+        loadNamespace("rxode2lincmt")
+        all(vapply(
+          c("linCmtAdjTape", "linCmtAdjTapeRows", "linCmtAdjSweep", "linCmtAdjObs", "linCmtAdjValueOnly"),
+          function(.n) isTRUE(.Call(`_nlmixr2est_lincmtEntry`, .n, PACKAGE = "nlmixr2est")),
+          logical(1)
+        ))
+      },
+      error = function(e) FALSE
+    )
+  }
+  if (isTRUE(.ok)) {
+    return(TRUE)
+  }
+  structure(
+    FALSE,
+    reason = paste0(
+      "the installed rxode2lincmt has no linCmt() costate entry points ",
+      "(it needs the costate sweep, rxode2lincmt PR 60)"
+    )
+  )
+}
+
+#' Does the installed rxode2 carry the linCmt() costate sweep (first step of serving linCmt() models)?
+#'
+#' rxode2 arms the callback that runs after a subject's solve (`rxode2LinCmtAdjSet()`, pointer slot 149) and
+#' rxode2lincmt sweeps the tape of that solve (`linCmtAdjObs`).
+#' @param ui optional rxode2 ui: also asks whether this model's slots are served (a pure `linCmt()` model,
+#'   constant slots, every theta in them mu-referenced), see [.foceiLinCmtSlotLines()]
+#' @return logical; FALSE carries the reason in `attr(, "reason")`
+#' @noRd
+.foceiLinCmtAdjOk <- function(ui = NULL) {
+  .ok <- isTRUE(unname(.rxode2Optional()["linCmtAdjSet"]))
+  if (!.ok) {
+    return(structure(FALSE, reason = "the installed rxode2 has no linCmt() costate sweep"))
+  }
+  .e <- .foceiLinCmtEntriesOk()
+  if (!isTRUE(.e)) {
+    return(.e)
+  }
+  if (is.null(ui)) {
+    return(TRUE)
+  }
+  # the model: pure linCmt(), constant slots, every swept theta mu-referenced (cs = etas)
+  .eta <- paste0("ETA_", seq_len(max(0L, as.integer(ui$iniDf$neta1), na.rm = TRUE)), "_", recycle0 = TRUE)
+  .r <- tryCatch(.foceiLinCmtSlotLines(ui, ui$loadPruneSens, .eta), error = function(e) conditionMessage(e))
+  if (is.character(.r)) {
+    return(structure(FALSE, reason = .r))
+  }
+  TRUE
+}
+
 #' What the installed rxode2's adjoint gets right at doses
 #'
 #' The engine's pair rows were wrong (silently) for `SS = 2`, a lag or a modeled rate or duration with steady-state
@@ -69,6 +134,31 @@
   .r
 }
 
+#' The dose records of a `linCmt()` model, as rxode2 translates them
+#'
+#' Read from `etTrans()`, so that every spelling of the compartment column (`CMT`, `YTYPE`, `STATE`, `VAR`), names,
+#' and classic `EVID`s are resolved the way the solver resolves them.  A translated dose `EVID` holds the compartment
+#' in its hundreds (and 100000s) digits and the kind in its last two: 9, 10, 19, 20, 40 and, for `SS = 3`, 11 to 13
+#' are steady-state doses.
+#' @param ui model UI
+#' @param data the fit's data
+#' @param states the model's states, in compartment-number order
+#' @return list(lcDoseCmt = the dosed compartments by name (`.unknown` when not a state), lcSs = any steady-state dose)
+#' @noRd
+.foceiLinCmtDoseFacts <- function(ui, data, states) {
+  .ev <- tryCatch(
+    suppressMessages(suppressWarnings(rxode2::etTrans(data, rxode2::rxModelVars(ui))$EVID)),
+    error = function(e) NULL
+  )
+  if (is.null(.ev)) {
+    return(list(lcDoseCmt = ".unknown", lcSs = FALSE))
+  }
+  .ev <- .ev[!is.na(.ev) & .ev >= 100]
+  .cmt <- states[(.ev %/% 100) %% 100 + 100 * (.ev %/% 100000)]
+  .cmt[is.na(.cmt)] <- ".unknown"
+  list(lcDoseCmt = unique(.cmt), lcSs = any((.ev %% 100) %in% c(9:13, 19, 20, 40)))
+}
+
 #' What the data say the adjoint route needs to know
 #'
 #' The sweep Hessian's facts (`ss`: steady-state doses; `evBad`: records the sweep does not transpose, the
@@ -100,6 +190,9 @@
   .f$dose <- .foceiAdjointDoseKinds(data)
   .f$states <- tryCatch(rxode2::rxModelVars(ui)$state, error = function(e) character(0))
   .f$doseCmt <- .foceiAdjointDoseKindsByCmt(data, .f$states)
+  if (.foceiUsesLinCmt(ui)) {
+    .f <- c(.f, .foceiLinCmtDoseFacts(ui, data, .f$states))
+  }
   .f$nEndpoints <- tryCatch(nrow(ui$predDf), error = function(e) NA_integer_)
   # M2/M4 bounds (a finite LIMIT on an observation, whatever its CENS), which an estimated lambda also moves
   .f$limit <- !is.null(.rd) &&
@@ -183,6 +276,30 @@
   )
 }
 
+#' The compartment of every record of the data, by name
+#'
+#' `CMT` (a number or a name), or the hundreds digits of a classic `EVID`; `NA` for a record without a compartment
+#' (no `CMT`: the default compartment) and `.unknown` for one that cannot be named (a number beyond the states,
+#' an unknown name).
+#' @param rd event data frame with upper-case names ([.foceiEventFrame()])
+#' @param states the model's states, in compartment-number order
+#' @return character vector, one per row
+#' @noRd
+.foceiAdjointRecordCmt <- function(rd, states) {
+  .cmt <- if ("CMT" %in% names(rd)) trimws(as.character(rd[["CMT"]])) else rep(NA_character_, nrow(rd))
+  .cmt[!is.na(.cmt) & !nzchar(.cmt)] <- NA_character_
+  .num <- suppressWarnings(as.integer(.cmt))
+  # a classic EVID (> 100) carries its compartment in the hundreds (and 100000s) digits
+  .evid <- if ("EVID" %in% names(rd)) suppressWarnings(as.numeric(rd[["EVID"]])) else rep(NA_real_, nrow(rd))
+  .cls <- !is.na(.evid) & .evid > 100
+  .num[.cls] <- as.integer((.evid[.cls] %/% 100) %% 100 + 100 * (.evid[.cls] %/% 100000))
+  .cmt[.cls] <- NA_character_
+  .byNum <- !is.na(.num) & .num >= 1L & .num <= length(states)
+  .cmt[.byNum] <- states[.num[.byNum]]
+  .cmt[(!is.na(.cmt) | .cls) & !(.cmt %in% states)] <- ".unknown"
+  .cmt
+}
+
 #' The dose kinds of the data, by dosing compartment
 #'
 #' `.foceiAdjointDoseKinds()` of the dose records into each compartment (`CMT`, or the digits of a classic `EVID`);
@@ -197,16 +314,8 @@
   if (is.null(.rd)) {
     return(NULL)
   }
-  .cmt <- if ("CMT" %in% names(.rd)) trimws(as.character(.rd[["CMT"]])) else rep(NA_character_, nrow(.rd))
-  .num <- suppressWarnings(as.integer(.cmt))
-  # a classic EVID (> 100) carries its compartment in the hundreds (and 100000s) digits
-  .evid <- if ("EVID" %in% names(.rd)) suppressWarnings(as.numeric(.rd[["EVID"]])) else rep(NA_real_, nrow(.rd))
-  .cls <- !is.na(.evid) & .evid > 100
-  .num[.cls] <- as.integer((.evid[.cls] %/% 100) %% 100 + 100 * (.evid[.cls] %/% 100000))
-  .cmt[.cls] <- NA_character_
-  .byNum <- !is.na(.num) & .num >= 1L & .num <= length(states)
-  .cmt[.byNum] <- states[.num[.byNum]]
-  .cmt[is.na(.cmt) | !(.cmt %in% states)] <- ".unknown"
+  .cmt <- .foceiAdjointRecordCmt(.rd, states)
+  .cmt[is.na(.cmt)] <- ".unknown"
   lapply(split(seq_len(nrow(.rd)), factor(.cmt, levels = unique(.cmt))), function(.i) {
     .foceiAdjointDoseKinds(.rd[.i, , drop = FALSE])
   })
@@ -451,7 +560,38 @@
         "detHessian = \"conditional\" is not covered"
       }
     },
-    linCmt = function(x) if (.foceiUsesLinCmt(x$ui)) "a linCmt() model is not covered",
+    linCmt = function(x) {
+      if (.foceiUsesLinCmt(x$ui)) {
+        .ok <- .foceiLinCmtAdjOk(x$ui)
+        if (!isTRUE(.ok)) {
+          paste0("a linCmt() model is not covered (", attr(.ok, "reason"), ")")
+        } else if (length(x$dir$lamNames)) {
+          "a linCmt() model with an estimated boxCox/yeoJohnson lambda is not covered"
+        }
+      }
+    },
+    linCmtEvents = function(x) {
+      if (.foceiUsesLinCmt(x$ui) && isTRUE(x$facts$evLc)) {
+        paste0(
+          "a linCmt() model with reset (EVID 3/4), replace, multiply, compartment-off, EVID = 2, ",
+          "missing-DV or MDV = 1 records is not covered"
+        )
+      }
+    },
+    # the costate sweep puts every dose that is not into the depot into the central compartment, and its tape has
+    # no derivative of the steady-state starting amount
+    linCmtDoses = function(x) {
+      if (!.foceiUsesLinCmt(x$ui)) {
+        return(NULL)
+      }
+      if (isTRUE(x$facts$anySs) || isTRUE(x$facts$lcSs)) {
+        return("a linCmt() model with steady-state doses is not covered")
+      }
+      .ok <- intersect(c("depot", "central"), x$facts$states)
+      if (!all(x$facts$lcDoseCmt %in% .ok)) {
+        "a linCmt() model with doses into a compartment other than the depot or central is not covered"
+      }
+    },
     lambda = function(x) .foceiAdjointLambdaWhy(x),
     ss2 = function(x) {
       if (isTRUE(x$facts$anySs2) && !.foceiAdjointDoseCaps()[["ss2"]]) "steady-state doses with SS = 2 are not covered"
@@ -635,7 +775,13 @@
       .scale[.p] <- .m$scale
     }
   }
+  .lc <- .foceiUsesLinCmt(ui)
+  if (.lc && any(.type != 0L)) {
+    .foceiAdjointWhy$split <- "a linCmt() model with a theta that is not mu-referenced is not covered"
+    return(NULL)
+  }
   list(
+    lc = .lc,
     dirs = dir$dirs[seq_len(.neta)],
     adjTheta = .nm[.type == 1L],
     type = .type,
@@ -1065,6 +1211,19 @@
 #' @noRd
 .foceiAdjointSetup <- function(am, ui = NULL, sweepOnly = FALSE) {
   .a <- am[["adj"]]
+  if (isTRUE(.a$lc)) {
+    # linCmt(): no companion; the forward outer model (eta directions) is swept by rxode2's costate driver
+    return(list(
+      adjLc = 1L,
+      adjType = as.integer(.a$type),
+      adjSrc = as.integer(.a$src),
+      adjScale = rep(0L, length(.a$type)),
+      adjNbase = 0L,
+      adjMethod = 0L,
+      adjNout = as.integer(2L + 2L * length(.a$dirs)),
+      adjNp = as.integer(length(.a$dirs))
+    ))
+  }
   # a steady-state dose with a modeled rate() / dur(): rxode2 refuses a subject whose infusion is as long as the
   # interval (or longer), and the finite difference that takes over for a refused subject is not exact there
   .fa <- if (!is.null(ui)) rxode2::rxGetControl(ui, "adjointDataFacts", NULL)
