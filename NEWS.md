@@ -23,6 +23,7 @@
   and `fast = FALSE` is unchanged.  `options(nlmixr2est.outerHessianSweep = FALSE)` restores the previous behaviour.
 - A Laplace, `t()`, `cauchy()` or `dnorm()` fit with `adjointGrad = TRUE` no longer generates its inner
   models a second time at the start of the fit.
+- Setting up a large `fast = TRUE` fit parses the outer gradient model's text once instead of twice.
 
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the

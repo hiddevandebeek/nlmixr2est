@@ -1059,6 +1059,28 @@
   )
 }
 
+#' Can a generated model text read no parameter outside `ok`?
+#'
+#' A scan of the names in the text, without parsing it (the text of a large outer model takes seconds to parse, and
+#' `rxode2()` parses it again).  `TRUE` is certain: every name is one of `ok`, a state, a temporary the text defines
+#' (`rx_*`, defined before it is read), a function or a constant.  `FALSE` means not known: ask `rxModelVars()`.
+#' @param modTxt model text
+#' @param ok parameter names
+#' @return logical
+#' @noRd
+.foceiReadsOnly <- function(modTxt, ok) {
+  .ln <- strsplit(paste(modTxt, collapse = "\n"), "\n", fixed = TRUE)[[1]]
+  .ln <- .ln[!grepl("^\\s*(cmt|dvid)\\(", .ln)]
+  .def <- function(re) sub(paste0(re, ".*$"), "\\1", grep(re, .ln, value = TRUE))
+  .tmp <- .def("^\\s*(rx_[A-Za-z0-9_.]*)\\s*(=|~|<-)")
+  .state <- .def("^\\s*d/dt\\(([A-Za-z0-9_.]+)\\)")
+  # the names, a function's with its "("; quotes and anything else outside a name stay as they are and match nothing
+  .t <- gsub("[][+*/^,;:<>=!&|~)}{ \t-]+", " ", gsub("(", "( ", .ln, fixed = TRUE))
+  .t <- unique(unlist(strsplit(.t, " ", fixed = TRUE)))
+  .t <- .t[nzchar(.t) & !endsWith(.t, "(") & !grepl("^[0-9.]+([eE][0-9]*)?$", .t)]
+  all(.t %in% c(ok, .state, .tmp, "t", "time", "M_PI"))
+}
+
 #' Declare an adjoint model's parameters in the solve pool's order
 #'
 #' A subject's parameter vector is laid out once, for the model that sizes the solve pool, and every model of the fit
@@ -1072,12 +1094,16 @@
 #' @return the text with a leading `param()` line (unchanged without the pool's order and without private ones)
 #' @noRd
 .foceiPoolParamLine <- function(modTxt, private = character(0)) {
-  .p0 <- setdiff(rxode2::rxModelVars(modTxt)$params, private)
   .pool <- .foceiUnbracket(nlmixr2global$foceiPoolParams)
-  if (length(.pool) && all(.p0 %in% .pool)) {
+  if (length(.pool) && .foceiReadsOnly(modTxt, c(.pool, private))) {
     .p0 <- .pool
-  } else if (!length(private)) {
-    return(modTxt)
+  } else {
+    .p0 <- setdiff(rxode2::rxModelVars(modTxt)$params, private)
+    if (length(.pool) && all(.p0 %in% .pool)) {
+      .p0 <- .pool
+    } else if (!length(private)) {
+      return(modTxt)
+    }
   }
   paste0("param(", paste(c(.p0, private), collapse = ", "), ")\n", modTxt)
 }
