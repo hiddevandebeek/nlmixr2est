@@ -2456,7 +2456,7 @@
       if (isTRUE(llik)) "|llk",
       if (.foceiOuterShare(ui)) "|shr",
       if (minimal) "|min",
-      if (minimal && .foceiHessianSweepPlan(ui)$ask) paste0("|hs", .foceiHessianSweepDoses(ui)),
+      if (minimal && .foceiHessianSweepServes(ui)) paste0("|hs", .foceiHessianSweepDoses(ui)),
       if (!is.null(adj)) {
         # the facts with their names: the per-compartment dose kinds differ only in which compartment holds them
         .fa <- unlist(adj$facts)
@@ -3286,7 +3286,7 @@
       # the sweep Hessian's companion of the minimal model
       # (a modeled dosing modifier keeps the full grid; the sweep then runs on it: its z is the leading block there too)
       .hsWhy <- NULL
-      .hs <- if ((minimal || (.minAsked && .dosed)) && .foceiHessianSweepPlan(ui)$ask) {
+      .hs <- if ((minimal || (.minAsked && .dosed)) && .foceiHessianSweepServes(ui)) {
         if (identical(.foceiHessianSweepCurv(.covMap, .fDirs), NA)) {
           .hsWhy <- "an extended mu-referenced scale that reads a theta and a covariate is not covered by the sweep"
         }

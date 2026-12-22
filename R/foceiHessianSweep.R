@@ -1,6 +1,6 @@
 #' Is the trust-region outer Hessian formed by one backward sweep?
 #'
-#' Internal switch `options(nlmixr2est.outerHessianSweep = TRUE)`: the third-order contractions (and
+#' Internal switch `options(nlmixr2est.outerHessianSweep)` (on unless `FALSE`): the third-order contractions (and
 #' the theta-theta second-order ones) of the exact outer Hessian come from one seeded reverse sweep
 #' of liblsoda's recorded steps with pair quadratures, over the minimal second-order model, instead of
 #' finite differences of the full second-order model along every eta.  Needs an rxode2 with the
@@ -8,9 +8,41 @@
 #' @return logical
 #' @noRd
 .foceiHessianSweep <- function() {
-  isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) &&
-    all(.rxode2Optional()[c("adjSeedKSet", "adjPairSet", "adjJacSet", "adjJac2Set", "adjLayoutSwap")]) &&
+  .foceiSweepOn() && .foceiSweepEngine()
+}
+
+#' Does the installed rxode2 have the engine of the sweep Hessian?
+#' @return logical
+#' @noRd
+.foceiSweepEngine <- function() {
+  all(.rxode2Optional()[c("adjSeedKSet", "adjPairSet", "adjJacSet", "adjJac2Set", "adjLayoutSwap")]) &&
     "jac" %in% names(formals(rxode2::.rxAdjointExpand))
+}
+
+#' Is the sweep Hessian asked for?
+#'
+#' On unless `options(nlmixr2est.outerHessianSweep = FALSE)`, and only when the installed rxode2 has the engine.
+#' @return logical
+#' @noRd
+.foceiSweepOn <- function() {
+  .o <- getOption("nlmixr2est.outerHessianSweep", NULL)
+  if (is.null(.o)) .foceiSweepEngine() else isTRUE(.o)
+}
+
+#' Was the sweep Hessian asked for by the option itself (`TRUE`)?  Only then a decline is said.
+#' @return logical
+#' @noRd
+.foceiSweepExplicit <- function() {
+  isTRUE(getOption("nlmixr2est.outerHessianSweep", NULL))
+}
+
+#' Is a boxCox / yeoJohnson lambda estimated?
+#' @param ui model UI
+#' @return logical
+#' @noRd
+.foceiEstimatedLambda <- function(ui) {
+  .ini <- ui$iniDf
+  any(!is.na(.ini$ntheta) & !is.na(.ini$err) & .ini$err %in% c("boxCox", "yeoJohnson") & !.ini$fix)
 }
 
 #' Why a trust fit asked for the sweep Hessian keeps main's exact Hessian (finite-differenced third-order
@@ -25,6 +57,12 @@
   .n <- if (is.character(.m)) .m else names(.t)[match(.m, .t)]
   if (!identical(.n, "liblsoda")) {
     paste0("the '", .n, "' solver is not covered (liblsoda only)")
+  } else if (length(tryCatch(ui$mixProbs, error = function(e) NULL)) > 0L) {
+    "a mixture model is not covered"
+  } else if (!is.null(rxode2::rxGetControl(ui, "priorSpec", NULL))) {
+    "a model with priors is not covered"
+  } else if (.foceiEstimatedLambda(ui)) {
+    "an estimated boxCox / yeoJohnson lambda is not covered"
   } else if (.foceiUsesLinCmt(ui)) {
     # by design (#1860): solving the ODE translation for the sweep was no faster for one- and
     # two-compartment models, and the fit keeps the closed-form solution the model asks for
@@ -73,9 +111,9 @@
 #' @return list(ask, why)
 #' @noRd
 .foceiHessianSweepPlan <- function(ui, caller = .analyticGradCaller(ui), dirLL = NULL) {
-  .ask <- isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) &&
+  .ask <- .foceiSweepOn() &&
     .foceiHessianSweepOpt(ui) &&
-    .foceiOuterWantsHessian(ui) &&
+    .foceiOuterWantsHessian(ui, auto = TRUE) &&
     identical(caller, "focei") &&
     is.null(dirLL)
   .why <- if (!.ask) {
@@ -95,19 +133,37 @@
   list(ask = .ask, why = .why)
 }
 
+#' Does the sweep Hessian serve this fit (asked for, and nothing in the plan declines it)?
+#'
+#' The model carries the sweep's companion only then: a fit the sweep does not cover (another solver, ...) must not
+#' find one at the covariance step.
+#' @param ui model UI holding the fit's control
+#' @return logical(1)
+#' @noRd
+.foceiHessianSweepServes <- function(ui) {
+  # an ll() endpoint's outer model carries the third-order eta block and no companion (rxUiGet.foceiOuter)
+  .c <- .analyticGradCaller(ui)
+  .p <- .foceiHessianSweepPlan(ui, .c, if (isTRUE(.foceiLLGradInScope(ui, .c))) TRUE)
+  .p$ask && is.null(.p$why)
+}
+
 #' Say once per fit that the sweep Hessian was asked for and main's route runs
 #' @param ui model UI
 #' @param why the reason
+#' @param kept what the fit does instead
 #' @noRd
-.foceiHessianSweepSay <- function(ui, why) {
+.foceiHessianSweepSay <- function(
+  ui,
+  why,
+  kept = "keeping the exact Hessian from finite-differenced third-order sensitivities"
+) {
   .foceiDecline(
     ui,
     "outerHessianSweep",
     why,
-    sprintf(
-      "outer Hessian sweep: %s; keeping the exact Hessian from finite-differenced third-order sensitivities",
-      why
-    ),
+    sprintf("outer Hessian sweep: %s; %s", why, kept),
+    # (the sweep is the default: a decline is recorded, and said only when the sweep was asked for)
+    say = .foceiSweepExplicit(),
     fun = .minfo
   )
 }
@@ -536,9 +592,13 @@
 #' @return invisibly NULL
 #' @noRd
 .foceiHessianSweepPrepare <- function(ui, data) {
+  .serves <- FALSE
   if (.foceiHessianSweep() && .foceiHessianSweepOpt(ui)) {
     rxode2::rxAssignControlValue(ui, "hessianSweepFacts", .foceiHessianSweepFacts(ui, data))
+    .serves <- .foceiHessianSweepServes(ui)
   }
+  # trust's "auto" reads the exact Hessian only on a fit the sweep serves (.trustOuterMethod())
+  rxode2::rxAssignControlValue(ui, "outerAutoExact", .serves)
   invisible(NULL)
 }
 

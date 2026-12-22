@@ -12,6 +12,12 @@
   models built on request instead of building them again, which about halves the time per call of
   a Laplace fit with `adjointGrad = TRUE`.
 
+- User-visible change: with `fast = TRUE` and the default `outerOpt = "trust"`, `outerTrustHessian = "auto"` now
+  uses the exact outer Hessian from one backward sweep (it was the damped-BFGS update) when the installed rxode2 has
+  the sweep engine and the model is one it serves (liblsoda, no steady-state doses, no replace/multiply records, ...).
+  The covariance step then takes R from the same sweep.  A fit the sweep cannot serve keeps the BFGS update, as before,
+  and `fast = FALSE` is unchanged.  `options(nlmixr2est.outerHessianSweep = FALSE)` restores the previous behaviour.
+
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
