@@ -24071,28 +24071,39 @@ static void lapHCheckCount(int nsub, const std::vector<int> &st) {
     if (st[(size_t)i] == 1) op_focei.nAdjChkVerified++;
   }
 }
+// the subjects that failed the check; their count
+static int lapHMarkRedo(const std::vector<int> &st, std::vector<char> &redo) {
+  int k = 0;
+  for (size_t i = 0; i < st.size(); ++i) { redo[i] = st[i] == 2; k += redo[i]; }
+  return k;
+}
 // rxode2's check of the reversal: a subject that failed it is solved again on the tolerance ladder
 template <class SolveSet>
 static void lapHCheckLadder(int nsub, std::vector<std::vector<double> > &Q, std::vector<int> &ok,
                             SolveSet &solveSet) {
   const std::vector<std::pair<int, int> > force = adjChkForce();
-  std::vector<int> st = adjChkReadStat(nsub, force, 0, nullptr, ok);
+  // (lapHSolveOne takes its tolerance from the solve, not OuterTolScope: the scope is only the rung the test hook reads)
+  std::vector<double> tight;
+  OuterTolTightScope rungs(tight, nsub);
+  std::vector<int> st = adjChkReadStat(nsub, force, nullptr, ok);
   lapHCheckCount(nsub, st);
   double a0 = NA_REAL, r0 = NA_REAL;
   rxGetSolveAtolRtol(&a0, &r0);
   std::vector<char> redo((size_t)nsub, 0);
   double fac = 1.0;
   for (int rung = 1; rung <= adjChkRungs && R_FINITE(a0) && R_FINITE(r0); ++rung) {
-    if (adjChkMarkRedo(st, redo) == 0 || r0 / (fac * adjChkFactor) < adjChkRtolFloor) break;
+    if (lapHMarkRedo(st, redo) == 0 || r0 / (fac * adjChkFactor) < adjChkRtolFloor) break;
     fac *= adjChkFactor;
-    for (int i = 0; i < nsub; ++i) if (redo[(size_t)i]) { ok[(size_t)i] = 0; Q[(size_t)i].clear(); }
+    for (int i = 0; i < nsub; ++i) if (redo[(size_t)i]) {
+      ok[(size_t)i] = 0; Q[(size_t)i].clear(); tight[(size_t)i] = 1.0 / fac;
+    }
     {
       OdeFitTolGuard::KeepTolFactors keep;   // the sticky per-subject tolerance factors survive the reset
       rxSetSolveAtolRtol(a0 / fac, r0 / fac);
       solveSet(&redo);
       rxSetSolveAtolRtol(a0, r0);
     }
-    const std::vector<int> cur = adjChkReadStat(nsub, force, rung, &redo, ok);
+    const std::vector<int> cur = adjChkReadStat(nsub, force, &redo, ok);
     for (int i = 0; i < nsub; ++i) if (redo[(size_t)i]) {
       st[(size_t)i] = cur[(size_t)i];
       if (cur[(size_t)i] != 2 && ok[(size_t)i]) op_focei.nAdjChkRetight++;
