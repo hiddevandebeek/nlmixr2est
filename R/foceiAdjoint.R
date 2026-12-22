@@ -1075,10 +1075,11 @@
   .tmp <- .def("^\\s*(rx_[A-Za-z0-9_.]*)\\s*(=|~|<-)")
   .state <- .def("^\\s*d/dt\\(([A-Za-z0-9_.]+)\\)")
   # the names, a function's with its "("; quotes and anything else outside a name stay as they are and match nothing
-  .t <- gsub("[][+*/^,;:<>=!&|~)}{ \t-]+", " ", gsub("(", "( ", .ln, fixed = TRUE))
+  .t <- gsub("(", "( ", gsub("d/dt(", "(", .ln, fixed = TRUE), fixed = TRUE)
+  .t <- gsub("[][+*/^,;:<>=!&|~)}{ \t-]+", " ", .t)
   .t <- unique(unlist(strsplit(.t, " ", fixed = TRUE)))
   .t <- .t[nzchar(.t) & !endsWith(.t, "(") & !grepl("^[0-9.]+([eE][0-9]*)?$", .t)]
-  all(.t %in% c(ok, .state, .tmp, "t", "time", "M_PI"))
+  all(.t %in% c(ok, .state, .tmp, "t", "time", "M_PI", "M_2PI"))
 }
 
 #' Declare an adjoint model's parameters in the solve pool's order
