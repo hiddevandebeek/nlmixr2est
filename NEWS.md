@@ -1,5 +1,10 @@
 # nlmixr2est (development version)
 
+## Bug fixes
+
+- The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
+  fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
+
 ## New features
 
 - With an rxode2 that has the one-pass adjoint sweep (`rxode2AdjXComb`), the FOCEi adjoint gradient
