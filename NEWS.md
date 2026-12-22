@@ -246,6 +246,12 @@
 - FOCE fits whose gradient is taken at the FOCE mode rather than the inner EBEs (`adjointGrad = TRUE`,
   `etaPolish = "none"`, or `foce+`) now start the covariance step's (`covGrad`) predicted modes from that
   mode.
+- `adjointGrad = TRUE` counts a steady-state constant infusion at a modeled rate (`AMT = 0`,
+  `RATE = -1`, `SS = 1` or `3`) as a dose, and not as a fixed-rate one.
+- `adjointGrad = TRUE`, the sweep Hessian and the Laplace adjoint read classic `EVID`
+  flags 11, 12 and 13 (`SS = 3`) as the steady-state doses they are.  Before, an eta in
+  `alag()` of a lagged `SS = 3` infusion written that way gave a silently wrong adjoint
+  gradient.  The adjoint also counts an `SS = 3` constant infusion (`AMT = 0`) as a dose.
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
