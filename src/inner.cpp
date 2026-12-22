@@ -21722,13 +21722,13 @@ static void outerReadRowRFloored(int nsig, int ko, VaeOuterE &E) {
   if ((arma::uword)ko < E.rFloored.n_elem) E.rFloored[ko] = 1;
   E.aR.row(ko).zeros();
   for (arma::uword i = 0; i < E.AR.n_cols; ++i)
-    for (arma::uword j = 0; j < E.AR.n_slices; ++j) E.AR(ko, i, j) = 0.0;
+    for (arma::uword j = 0; j < E.AR.n_slices; ++j) E.AR.at(ko, i, j) = 0.0;
   if (nsig > 0) {
     E.Rsig.row(ko).zeros();
     for (arma::uword i = 0; i < E.RsigDir.n_cols; ++i)
-      for (arma::uword j = 0; j < E.RsigDir.n_slices; ++j) E.RsigDir(ko, i, j) = 0.0;
+      for (arma::uword j = 0; j < E.RsigDir.n_slices; ++j) E.RsigDir.at(ko, i, j) = 0.0;
     for (arma::uword i = 0; i < E.Rsig2.n_cols; ++i)
-      for (arma::uword j = 0; j < E.Rsig2.n_slices; ++j) E.Rsig2(ko, i, j) = 0.0;
+      for (arma::uword j = 0; j < E.Rsig2.n_slices; ++j) E.Rsig2.at(ko, i, j) = 0.0;
   }
 }
 
@@ -21737,19 +21737,19 @@ static void outerReadRowR(const OuterCols &C, int ko, const double *lhs, VaeOute
   const int nsig = C.nsig;
   E.R[ko] = lhs[C.rvarf];
   if ((arma::uword)ko < E.rFloored.n_elem) E.rFloored[ko] = 0;
-  for (int d = 0; d < C.rvar1.size(); ++d) E.aR(ko, d) = lhs[C.rvar1[d]];
+  for (int d = 0; d < C.rvar1.size(); ++d) E.aR.at(ko, d) = lhs[C.rvar1[d]];
   for (int r = 0; r < C.rvar2.size(); ++r) {
     double v = lhs[C.rvar2[r]];
-    E.AR(ko, C.ii[r], C.jj[r]) = v; E.AR(ko, C.jj[r], C.ii[r]) = v;
+    E.AR.at(ko, C.ii[r], C.jj[r]) = v; E.AR.at(ko, C.jj[r], C.ii[r]) = v;
   }
   for (int s = 0; s < nsig; ++s) {
-    E.Rsig(ko, s) = lhs[C.rsig[s]];
+    E.Rsig.at(ko, s) = lhs[C.rsig[s]];
     const std::vector<int> &r1 = C.rsig1[(size_t)s];
-    for (int d = 0; d < r1.size(); ++d) E.RsigDir(ko, d, s) = lhs[r1[d]];
+    for (int d = 0; d < r1.size(); ++d) E.RsigDir.at(ko, d, s) = lhs[r1[d]];
   }
   for (int r = 0; r < C.rsig2.size(); ++r) {
     double v = lhs[C.rsig2[r]];
-    E.Rsig2(ko, C.sigA[r], C.sigB[r]) = v; E.Rsig2(ko, C.sigB[r], C.sigA[r]) = v;
+    E.Rsig2.at(ko, C.sigA[r], C.sigB[r]) = v; E.Rsig2.at(ko, C.sigB[r], C.sigA[r]) = v;
   }
   // Mirror likInner0's floor: a floored (or zero -> 1) R is constant in every
   // direction, so its derivatives must be zero too (#1132).
@@ -21761,10 +21761,10 @@ static void outerReadRowR(const OuterCols &C, int ko, const double *lhs, VaeOute
 static void outerReadRow(const OuterCols &C, int neta, int ko, const double *lhs, VaeOuterE &E) {
   const int nd = C.nd;
   E.f[ko] = lhs[C.predf];
-  for (int d = 0; d < C.f1.size(); ++d) E.a(ko, C.fDirIdx[d]) = lhs[C.f1[d]];
+  for (int d = 0; d < C.f1.size(); ++d) E.a.at(ko, C.fDirIdx[d]) = lhs[C.f1[d]];
   for (int r = 0; r < C.f2.size(); ++r) {
     double v = lhs[C.f2[r]];
-    E.A(ko, C.iiF[r], C.jjF[r]) = v; E.A(ko, C.jjF[r], C.iiF[r]) = v;
+    E.A.at(ko, C.iiF[r], C.jjF[r]) = v; E.A.at(ko, C.jjF[r], C.iiF[r]) = v;
   }
   for (size_t r = 0; r < C.f3.size(); ++r) {
     // symmetric in all three indices: fill every permutation whose first two are etas
@@ -21779,7 +21779,7 @@ static void outerReadRow(const OuterCols &C, int neta, int ko, const double *lhs
   }
   lapChainFill(lhs, C, ko, E.A, E.A3);
   if (C.hasR) outerReadRowR(C, ko, lhs, E);
-  if (C.hasT) for (size_t c = 0; c < C.tr.size(); ++c) E.trans(ko, c) = lhs[C.tr[c]];
+  if (C.hasT) for (size_t c = 0; c < C.tr.size(); ++c) E.trans.at(ko, c) = lhs[C.tr[c]];
 }
 
 // Every block of E that outerReadE filled is finite (E.f only when checkF).
@@ -21819,11 +21819,11 @@ static bool outerEFNegInf(const OuterCols &C, const VaeOuterE &E) {
 // consistent with it at exactly the rows where the analytic assembly cannot.
 static bool outerETransClamped(const VaeOuterE &E, int nobs) {
   for (int ko = 0; ko < nobs; ++ko) {
-    int _tYj0 = (int)E.trans(ko, 0), _tDist = 0, _tTrans = 0;
+    int _tYj0 = (int)E.trans.at(ko, 0), _tDist = 0, _tTrans = 0;
     _splitYj(&_tYj0, &_tDist, &_tTrans);
     if (_tTrans != 0 && _tTrans != 3) continue;   // not boxCox(0) or log/lnorm(3)
-    double _rawF = _powerDi(E.f[ko], E.trans(ko, 1), (int)E.trans(ko, 0),
-                            E.trans(ko, 2), E.trans(ko, 3));
+    double _rawF = _powerDi(E.f[ko], E.trans.at(ko, 1), (int)E.trans.at(ko, 0),
+                            E.trans.at(ko, 2), E.trans.at(ko, 3));
     if (!R_finite(_rawF) || _rawF <= _eps) return true;
   }
   return false;

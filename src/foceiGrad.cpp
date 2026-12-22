@@ -210,7 +210,7 @@ static void foceiEtaBlockHN(FoceiEtaBlock& B, const mat& a, const cube& A, const
         double ad = hasDv ? a.at(o, d) - dvSens.at(o, d) : a.at(o, d);  // residual pred sensitivity
         s += B.rff[o] * a.at(o, l) * ad + B.rfR[o] * (a.at(o, l) * aR.at(o, d) + aR.at(o, l) * ad) +
           B.rRR[o] * aR.at(o, l) * aR.at(o, d) + B.rf[o] * A.at(o, l, d) + B.rR[o] * AR.at(o, l, d);
-        s += (B.lm.fL[o] * a.at(o, l) + B.lm.rL[o] * aR.at(o, l)) * B.lm.e(o, d);
+        s += (B.lm.fL[o] * a.at(o, l) + B.lm.rL[o] * aR.at(o, l)) * B.lm.e.at(o, d);
       }
       B.N.at(l, d) = s;
     }
@@ -232,8 +232,8 @@ static void foceiEtaBlockDHtD(FoceiEtaBlock& B, const mat& a, const cube& A, con
       ddff[o] = B.pfff[o] * as + B.pffR[o] * aR.at(o, s);
       ddfr[o] = B.pfrf[o] * as + B.pfRR[o] * aR.at(o, s);
       ddrr[o] = B.pfRR[o] * as + B.pRRR[o] * aR.at(o, s);
-      ddff[o] += B.lm.ffL[o] * B.lm.e(o, s); ddfr[o] += B.lm.frL[o] * B.lm.e(o, s);
-      ddrr[o] += B.lm.rrL[o] * B.lm.e(o, s);
+      ddff[o] += B.lm.ffL[o] * B.lm.e.at(o, s); ddfr[o] += B.lm.frL[o] * B.lm.e.at(o, s);
+      ddrr[o] += B.lm.rrL[o] * B.lm.e.at(o, s);
     }
     mat D(neta, neta, fill::zeros);
     for (int l = 0; l < neta; l++)
@@ -309,7 +309,7 @@ static double foceiThetaDPhi(const arma::vec& rf, const arma::vec& rR, const Cen
                              bool hasDv, int d, int nobs) {
   double s = 0.0;
   for (int o = 0; o < nobs; o++)
-    s += rf[o] * (hasDv ? a.at(o, d) - dvSens.at(o, d) : a.at(o, d)) + rR[o] * aR.at(o, d) + lm.L[o] * lm.e(o, d);
+    s += rf[o] * (hasDv ? a.at(o, d) - dvSens.at(o, d) : a.at(o, d)) + rR[o] * aR.at(o, d) + lm.L[o] * lm.e.at(o, d);
   return s;
 }
 void foceiGradSubjectFR_(const arma::mat& a, const arma::cube& A,
