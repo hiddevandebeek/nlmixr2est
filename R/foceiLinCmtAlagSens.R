@@ -339,6 +339,20 @@
   list(always = .eta(c("rate", "dur")), f = .eta("f"), lag = .eta(c("lag", "alag")))
 }
 
+#' What classic event ids (100 and up) say about their dose
+#' @param evid classic event ids; smaller ones are neither infusions nor steady state
+#' @return list(cmt =, infusion =, ss =), one element per id
+#' @noRd
+.foceiEvidParts <- function(evid) {
+  .dose <- !is.na(evid) & evid >= 100
+  list(
+    cmt = (evid %% 10000) %/% 100 + 100 * (evid %/% 1e5),
+    # 1, 2: rate or duration in the data; 6 to 9: modeled
+    infusion = .dose & (evid %/% 10000) %% 10 %in% c(1, 2, 6:9),
+    ss = .dose & evid %% 100 %in% c(9:13, 19, 20, 40)
+  )
+}
+
 #' Finite-difference flags of the inner model, completed with what the data need
 #'
 #' The closed-form `f()` term is `pred / F`, right for a bolus; an infusion
@@ -354,13 +368,11 @@
   if (length(.lin$f) + length(.lin$lag) == 0L) {
     return(.flag)
   }
-  .dose <- unique(evid[evid >= 100])
-  .inf <- .dose[(.dose %/% 10000) %% 10 %in% c(1, 2, 6:9)]
-  if (length(.inf) > 0L) {
+  .dose <- .foceiEvidParts(evid)
+  if (any(.dose$infusion)) {
     .flag[.lin$f] <- 1L
   }
-  # 1: a plain dose, 30: compartment off, 50 to 70: phantom and transit records
-  if (!all(.inf %% 100 %in% c(1, 30, 50, 60, 70))) {
+  if (any(.dose$infusion & .dose$ss)) {
     .flag[.lin$lag] <- 1L
   }
   .flag
