@@ -68,7 +68,7 @@
   }
   .covs <- ui$allCovs
   .covs <- .covs[.rxFoceiLinCmtCarryInterp(ui, .covs) == "midpoint"]
-  # (last: the probe compiles and solves a small model, about 1 s)
+  # (the probe last: it compiles and solves a small model)
   if (!length(.covs) || !.rxFoceiLinCmtIntervalCovs()) character(0) else .covs
 }
 
@@ -122,11 +122,9 @@
 #'   interval value)
 #' @noRd
 .rxFoceiLinCmtCarryCovInterval <- function(covs, interp) {
-  if (!.rxFoceiLinCmtIntervalCovs()) {
-    return(NULL)
-  }
   covs <- covs[interp[covs] %in% c("locf", "midpoint", "linear")]
-  if (length(covs) == 0L) {
+  # (the probe last: it compiles and solves a small model)
+  if (length(covs) == 0L || !.rxFoceiLinCmtIntervalCovs()) {
     return(NULL)
   }
   .copies <- character(0)
