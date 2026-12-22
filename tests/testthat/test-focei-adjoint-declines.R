@@ -152,7 +152,13 @@ nmTest({
     .dd$TIME <- .dd$TIME + 0.01
     .e2 <- rbind(.d, .dd)
     .e2 <- .e2[order(.e2$ID, .e2$TIME, -.e2$EVID), ]
-    .decline(.base, .e2, "replace, multiply or compartment-off records are not covered", sigdig = 8, rxControl = .tight)
+    .decline(
+      .base,
+      .e2,
+      "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered",
+      sigdig = 8,
+      rxControl = .tight
+    )
     .mdv <- .d
     .mdv$MDV <- 0L
     .mdv$MDV[.mdv$EVID == 1] <- 1L
@@ -160,7 +166,7 @@ nmTest({
     .decline(
       .base,
       .mdv,
-      "replace, multiply or compartment-off records are not covered",
+      "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered",
       sigdig = 8,
       rxControl = .tight
     )

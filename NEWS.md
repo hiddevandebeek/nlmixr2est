@@ -675,8 +675,7 @@
   endpoints, an eta in an initial condition, a fixed `mtime()` (constants or
   subject-constant covariates), FOCE+ and a transformed DV (`lnorm()`, or
   `boxCox()`/`yeoJohnson()` with a fixed or an estimated lambda, #1667) are
-  covered.  Records without an observation value (`EVID = 2`, a missing `DV`,
-  `MDV = 1`) are covered (they carry no data, so no seed).  A fit the
+  covered.  A fit the
   route does not cover (another solver, `SS = 2`, a lag time with steady-state
   or additional (`ADDL`) doses, a modeled rate or duration with steady-state
   doses, replace/multiply records, `linCmt()`, `delay()`, an `mtime()` or time

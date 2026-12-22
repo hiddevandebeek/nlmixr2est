@@ -6,6 +6,7 @@ nmTest({
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
     skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
+    skip_if_not(.foceiHessianSweepEvents(), "this rxode2 has no event pair rows")
     skip_if_not("liblsodaadj" %in% names(rxode2::odeMethodToInt(NULL)), "this rxode2 has no discrete adjoint engine")
   }
 
@@ -201,7 +202,7 @@ nmTest({
     .d <- .make()
     # a classic EVID of the 40000s: the dose replaces the amount of the compartment.  A replace
     # record sets a state, not its tangents, so the adjoint declines it even where rxode2's event
-    # pair rows cross it for the sweep (.foceiAdjointFacts() sets evBad and evDose for it)
+    # pair rows cross it for the sweep (.foceiAdjointFacts() sets evBad for it)
     .d$EVID[which(.d$EVID > 100)[1]] <- 40101L
     .r <- .fitMsg(.d, .ctl(TRUE))
     expect_true(any(grepl("not covered", .r$msg)))

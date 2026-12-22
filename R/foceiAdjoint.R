@@ -71,11 +71,10 @@
 #' What the data say the adjoint route needs to know
 #'
 #' The sweep Hessian's facts (`ss`: steady-state doses; `evBad`: records the sweep does not transpose, the
-#' replace/multiply ones included; `evDose`: the dose-like ones among them) and `tv`: the covariates that vary within a
-#' subject.
+#' replace/multiply ones included) and `tv`: the covariates that vary within a subject.
 #' @param ui model UI
 #' @param data the fit's data
-#' @return list(evBad, evDose, ss, tv), or NULL when the data cannot be read
+#' @return list(evBad, ss, tv), or NULL when the data cannot be read
 #' @noRd
 .foceiAdjointFacts <- function(ui, data) {
   .f <- .foceiHessianSweepFacts(ui, data)
@@ -110,7 +109,7 @@
   if (!is.null(.rd) && "EVID" %in% names(.rd)) {
     .ev <- suppressWarnings(as.numeric(.rd[["EVID"]]))
     .whI <- ifelse(!is.na(.ev) & .ev > 100, (.ev %/% 10000) %% 10, -1)
-    if (any(.ev %in% c(5, 6)) || any(.whI %in% c(4, 5))) .f$evBad <- .f$evDose <- TRUE
+    if (any(.ev %in% c(5, 6)) || any(.whI %in% c(4, 5))) .f$evBad <- TRUE
   }
   .f
 }
@@ -444,8 +443,9 @@
       if (isTRUE(x$facts$anySs2) && !.foceiAdjointDoseCaps()[["ss2"]]) "steady-state doses with SS = 2 are not covered"
     },
     events = function(x) {
-      # EVID 2, missing-DV and MDV = 1 records carry no data (a zero seed); only dose-like records decline
-      if (isTRUE(x$facts$evDose)) "replace, multiply or compartment-off records are not covered"
+      if (isTRUE(x$facts$evBad)) {
+        "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered"
+      }
     },
     # read from the model text, before the symbolic step that cannot expand it
     delay = function(x) if (.foceiModelCalls(x$ui, "delay")) "delay() is not covered"

@@ -10253,7 +10253,7 @@ static void adjRefusedStop() {
   if (_gradPooled.ok && _gradPooled.lapOn && op_focei.adjRefusedSite == 0)
     stop("adjointGrad: the adjoint gradient was refused at run time (site #%d)", op_focei.lastDeclineSite);
   if (!_gradPooled.ok || !_gradPooled.adjOn || op_focei.adjRefusedSite == 0) return;
-  if (op_focei.adjRefusedSite == 34)
+  if (op_focei.adjRefusedSite == 43)
     stop("adjointGrad: the forward model is needed for %d subject(s) rxode2 declined at run time",
          op_focei.adjRefusedSubjects);
   // site 39: the sweep Hessian's own solve (site 38 is the Laplace adjoint's second-order check)
@@ -25462,11 +25462,11 @@ static bool adjNewtonKept(bool isFoce, const AdjKeep &adjKeep, int nsub, const s
 static bool adjRefusedTooMany(const FoceiGradPooledSetup &G, int n, int nsub) {
   return n * 4 > nsub || (n > 0 && G.adjRefuseAll);
 }
-// Refused subjects and no forward model: the decline site (0: none).  The first refusal stops the fit (34), and R
+// Refused subjects and no forward model: the decline site (0: none).  The first refusal stops the fit (43), and R
 // sets it up again with the forward model, which no fit builds before one subject needs it.
 static int adjRefusedNoFwd(const FoceiGradPooledSetup &G, int n, int nsub) {
   if (_gradPooledFwd.ok || n == 0) return 0;
-  if (!G.adjFwdAsked) return 34;
+  if (!G.adjFwdAsked) return 43;
   return adjRefusedTooMany(G, n, nsub) ? 33 : 0;
 }
 // the subjects rxode2 refused: without a solve, or skipped by FOCE's Newton for want of one.  (A subject that Newton
