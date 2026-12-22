@@ -45,6 +45,7 @@ nmTest({
   }
 
   # one fit with the adjoint gradient evaluated at fixed parameters; the options are set around the fit.  The block
+<<<<<<< HEAD
   # map handed to rxode2 is read from the fitted setup (.foceiAdjointSetup(), also reached on a model cache hit).
   .blkGrad <- function(blocks, mod = .blkMod, adjoint = TRUE, prune = TRUE, est = "focei") {
     .g <- NULL
@@ -60,6 +61,11 @@ nmTest({
       },
       .package = "nlmixr2est"
     )
+=======
+  # map handed to rxode2 (the expansion's `blk`) is read from the fit's model, which a cached build also carries.
+  .blkGrad <- function(blocks, mod = .blkMod, adjoint = TRUE, prune = TRUE, est = "focei") {
+    .g <- NULL
+>>>>>>> refs/w/2444
     .hook <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
       fn(par)
       .g <<- gr(par)
@@ -88,8 +94,12 @@ nmTest({
       g = .g,
       nBlock = .fit$env$nAdjBlock,
       nSeeded = .fit$env$nAdjSeeded,
+<<<<<<< HEAD
       declined = .fit$env$declines$adjointGrad,
       map = .map,
+=======
+      map = .fit$env$foceiModel$outerMeta$adj[c("blk", "nBase")],
+>>>>>>> refs/w/2444
       nFd = .fit$env$nOuterFdInd,
       check = .fit$env$nAdjCheck
     )
@@ -118,14 +128,15 @@ nmTest({
 
   test_that("an eta direction without tangent states gets no block, and a physical state named like a tangent is no tangent", {
     skip_if_not(.rxode2Optional()[["adjXComb"]], "this rxode2 has no rxode2AdjXComb slot")
-    # eta.v enters the prediction only: its tangents are pruned
+    # eta.v enters the prediction only: its tangents are pruned.  It sits between the other two, so a block row is
+    # not the number of its eta
     .pruned <- function() {
       ini({
         tka <- 0.4
         tcl <- -1
         eta.ka ~ 0.2
-        eta.cl ~ 0.1
         eta.v ~ 0.1
+        eta.cl ~ 0.1
         add.sd <- 0.2
       })
       model({

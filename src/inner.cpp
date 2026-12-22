@@ -19479,8 +19479,9 @@ Environment foceiFitCpp_(Environment e){
     _innerCurv.clear();
     _innerCurvN[0] = 0; _innerCurvN[1] = 0; _agqDeferN = 0;
   }
-  // no analytic-gradient setup (and so no in-inner eta polish) carried over from another fit
-  if (_etaPolish != 0) _gradPooled.clear();
+  // no analytic-gradient setup carried over from another fit (the in-inner eta polish and the kept inner records
+  // would read it before this fit loads its own)
+  _gradPooled.clear();
   struct EtaPolishScope {
     ~EtaPolishScope() { etaPolishReset(); }
   } _etaPolishScope;
@@ -25852,7 +25853,8 @@ static bool adjKeepOptionOff() {
 static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
   if (!G.ok || !G.adjOn || G.isLL || G.adjMethod != 202) return false;
-  if (G.neta <= 0 || op_focei.covFdDirect) return false;
+  // (the kept arrays are sized from the setup and filled with the fit's etas)
+  if (G.neta <= 0 || G.neta != op_focei.neta || op_focei.covFdDirect) return false;
   return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
@@ -25900,7 +25902,8 @@ static void adjKeepEnd() {
   nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
   nmAdjJacSet(NULL, 0, 0, NULL, NULL);
 }
-// subject i's kept solve is the one of this theta, eta and tolerance factor
+// subject i's kept solve is the one of this theta, eta and tolerance factor (a filter: the key of rxode2's record
+// holds the tolerances it was integrated at, so a tightened or retried solve is refused there)
 static bool adjKeepMatches(int i, const arma::mat &ebes, int neta) {
   if (!_akl.have[(size_t)i] || i >= (int)op_focei.outerTolFactorPer.size()) return false;
   const double *k = &_akl.key[(size_t)i * (size_t)_akl.stride];
@@ -25913,7 +25916,7 @@ static void adjKeepAllow(const std::vector<double> &thVals, const arma::mat &ebe
   const int one = 1;
   bool same = (int)thVals.size() >= (int)_akl.theta.size();
   for (size_t t = 0; same && t < _akl.theta.size(); ++t) same = thVals[t] == _akl.theta[t];
-  long bytes = 0;
+  int64_t bytes = 0;   // (long is 32 bits on Windows)
   for (int i = 0; i < nsub; ++i) {
     bytes += nmAdjKeepCtl(6, i, NULL);
     const bool ok = same && adjKeepMatches(i, ebes, neta);
@@ -26176,7 +26179,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
     OuterTolTightScope tightOn(op_focei.adjTolTight[mode.kind == adjPop ? 1 : 0], nsub);
     const double fMin = adjChkMinFactor();
     op_focei.nAdjChkSolve += nsub;
-    if (mode.kind == adjEta) adjKeepAllow(thVals, ebes, nsub, neta);   // (a tightened factor does not match)
+    if (mode.kind == adjEta) adjKeepAllow(thVals, ebes, nsub, neta);   // (rxode2 refuses a tightened subject's record)
     adjChkFirstFill(G, thVals, ebes, cores, op, nsub, neta, Es, pre, fMin, tightOn.tight, priv);
     if (mode.kind == adjEta) adjKeepCount(nsub);
     adjChkLadder(G, thVals, ebes, cores, op, nsub, neta, Es, S, pre, ok, fMin, tightOn.tight, priv);
