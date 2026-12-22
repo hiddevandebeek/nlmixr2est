@@ -25129,8 +25129,8 @@ static void adjPairSetBlocks(const FoceiGradPooledSetup &G);
 // states of the one from the other (rxode2AdjKeepCtl, what = 8); a second-order state the inner Hessian's model does
 // not have is identically zero there.  False: the two models do not match
 static bool adjKeepLapMap(const FoceiGradPooledSetup &G, int nBase, std::vector<int> &map) {
-  if (op_focei.predHess2Offset < 0 || op_focei.hess2LinCmt || !odeSwapLoaded(odeSlotHess2) ||
-      odeSwapHasEs(odeSlotHess2)) return false;
+  // (no eta reads a dosing modifier: the gradient's model declines that, .foceiLapAdjTable)
+  if (op_focei.predHess2Offset < 0 || op_focei.hess2LinCmt || !odeSwapLoaded(odeSlotHess2)) return false;
   const std::vector<std::string> &from = odeSwapStates(odeSlotHess2), &to = odeSwapStates(odeSlotOuter);
   if ((int)to.size() != nBase || odeSwapNPrivPars(odeSlotOuter) != G.neta * (G.neta + 1) / 2) return false;
   std::map<std::string, int> at;
