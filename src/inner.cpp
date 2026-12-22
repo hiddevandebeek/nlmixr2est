@@ -21796,13 +21796,13 @@ static void outerReadRowRFloored(int nsig, int ko, VaeOuterE &E) {
   if ((arma::uword)ko < E.rFloored.n_elem) E.rFloored[ko] = 1;
   E.aR.row(ko).zeros();
   for (arma::uword i = 0; i < E.AR.n_cols; ++i)
-    for (arma::uword j = 0; j < E.AR.n_slices; ++j) E.AR(ko, i, j) = 0.0;
+    for (arma::uword j = 0; j < E.AR.n_slices; ++j) E.AR.at(ko, i, j) = 0.0;
   if (nsig > 0) {
     E.Rsig.row(ko).zeros();
     for (arma::uword i = 0; i < E.RsigDir.n_cols; ++i)
-      for (arma::uword j = 0; j < E.RsigDir.n_slices; ++j) E.RsigDir(ko, i, j) = 0.0;
+      for (arma::uword j = 0; j < E.RsigDir.n_slices; ++j) E.RsigDir.at(ko, i, j) = 0.0;
     for (arma::uword i = 0; i < E.Rsig2.n_cols; ++i)
-      for (arma::uword j = 0; j < E.Rsig2.n_slices; ++j) E.Rsig2(ko, i, j) = 0.0;
+      for (arma::uword j = 0; j < E.Rsig2.n_slices; ++j) E.Rsig2.at(ko, i, j) = 0.0;
   }
 }
 
@@ -21811,19 +21811,19 @@ static void outerReadRowR(const OuterCols &C, int ko, const double *lhs, VaeOute
   const int nsig = C.nsig;
   E.R[ko] = lhs[C.rvarf];
   if ((arma::uword)ko < E.rFloored.n_elem) E.rFloored[ko] = 0;
-  for (int d = 0; d < C.rvar1.size(); ++d) E.aR(ko, d) = lhs[C.rvar1[d]];
+  for (int d = 0; d < C.rvar1.size(); ++d) E.aR.at(ko, d) = lhs[C.rvar1[d]];
   for (int r = 0; r < C.rvar2.size(); ++r) {
     double v = lhs[C.rvar2[r]];
-    E.AR(ko, C.ii[r], C.jj[r]) = v; E.AR(ko, C.jj[r], C.ii[r]) = v;
+    E.AR.at(ko, C.ii[r], C.jj[r]) = v; E.AR.at(ko, C.jj[r], C.ii[r]) = v;
   }
   for (int s = 0; s < nsig; ++s) {
-    E.Rsig(ko, s) = lhs[C.rsig[s]];
+    E.Rsig.at(ko, s) = lhs[C.rsig[s]];
     const std::vector<int> &r1 = C.rsig1[(size_t)s];
-    for (int d = 0; d < r1.size(); ++d) E.RsigDir(ko, d, s) = lhs[r1[d]];
+    for (int d = 0; d < r1.size(); ++d) E.RsigDir.at(ko, d, s) = lhs[r1[d]];
   }
   for (int r = 0; r < C.rsig2.size(); ++r) {
     double v = lhs[C.rsig2[r]];
-    E.Rsig2(ko, C.sigA[r], C.sigB[r]) = v; E.Rsig2(ko, C.sigB[r], C.sigA[r]) = v;
+    E.Rsig2.at(ko, C.sigA[r], C.sigB[r]) = v; E.Rsig2.at(ko, C.sigB[r], C.sigA[r]) = v;
   }
   // Mirror likInner0's floor: a floored (or zero -> 1) R is constant in every
   // direction, so its derivatives must be zero too (#1132).
@@ -21835,10 +21835,10 @@ static void outerReadRowR(const OuterCols &C, int ko, const double *lhs, VaeOute
 static void outerReadRow(const OuterCols &C, int neta, int ko, const double *lhs, VaeOuterE &E) {
   const int nd = C.nd;
   E.f[ko] = lhs[C.predf];
-  for (int d = 0; d < C.f1.size(); ++d) E.a(ko, C.fDirIdx[d]) = lhs[C.f1[d]];
+  for (int d = 0; d < C.f1.size(); ++d) E.a.at(ko, C.fDirIdx[d]) = lhs[C.f1[d]];
   for (int r = 0; r < C.f2.size(); ++r) {
     double v = lhs[C.f2[r]];
-    E.A(ko, C.iiF[r], C.jjF[r]) = v; E.A(ko, C.jjF[r], C.iiF[r]) = v;
+    E.A.at(ko, C.iiF[r], C.jjF[r]) = v; E.A.at(ko, C.jjF[r], C.iiF[r]) = v;
   }
   for (size_t r = 0; r < C.f3.size(); ++r) {
     // symmetric in all three indices: fill every permutation whose first two are etas
@@ -21853,7 +21853,7 @@ static void outerReadRow(const OuterCols &C, int neta, int ko, const double *lhs
   }
   lapChainFill(lhs, C, ko, E.A, E.A3);
   if (C.hasR) outerReadRowR(C, ko, lhs, E);
-  if (C.hasT) for (size_t c = 0; c < C.tr.size(); ++c) E.trans(ko, c) = lhs[C.tr[c]];
+  if (C.hasT) for (size_t c = 0; c < C.tr.size(); ++c) E.trans.at(ko, c) = lhs[C.tr[c]];
 }
 
 // Every block of E that outerReadE filled is finite (E.f only when checkF).
@@ -21893,11 +21893,11 @@ static bool outerEFNegInf(const OuterCols &C, const VaeOuterE &E) {
 // consistent with it at exactly the rows where the analytic assembly cannot.
 static bool outerETransClamped(const VaeOuterE &E, int nobs) {
   for (int ko = 0; ko < nobs; ++ko) {
-    int _tYj0 = (int)E.trans(ko, 0), _tDist = 0, _tTrans = 0;
+    int _tYj0 = (int)E.trans.at(ko, 0), _tDist = 0, _tTrans = 0;
     _splitYj(&_tYj0, &_tDist, &_tTrans);
     if (_tTrans != 0 && _tTrans != 3) continue;   // not boxCox(0) or log/lnorm(3)
-    double _rawF = _powerDi(E.f[ko], E.trans(ko, 1), (int)E.trans(ko, 0),
-                            E.trans(ko, 2), E.trans(ko, 3));
+    double _rawF = _powerDi(E.f[ko], E.trans.at(ko, 1), (int)E.trans.at(ko, 0),
+                            E.trans.at(ko, 2), E.trans.at(ko, 3));
     if (!R_finite(_rawF) || _rawF <= _eps) return true;
   }
   return false;
@@ -24416,8 +24416,6 @@ struct GradPooledBlocks {
   std::vector<int> nobs;
   arma::ivec off;
   int totObs = 0;
-  arma::mat a, aR;
-  arma::cube A, AR;
   arma::vec f, y, R;
   arma::mat Rsig;
   arma::cube RsigDir;
@@ -24565,8 +24563,6 @@ static bool gradPooledBlocksSize(const FoceiGradPooledSetup &G,
   const int totObs = B.totObs;
   B.off.set_size((unsigned int)nsub + 1); B.off[0] = 0;
   for (int i = 0; i < nsub; ++i) B.off[i + 1] = B.off[i] + B.nobs[(size_t)i];
-  B.a.zeros(totObs, nd); B.aR.zeros(totObs, nd);
-  B.A.zeros(totObs, nd, nd); B.AR.zeros(totObs, nd, nd);
   B.f.zeros(totObs); B.y.zeros(totObs); B.R.zeros(totObs);
   B.Rsig.zeros(totObs, nsg);
   B.RsigDir.zeros(totObs, nd, nsg);
@@ -24597,10 +24593,6 @@ static bool gradPooledStack(const FoceiGradPooledSetup &G,
     int o0 = B.off[i], n = B.nobs[(size_t)i];
     if (!E.ok) continue;                     // finite-differenced; rows stay zero
     const arma::vec jac0 = jacLam;
-    B.a.rows(o0, o0 + n - 1) = E.a;
-    B.aR.rows(o0, o0 + n - 1) = E.aR;
-    B.A.rows(o0, o0 + n - 1) = E.A;
-    B.AR.rows(o0, o0 + n - 1) = E.AR;
     B.f.subvec(o0, o0 + n - 1) = E.f;
     B.R.subvec(o0, o0 + n - 1) = E.R;
     if (nsg > 0) {
@@ -24935,7 +24927,7 @@ static bool adjReadBack(int cSub, int nobs, const AdjCtx &X, AdjSub &S) {
   S.floored = arma::find(S.rawR < foceiRFloor);
   if (X.mode.kind == adjPop) { (*X.pre)[(size_t)cSub] = 1; return true; }
   GradPooledBlocks B;
-  B.a.zeros(nobs, G.nd); B.y.zeros(nobs); B.hasLam = false;
+  B.y.zeros(nobs); B.hasLam = false;
   B.hasCens = hasRxCens(rx) || hasRxLimit(rx);
   B.cens.zeros(B.hasCens ? nobs : 0); B.lim.set_size(B.hasCens ? nobs : 0);
   arma::vec jac;
@@ -25770,8 +25762,9 @@ static bool gradPooledCore(const FoceiGradPooledSetup &G,
     if (!Es[(size_t)i].ok) return;
     try {
       int o0 = off[i], o1 = off[i + 1] - 1;
-      arma::mat ai = B.a.rows(o0, o1), aRi = B.aR.rows(o0, o1);
-      arma::cube Ai = B.A.rows(o0, o1), ARi = B.AR.rows(o0, o1);
+      const VaeOuterE &Ei = Es[(size_t)i];   // the subject's own blocks, no stacked copy
+      const arma::mat &ai = Ei.a, &aRi = Ei.aR;
+      const arma::cube &Ai = Ei.A, &ARi = Ei.AR;
       arma::mat Rsigi = subjectRowsOrEmpty(B.Rsig, o0, o1);
       arma::cube RsigDiri = (nsg > 0) ? arma::cube(B.RsigDir.rows(o0, o1)) :
         arma::cube(o1 - o0 + 1, nd, 0);
@@ -34025,7 +34018,7 @@ static void foceiHessianPrepare(void *ptr) {
 // A subject's observed DV (and censoring) stacked for the Hessian kernels
 static bool foceiHessianStackObs(const FoceiGradPooledSetup &g, const VaeOuterE &e, int id, int nobs,
                                  GradPooledBlocks &obs) {
-  obs.a.zeros(nobs, g.nd); obs.y.zeros(nobs); obs.hasLam = false;
+  obs.y.zeros(nobs); obs.hasLam = false;
   obs.hasCens = hasRxCens(rx) || hasRxLimit(rx);
   obs.cens.zeros(obs.hasCens ? nobs : 0); obs.lim.set_size(obs.hasCens ? nobs : 0);
   arma::vec jacobian;
