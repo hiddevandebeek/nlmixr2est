@@ -5369,17 +5369,67 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   unclass(.ret)[.foceiLazyPlainNames]
 }
 
+#' The lazy sets built last, kept across fits of the same model
+#'
+#' A refit at another theta (`nlmixr2ObjGrad()`) rebuilds the ui and so the lazy
+#' set, and the set is the same for the same model: it is keyed on the bundle's
+#' digest (`rxUiGet.foceiModelDigest()`, which carries the model text, the
+#' codegen controls and the data facts), the kind and which set it is.  One
+#' entry per set; a different key replaces it.
+#' @noRd
+.foceiLazySetCache <- new.env(parent = emptyenv())
+
+# (the caller is not in the digest: a SAEM phi1 build leaves the outer models out)
+.foceiLazySetKey <- function(spec) {
+  paste(rxUiGet.foceiModelDigest(spec$x), spec$kind, .analyticGradCaller(spec$x[[1]]), sep = "|")
+}
+
+#' Did the build give every model a fit solves?  A set missing one (a build that failed, or one that leaves the
+#' outer models out) is not kept, so the next request builds it again
+#' @noRd
+.foceiLazySetComplete <- function(set, ui, plain) {
+  .names <- if (plain) {
+    c("inner", "predOnly")
+  } else {
+    c("predOnlyLlik", "outerLlik", if (as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) > 1L) "outerNodeLlik")
+  }
+  all(vapply(set[.names], inherits, logical(1), what = "rxode2"))
+}
+
+#' Can a kept lazy set still be solved?  `FALSE` when a dll is gone and cannot be rebuilt
+#' @noRd
+.foceiLazySetLoads <- function(set) {
+  all(vapply(
+    set,
+    function(m) {
+      !inherits(m, "rxode2") || isTRUE(tryCatch(rxode2::rxLoad(m), error = function(e) FALSE))
+    },
+    logical(1)
+  ))
+}
+
 .foceiLazyBuild <- function(spec, name) {
   if (exists(name, envir = spec$env, inherits = FALSE)) {
     return(get(name, envir = spec$env, inherits = FALSE))
   }
   .envFun <- switch(spec$kind, focei = rxUiGet.foceiEnv, foce = rxUiGet.foceEnv, ebe = rxUiGet.getEBEEnv)
   # the bundle already holds predNoLhsLlik; keep only the lazy models, so one build serves every name
-  .names <- if (name %in% .foceiLazyPlainNames) .foceiLazyPlainNames else .foceiLazyLlikNames
-  .set <- if (name %in% .foceiLazyPlainNames) {
-    .foceiPlainSet(spec$x, .envFun)
-  } else {
-    .foceiLlikSet(spec$x, .envFun, skip = "predNoLhs")
+  .plain <- name %in% .foceiLazyPlainNames
+  .names <- if (.plain) .foceiLazyPlainNames else .foceiLazyLlikNames
+  # the set another fit of the same model (a refit at a new theta) already built
+  .key <- .foceiLazySetKey(spec)
+  .grp <- if (.plain) "plain" else "llik"
+  .hit <- .foceiLazySetCache[[.grp]]
+  .set <- if (identical(.hit$key, .key) && .foceiLazySetLoads(.hit$set)) .hit$set
+  if (is.null(.set)) {
+    .set <- if (.plain) {
+      .foceiPlainSet(spec$x, .envFun)
+    } else {
+      .foceiLlikSet(spec$x, .envFun, skip = "predNoLhs")
+    }
+    if (.foceiLazySetComplete(.set, spec$x[[1]], .plain)) {
+      .foceiLazySetCache[[.grp]] <- list(key = .key, set = .set)
+    }
   }
   for (.n in .names) {
     assign(.n, .set[[.n]], envir = spec$env)
