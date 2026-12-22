@@ -39,6 +39,23 @@ nmTest({
     )
   })
 
+  test_that("the sweep Hessian does not decline lagged steady-state doses", {
+    skip_if_not(.foceiHessianSweepEvents(), "this rxode2's pair rows do not cross event records")
+    # lagged SS = 1, 2, 3 boluses and periodic infusions as classic records
+    for (.evid in c(109, 119, 112, 10109, 10119, 10112)) {
+      .d <- data.frame(
+        ID = 1,
+        TIME = c(0, 1),
+        EVID = c(.evid, 0),
+        AMT = c(100, 0),
+        II = c(12, 0),
+        CMT = 1,
+        DV = c(NA, 1)
+      )
+      expect_false(.foceiHessianSweepFacts(NULL, .d)$ss, info = .evid)
+    }
+  })
+
   test_that("adjointGrad declines an eta in f() or alag() of a classic SS = 3 infusion", {
     skip_on_cran()
     skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
