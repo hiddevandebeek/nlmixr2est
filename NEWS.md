@@ -2,6 +2,9 @@
 
 ## Bug fixes
 
+- `freezeFlatTheta = TRUE` with `fast = TRUE` keeps the analytic gradient and the exact covariance after a
+  theta is frozen; the covariance was silently replaced (finite differences, or the S matrix alone).
+
 - The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
   fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
   There the sweep Hessian and the predicted modes are used as well, and a

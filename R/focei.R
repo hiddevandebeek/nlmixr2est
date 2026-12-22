@@ -8164,6 +8164,15 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .ret$ui <- .ui
   }
   .nm <- .ret$thetaNames[.flat]
+  # The analytic gradient set-up maps the optimizer's parameters onto the model's rows:
+  # drop the frozen ones.  The rows stay those of the model built before the freeze.
+  .gp <- get0(".foceiGradPooledSetup", envir = .ret, inherits = FALSE)
+  if (!is.null(.gp)) {
+    .keep <- !(.gp$parNames %in% .nm)
+    .gp$gMap <- .gp$gMap[.keep]
+    .gp$parNames <- .gp$parNames[.keep]
+    assign(".foceiGradPooledSetup", .gp, envir = .ret)
+  }
   .ret$frozenTheta <- c(.ret$frozenTheta, .nm)
   for (.n in .nm) {
     warning(paste0("'", .n, "' has a flat gradient; fixed at its initial value"), call. = FALSE)
