@@ -1,0 +1,134 @@
+nmTest({
+  # An adjointGrad nlminb fit keeps the forward record of each subject's last inner solve and the gradient's solve at the
+  # same (theta, eta, tolerance factor) replays it instead of solving forward again: same fit, fewer solves.
+  .skipAdj <- function() {
+    skip_on_cran()
+    skip_if_not_installed("nlmixr2data")
+    skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
+    skip_if_not("liblsodaadj" %in% names(rxode2::odeMethodToInt(NULL)), "this rxode2 has no discrete adjoint engine")
+    skip_if(!isTRUE(nlmixr2est:::.rxode2Optional()[["adjKeepCtl"]]), "this rxode2 has no kept forward record")
+  }
+  .mod <- function() {
+    function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        eta.ka ~ 0.2
+        eta.cl ~ 0.3
+        eta.v ~ 0.1
+        add.sd <- 0.7
+        prop.sd <- 0.1
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd) + prop(prop.sd)
+      })
+    }
+  }
+  .fit <- function(keep, step = 1e-3) {
+    withr::local_options(list(nlmixr2est.adjKeepLast = keep, nlmixr2est.adjKeepStep = step))
+    .d <- nlmixr2data::theo_sd
+    .d$EVID[.d$EVID == 101] <- 1L
+    suppressMessages(suppressWarnings(nlmixr2(
+      .mod(),
+      .d,
+      "focei",
+      foceiControl(
+        print = 0L,
+        covMethod = "",
+        calcTables = FALSE,
+        adjointGrad = TRUE,
+        outerOpt = "nlminb",
+        maxOuterIterations = 12L,
+        sigdig = 6,
+        rxControl = rxode2::rxControl()
+      )
+    )))
+  }
+  test_that("the gradient replays the last inner solve: the same fit", {
+    .skipAdj()
+    .on <- .fit(TRUE)
+    .off <- .fit(FALSE)
+    expect_gt(unlist(.on$env$nAdjSeeded)[1], 0)
+    .k <- unlist(.on$env$nAdjKeep) # (solves kept, gradient solves that tried a replay, subjects replayed, bytes kept per subject)
+    expect_gt(.k[3], 0)
+    expect_equal(.k[2], .k[3])
+    expect_equal(unlist(.off$env$nAdjKeep)[3], 0)
+    expect_identical(.on$objf, .off$objf)
+    expect_identical(.on$theta, .off$theta)
+  })
+  test_that("every solve kept (no move limit) is the same fit", {
+    .skipAdj()
+    .on <- .fit(TRUE, Inf)
+    .off <- .fit(FALSE)
+    expect_gt(unlist(.on$env$nAdjKeep)[3], 0)
+    expect_identical(.on$objf, .off$objf)
+  })
+  # the gradients of an optimizer's calls in an unusual order: twice at one point, after a trial at another point
+  .grads <- function(keep, cores, d) {
+    withr::local_options(list(nlmixr2est.adjKeepLast = keep))
+    .g <- list()
+    .opt <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+      .x <- par + 0.02 * rep_len(c(1, -1), length(par))
+      .y <- par - 0.03 * rep_len(c(1, -1), length(par))
+      .add <- function(v) .g[[length(.g) + 1L]] <<- v
+      fn(par)
+      .add(gr(par))
+      fn(.x)
+      .add(gr(.x))
+      .add(gr(.x))
+      fn(.y)
+      .add(gr(.x))
+      .add(fn(.y))
+      .add(gr(.y))
+      list(x = par, convergence = 0L, message = "")
+    }
+    .f <- suppressMessages(suppressWarnings(nlmixr2(
+      .mod(),
+      d,
+      "focei",
+      foceiControl(
+        print = 0L,
+        covMethod = "",
+        calcTables = FALSE,
+        fast = TRUE,
+        adjointGrad = TRUE,
+        etaPolish = "none",
+        outerOpt = .opt,
+        sigdig = 6,
+        rxControl = rxode2::rxControl(method = "liblsoda", cores = cores)
+      )
+    )))
+    list(g = .g, keep = unlist(.f$env$nAdjKeep), seeded = unlist(.f$env$nAdjSeeded))
+  }
+  test_that("replayed gradients are the solved-again ones for every call order, subject and thread count", {
+    .skipAdj()
+    .d <- nlmixr2data::theo_sd
+    .d$EVID[.d$EVID == 101] <- 1L
+    .d$CMT <- ifelse(.d$EVID == 1L, 1L, 2L)
+    .d$SS <- 0L
+    .d$II <- 0
+    # (two subjects at steady state: rxode2 keeps no record of them, the gradient solves them again)
+    .ss <- .d$ID %in% c(3, 7) & .d$EVID == 1L
+    .d$SS[.ss] <- 1L
+    .d$II[.ss] <- 24
+    for (.c in c(1L, 4L)) {
+      .on <- .grads(TRUE, .c, .d)
+      .off <- .grads(FALSE, .c, .d)
+      expect_gt(.on$seeded[1], 0)
+      expect_equal(.on$seeded, .off$seeded)
+      expect_true(all(vapply(.on$g, function(x) all(is.finite(x)), NA)))
+      expect_identical(.on$g, .off$g)
+      # some subjects replayed, and never the steady-state ones (at most 10 of 12 in each of the 5 gradients)
+      expect_gt(.on$keep[3], 0)
+      expect_lte(.on$keep[3], 50)
+      expect_equal(.off$keep[3], 0)
+    }
+  })
+})

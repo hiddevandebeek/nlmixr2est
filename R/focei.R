@@ -4747,6 +4747,7 @@ attr(rxUiGet.getEBEEnv, "rstudio") <- emptyenv()
   isTRUE(getOption("nlmixr2est.adjointUnifyInner", TRUE)) &&
     identical(eventSens, "jump") &&
     isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) &&
+    !.foceiLapAdjScope(ui) &&
     isTRUE(rxode2::rxGetControl(ui, "fast", FALSE))
 }
 
@@ -5792,6 +5793,7 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     },
     # the adjoint route builds another outer model, from the data facts
     if (isTRUE(rxode2::rxGetControl(.ui, "adjointGrad", FALSE))) {
+      # (with what rxode2 or the option says the adjoint gets right at doses: the text declines read it)
       c(
         "adjointGrad",
         unlist(rxode2::rxGetControl(.ui, "adjointDataFacts", NULL)),
