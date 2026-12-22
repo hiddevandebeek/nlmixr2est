@@ -15,7 +15,7 @@
 test_that("steady-state rows keep the carry: ODE objective, gradient of the objective", {
   skip_on_cran()
   skip_if_not(.rxFoceiLinCmtCarryCapable())
-  mod <- function(lin) {
+  mod <- function(lin, extra = "") {
     fun <- eval(parse(
       text = paste(
         "function() {",
@@ -23,6 +23,7 @@ test_that("steady-state rows keep the carry: ODE objective, gradient of the obje
         "  model({",
         "    cl <- exp(tcl + eta.cl + wcl * log(wt / 70))",
         "    v <- exp(tv + eta.v)",
+        extra,
         if (lin) "    cp <- linCmt()" else "    d/dt(central) <- -cl / v * central\n    cp <- central / v",
         "    cp ~ add(add.sd)",
         "  })",
@@ -76,7 +77,12 @@ test_that("steady-state rows keep the carry: ODE objective, gradient of the obje
   p0 <- c(-1, 1.5, 0.75)
   lin <- mod(TRUE)
   ode <- mod(FALSE)
-  for (data in list(d, cls)) {
+  # and a modeled lag that reads no parameter
+  lag <- "    alag(central) <- 0.7"
+  for (case in list(list(lin, ode, d), list(lin, ode, cls), list(mod(TRUE, lag), mod(FALSE, lag), d))) {
+    lin <- case[[1]]
+    ode <- case[[2]]
+    data <- case[[3]]
     f <- fit(lin, data)
     expect_identical(f$foceiControl$linCmtSensCarry, "auto")
     expect_equal(f$objective, fit(ode, data)$objective, tolerance = 1e-6)

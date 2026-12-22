@@ -1,3 +1,18 @@
+#' Does a modeled dose (f, lag, rate, dur) keep the carry out of the outer model?
+#'
+#' A first-order build takes a lag that reads only covariates and numbers: it has no
+#' direction derivative and the solve applies it.
+#' @param s pruned symengine env of the augmented build
+#' @param order build order
+#' @return logical
+#' @noRd
+.foceiLinCmtDoseDeclines <- function(s, order) {
+  .mod <- grep("^rx_(f|lag|alag|rate|dur)_.+_$", ls(envir = s, all.names = TRUE), value = TRUE)
+  .par <- function(.n) any(grepl("^(THETA|ETA)_[0-9]+_$", .rxFoceiCarryFreeSyms(get(.n, envir = s))))
+  .ok <- order < 2L && all(grepl("^rx_a?lag_", .mod)) && !any(vapply(.mod, .par, logical(1)))
+  length(.mod) > 0L && !.ok
+}
+
 #' Outer-gradient columns of a time-varying `linCmt()` model through the carry
 #'
 #' A `linCmt()` slot that reads a covariate changing within a subject changes the
@@ -43,7 +58,9 @@
       "steady-state doses with a time-varying linCmt() parameter: this rxode2lincmt's carry has no derivative for them"
     )
   }
-  if (any(grepl("^rx_(f|lag|alag|rate|dur)_.+_$", ls(envir = s, all.names = TRUE)))) {
+  # the first-order carry is exact past a modeled lag that reads no parameter; other modeled doses and
+  # the second-order reads are not served yet
+  if (.foceiLinCmtDoseDeclines(s, order)) {
     return("a modeled dose with a time-varying linCmt() parameter")
   }
   .dirMax <- .foceiEcDirMax()
