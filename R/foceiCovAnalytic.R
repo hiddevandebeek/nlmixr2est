@@ -2457,6 +2457,7 @@
       .foceiMuRefExt(ui),
       "|lcn",
       rxode2::rxGetControl(ui, "foceiLinCmtCarryN", 0L),
+      if (isTRUE(rxode2::rxGetControl(ui, "foceiLinCmtSsNoGrad", FALSE))) "|ssng",
       if (isTRUE(third) && order >= 2L) "|f3",
       if (isTRUE(lcSlots)) "|lcs",
       if (isTRUE(llik)) "|llk",
