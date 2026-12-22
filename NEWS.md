@@ -145,6 +145,11 @@
   names that do not depend on the method, instead of `agqLow`/`agqHi`.  The old
   names still work and warn.  A finite bound is now an error for a method that
   does not apply it (FOCE, FOCEI, imp, ...); it used to be ignored (#1835).
+- `est = "laplace"` (and `ll()` models) with `options(nlmixr2est.outerHessianSweep = TRUE)` now get the exact outer
+  Hessian (the observed information of the full Laplace objective, omega block included) from one seeded reverse
+  sweep over the solves, as `est = "focei"` already did: `outerOpt = "trust"` with `outerTrustHessian = "analytic"`
+  uses it, and so does the covariance step (R and S).  A model the sweep does not cover says why at set-up and keeps
+  the finite-difference Hessian.  The objective and the gradient are unchanged.
 
 ## Performance
 

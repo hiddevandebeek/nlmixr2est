@@ -365,6 +365,24 @@
     if (identical(.control$covType, "analytic") && isTRUE(.control$covMethodExplicit)) {
       message("covMethod = \"analytic\": R is from the exact sweep Hessian instead (\"r,s\" shape)")
     }
+    # the exact information of parameters that are not separately identified is singular: say so (a
+    # finite-difference R hides it in its noise).  Condition number of R scaled to a unit diagonal, threshold 1e8
+    .R <- get0("R", envir = .ret, inherits = FALSE)
+    .d <- if (is.matrix(.R) && all(is.finite(.R)) && all(diag(.R) > 0)) 1 / sqrt(diag(.R))
+    .k <- if (!is.null(.d)) {
+      tryCatch(kappa(.R * tcrossprod(.d), exact = TRUE), error = function(e) NA_real_)
+    } else {
+      NA_real_
+    }
+    if (is.finite(.k) && .k > 1e8) {
+      message(sprintf(
+        paste0(
+          "covariance R from the sweep: numerically singular (condition number %.1e of the scaled matrix, above 1e8); ",
+          "a combination of parameters is not identified and its standard errors are not meaningful"
+        ),
+        .k
+      ))
+    }
   } else if (
     !(is.numeric(.control$covMethod) && identical(as.integer(.control$covMethod), 0L)) &&
       # the default sweep leaves a requested analytic covariance alone
