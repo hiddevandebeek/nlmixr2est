@@ -9,7 +9,7 @@
 .foceiLinCmtDoseDeclines <- function(s, order) {
   .mod <- grep("^rx_(f|lag|alag|rate|dur)_.+_$", ls(envir = s, all.names = TRUE), value = TRUE)
   .par <- function(.n) any(grepl("^(THETA|ETA)_[0-9]+_$", .rxFoceiCarryFreeSyms(get(.n, envir = s))))
-  .ok <- order < 2L && all(grepl("^rx_(a?lag|rate|dur)_", .mod)) && !any(vapply(.mod, .par, logical(1)))
+  .ok <- all(grepl("^rx_(a?lag|rate|dur)_", .mod)) && !any(vapply(.mod, .par, logical(1)))
   length(.mod) > 0L && !.ok
 }
 
