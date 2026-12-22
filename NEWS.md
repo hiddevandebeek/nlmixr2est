@@ -2,6 +2,8 @@
 
 ## New features
 
+- Setting up a large `fast = TRUE` fit parses the outer gradient model's text once instead of twice.
+
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
