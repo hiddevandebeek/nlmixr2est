@@ -38,7 +38,7 @@ nmTest({
     testthat::local_mocked_bindings(
       .foceiCompileAsyncEnd = function(keep = character(0)) {
         .kept[[length(.kept) + 1L]] <<- keep
-        .orig(keep)
+        do.call(.orig, if (length(keep)) list(keep) else list())
       }
     )
     .f1 <- .fit(TRUE)
