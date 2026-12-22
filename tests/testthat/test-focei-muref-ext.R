@@ -126,8 +126,50 @@ nmTest({
     # a scale that reads a theta stays with the forward model when the fit forms second-order columns
     .ui2 <- .extUi(.extMod("cl <- tcl * exp(eta.cl)", tcl = 2.7))
     .d2 <- c("ETA_1_", "ETA_2_", "ETA_3_", "THETA_2_")
-    expect_named(.foceiMuRefExtAdjMap(.ui2, .d2, list(), "WT", sweep = FALSE), "THETA_2_", ignore.order = TRUE)
-    expect_length(.foceiMuRefExtAdjMap(.ui2, .d2, list(), "WT", sweep = TRUE), 0L)
+    expect_named(.foceiMuRefExtAdjMap(.ui2, .d2, list(), "WT"), "THETA_2_")
+    testthat::local_mocked_bindings(.foceiOuterWantsHessian = function(ui) TRUE, .package = "nlmixr2est")
+    expect_length(.foceiMuRefExtAdjMap(.ui2, .d2, list(), "WT"), 0L)
+  })
+
+  test_that("the adjoint gradient with a reused eta matches central differences", {
+    skip_on_cran()
+    skip_if_not_installed("nlmixr2data")
+    skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
+    .res <- new.env()
+    # an outer "optimizer" that only compares the gradient with central differences of the objective
+    .hook <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+      .x <- par + 0.01 * rep_len(c(1, -1), length(par))
+      fn(.x)
+      .res$g <- gr(.x)
+      .res$fd <- vapply(
+        seq_along(.x),
+        function(i) {
+          .h <- replace(0 * .x, i, 1e-4)
+          (fn(.x + .h) - fn(.x - .h)) / 2e-4
+        },
+        numeric(1)
+      )
+      list(x = par, convergence = 0L, message = "hook")
+    }
+    testthat::local_mocked_bindings(.foceiOuterWantsHessian = function(ui) FALSE, .package = "nlmixr2est")
+    .fit <- suppressMessages(suppressWarnings(nlmixr2(
+      .extMod("cl <- tcl * exp(eta.cl)", tcl = 2.7),
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(
+        print = 0L,
+        calcTables = FALSE,
+        covMethod = "",
+        fast = TRUE,
+        adjointGrad = TRUE,
+        etaPolish = "none",
+        sigdig = 10L,
+        outerOpt = .hook,
+        rxControl = rxode2::rxControl(cores = 1L, atol = 1e-10, rtol = 1e-10)
+      )
+    )))
+    expect_gt(.fit$env$nAdjSeeded, 0L)
+    expect_equal(as.numeric(.res$g), .res$fd, tolerance = 1e-4)
   })
 
   test_that("reuse is refused when the identity cannot hold", {

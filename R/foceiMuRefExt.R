@@ -181,15 +181,14 @@
 #' The same proof as the forward model's ([.foceiAnalyticMuRefExtDirMap()]), so a theta that is a constant
 #' multiple of an eta's sensitivities is not swept by the adjoint either: it is a type 2 column scaled by `c`.
 #' A scale that reads a theta needs the curvature term `dc/dtheta` in second-order columns, which the adjoint
-#' has not: such a scale is kept only when the fit asks for no Hessian (and not for the sweep Hessian's model).
+#' has not: such a scale is kept only when the fit asks for no Hessian.
 #' @param ui rxode2 ui
 #' @param dirs direction names of the fit
 #' @param covMap covariate reuse map already accepted
 #' @param constCovs subject-constant covariates
-#' @param sweep model of the sweep Hessian
 #' @return named list as [.foceiAnalyticMuRefExtDirMap()]
 #' @noRd
-.foceiMuRefExtAdjMap <- function(ui, dirs, covMap, constCovs, sweep = FALSE) {
+.foceiMuRefExtAdjMap <- function(ui, dirs, covMap, constCovs) {
   .s <- tryCatch(ui$loadPruneSens, error = function(e) NULL)
   if (is.null(.s)) {
     return(list())
@@ -198,7 +197,7 @@
     .foceiAnalyticMuRefExtDirMap(ui, .s, rxode2::rxStateOde(.s), dirs, covMap, constCovs),
     error = function(e) list()
   )
-  if (sweep || isTRUE(.foceiOuterWantsHessian(ui))) {
+  if (isTRUE(.foceiOuterWantsHessian(ui))) {
     .m <- .m[vapply(.m, function(.x) all(all.vars(str2lang(.x$scale)) %in% constCovs), logical(1))]
   }
   .m
