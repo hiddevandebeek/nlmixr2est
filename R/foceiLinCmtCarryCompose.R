@@ -63,11 +63,13 @@
 #'   (`.rxFoceiLinCmtIntervalCovs()`); `character(0)` otherwise
 #' @noRd
 .rxFoceiLinCmtCarryMidCovs <- function(ui) {
-  if (!.foceiUsesLinCmt(ui) || !.rxFoceiLinCmtCarryBuildEnabled(ui) || !.rxFoceiLinCmtIntervalCovs()) {
+  if (!.foceiUsesLinCmt(ui) || !.rxFoceiLinCmtCarryBuildEnabled(ui)) {
     return(character(0))
   }
   .covs <- ui$allCovs
-  .covs[.rxFoceiLinCmtCarryInterp(ui, .covs) == "midpoint"]
+  .covs <- .covs[.rxFoceiLinCmtCarryInterp(ui, .covs) == "midpoint"]
+  # (last: the probe compiles and solves a small model, about 1 s)
+  if (!length(.covs) || !.rxFoceiLinCmtIntervalCovs()) character(0) else .covs
 }
 
 #' Data with the hidden copies the carry reads under midpoint
