@@ -217,7 +217,7 @@
   - The analytic outer gradient needs an rxode2lincmt whose direction carry follows steady-state
     records (nlmixr2/rxode2lincmt#42); with an older one the fit says so and uses the
     finite-difference gradient.
-- `linCmt()` models with a time-varying covariate and a modeled `alag()` that reads no
+- `linCmt()` models with a time-varying covariate and a modeled `alag()`, `rate()` or `dur()` that reads no
   parameter (a number or a covariate) now have the analytic outer gradient; it was declined.
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
