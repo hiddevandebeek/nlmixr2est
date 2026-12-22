@@ -107,7 +107,7 @@ runs:
           nlmixr2/n1qn1c
           nlmixr2/lotri
           nlmixr2/rxode2ll
-          nlmixr2/rxode2lincmt
+          hiddevandebeek/rxode2lincmt@w1131/lc-42-53
           nlmixr2/rxode2
           nlmixr2/PreciseSums
           nlmixr2/RcppTrust
