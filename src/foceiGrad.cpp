@@ -196,21 +196,26 @@ static void foceiEtaBlockHN(FoceiEtaBlock& B, const mat& a, const cube& A, const
   for (int l = 0; l < neta; l++) {
     for (int m = 0; m < neta; m++) {
       double sh = 0.0, sht = 0.0;
+      const double *al = a.colptr(l), *am = a.colptr(m), *rl = aR.colptr(l), *rm = aR.colptr(m);
+      const double *Alm = A.slice_colptr(m, l), *Rlm = AR.slice_colptr(m, l);
       for (int o = 0; o < nobs; o++) {
-        sh += B.rff[o] * a.at(o, l) * a.at(o, m) + B.rfR[o] * (a.at(o, l) * aR.at(o, m) + aR.at(o, l) * a.at(o, m)) +
-          B.rRR[o] * aR.at(o, l) * aR.at(o, m) + B.rf[o] * A.at(o, l, m) + B.rR[o] * AR.at(o, l, m);
-        sht += B.dff[o] * a.at(o, l) * a.at(o, m) + B.dfr[o] * (a.at(o, l) * aR.at(o, m) + aR.at(o, l) * a.at(o, m)) +
-          B.drr[o] * aR.at(o, l) * aR.at(o, m);
+        sh += B.rff[o] * al[o] * am[o] + B.rfR[o] * (al[o] * rm[o] + rl[o] * am[o]) +
+          B.rRR[o] * rl[o] * rm[o] + B.rf[o] * Alm[o] + B.rR[o] * Rlm[o];
+        sht += B.dff[o] * al[o] * am[o] + B.dfr[o] * (al[o] * rm[o] + rl[o] * am[o]) +
+          B.drr[o] * rl[o] * rm[o];
       }
       B.H.at(l, m) += sh; B.Ht.at(l, m) += sht;
     }
     for (int d = 0; d < ndir; d++) {
       double s = 0.0;
+      const double *al = a.colptr(l), *ac = a.colptr(d), *rl = aR.colptr(l), *rd = aR.colptr(d);
+      const double *Ald = A.slice_colptr(d, l), *Rld = AR.slice_colptr(d, l), *e = B.lm.e.colptr(d);
+      const double *dv = hasDv ? dvSens.colptr(d) : nullptr;
       for (int o = 0; o < nobs; o++) {
-        double ad = hasDv ? a.at(o, d) - dvSens.at(o, d) : a.at(o, d);  // residual pred sensitivity
-        s += B.rff[o] * a.at(o, l) * ad + B.rfR[o] * (a.at(o, l) * aR.at(o, d) + aR.at(o, l) * ad) +
-          B.rRR[o] * aR.at(o, l) * aR.at(o, d) + B.rf[o] * A.at(o, l, d) + B.rR[o] * AR.at(o, l, d);
-        s += (B.lm.fL[o] * a.at(o, l) + B.lm.rL[o] * aR.at(o, l)) * B.lm.e.at(o, d);
+        double ad = hasDv ? ac[o] - dv[o] : ac[o];  // residual pred sensitivity
+        s += B.rff[o] * al[o] * ad + B.rfR[o] * (al[o] * rd[o] + rl[o] * ad) +
+          B.rRR[o] * rl[o] * rd[o] + B.rf[o] * Ald[o] + B.rR[o] * Rld[o];
+        s += (B.lm.fL[o] * al[o] + B.lm.rL[o] * rl[o]) * e[o];
       }
       B.N.at(l, d) = s;
     }
@@ -239,12 +244,14 @@ static void foceiEtaBlockDHtD(FoceiEtaBlock& B, const mat& a, const cube& A, con
     for (int l = 0; l < neta; l++)
       for (int m = 0; m < neta; m++) {
         double v = 0.0;
+        const double *al = a.colptr(l), *am = a.colptr(m), *rl = aR.colptr(l), *rm = aR.colptr(m);
+        const double *Als = A.slice_colptr(s, l), *Ams = A.slice_colptr(s, m);
+        const double *Rls = AR.slice_colptr(s, l), *Rms = AR.slice_colptr(s, m);
         for (int o = 0; o < nobs; o++) {
-          v += ddff[o] * a.at(o, l) * a.at(o, m) + B.dff[o] * (A.at(o, l, s) * a.at(o, m) + a.at(o, l) * A.at(o, m, s)) +
-            ddfr[o] * (a.at(o, l) * aR.at(o, m) + aR.at(o, l) * a.at(o, m)) +
-            B.dfr[o] * (A.at(o, l, s) * aR.at(o, m) + a.at(o, l) * AR.at(o, m, s) + AR.at(o, l, s) * a.at(o, m) +
-                        aR.at(o, l) * A.at(o, m, s)) +
-            ddrr[o] * aR.at(o, l) * aR.at(o, m) + B.drr[o] * (AR.at(o, l, s) * aR.at(o, m) + aR.at(o, l) * AR.at(o, m, s));
+          v += ddff[o] * al[o] * am[o] + B.dff[o] * (Als[o] * am[o] + al[o] * Ams[o]) +
+            ddfr[o] * (al[o] * rm[o] + rl[o] * am[o]) +
+            B.dfr[o] * (Als[o] * rm[o] + al[o] * Rms[o] + Rls[o] * am[o] + rl[o] * Ams[o]) +
+            ddrr[o] * rl[o] * rm[o] + B.drr[o] * (Rls[o] * rm[o] + rl[o] * Rms[o]);
         }
         D.at(l, m) = v;
       }
