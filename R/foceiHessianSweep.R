@@ -40,6 +40,29 @@
   paste0("the '", names(.t)[match(.bad[1], .t)], "' solver is not covered (error-controlled CPU solvers only)")
 }
 
+#' The rxode2 method whose recorded steps the sweep Hessian reverses
+#'
+#' A `dop853` fit reverses dop853's own steps (`dop853s`); the other solvers keep the sweep's own liblsoda solve.
+#' The one-step sweep does not form the second-order terms of a steady state, a multiply / replace / off record or
+#' a dosing modifier that reads a direction yet: such a fit keeps liblsoda too.
+#' @param ui model UI holding the fit's control
+#' @param h2 the companion's second-derivative entries (`hsH2`, four integers each, the row code first)
+#' @return the method's integer code
+#' @noRd
+.foceiHessianSweepMethod <- function(ui, h2) {
+  .t <- rxode2::odeMethodToInt(NULL)
+  .rx <- rxode2::rxGetControl(ui, "rxControl", rxode2::rxControl())
+  .int <- function(.m) if (is.character(.m)) unname(.t[.m]) else as.integer(.m)
+  .f <- rxode2::rxGetControl(ui, "hessianSweepFacts", NULL)
+  # rows from 2^20 + 16 on: a dosing modifier's second derivatives (rxode2 src/adjSeed.h, RXADJ_MROW)
+  .mod <- any(h2[seq(1L, length(h2), by = 4L)] >= 1048592L)
+  .plain <- !is.null(.f) && !isTRUE(.f$anySs) && !isTRUE(.f$anyMult) && !isTRUE(.f$evBad) && !.mod
+  .composite <- !is.null(.rx$stiff2) && .int(.rx$stiff2) > 0L
+  .own <- identical(.int(.rx$method), .t[["dop853"]]) && !.composite && .plain &&
+    is.function(.nmRxFun(".rxAdjointPairMethods")) && "dop853s" %in% .nmRxFun(".rxAdjointPairMethods")()
+  .t[[if (.own) "dop853s" else "liblsodaadj"]]
+}
+
 #' Why a trust fit asked for the sweep Hessian keeps main's exact Hessian (finite-differenced third-order
 #' sensitivities over the full second-order model), or `NULL` when the sweep serves it
 #' @param ui model UI holding the fit's control

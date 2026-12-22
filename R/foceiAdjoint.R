@@ -422,10 +422,9 @@
 #' @return a function that restores the setting, or `NULL` when nothing was changed
 #' @noRd
 .foceiAdjointStepControl <- function(setup) {
-  .m <- setup$adjMethod
-  if (
-    is.null(.m) || !length(.m) || identical(as.integer(.m), as.integer(rxode2::odeMethodToInt(NULL)[["liblsodaadj"]]))
-  ) {
+  # (the adjoint gradient's engine, the sweep Hessian's)
+  .m <- as.integer(c(setup$adjMethod, setup$hsMethod))
+  if (all(.m == rxode2::odeMethodToInt(NULL)[["liblsodaadj"]])) {
     return(NULL)
   }
   .f <- .nmRxFun(".rxOneStepCtl")
@@ -433,7 +432,7 @@
     return(NULL)
   }
   .old <- .f(1L)
-  function() invisible(.f(if (isTRUE(.old)) 1L else 0L))
+  function() invisible(.f(as.integer(.old)))
 }
 
 #' Does the model call a function, by its text?

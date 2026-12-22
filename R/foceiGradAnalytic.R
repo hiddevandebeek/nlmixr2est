@@ -219,7 +219,14 @@
         ),
         .adjList,
         list(hsMinimal = isTRUE(am$minimal)),
-        tryCatch(.foceiHessianSweepSetup(am), error = function(e) NULL)
+        tryCatch(
+          {
+            .hs <- .foceiHessianSweepSetup(am)
+            if (!is.null(.hs)) .hs$hsMethod <- .foceiHessianSweepMethod(ui, .hs$hsH2)
+            .hs
+          },
+          error = function(e) NULL
+        )
       )
     },
     error = function(e) NULL

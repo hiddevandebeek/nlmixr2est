@@ -9655,6 +9655,7 @@ struct FoceiGradPooledSetup : OuterCols {
   // the sweep direction of every prediction direction
   t_dydt hsFn = nullptr;
   int hsN = 0, hsNz = 0, hsNeq = 0;
+  int hsMethod = 202;   // the rxode2 method whose steps the sweep reverses (202 liblsodaadj, else a one-step engine)
   bool hsMinimal = false;   // the outer model is the minimal second-order one
   std::vector<int> hsRow, hsCol, hsVal, hsH2, hsDim, hsTan, hsDirSrc, hsDirOwn;
   Rcpp::RObject hsCurv;   // theta -> matrix dc_s/dtheta_t of the covariate directions' scales (R function), or NULL
@@ -10005,6 +10006,7 @@ static void loadGradPooledSetupSweep(List st, FoceiGradPooledSetup &G) {
       nmAdjSeedKSet == NULL || nmAdjLayoutSwap == NULL) return;
   G.hsFn = companionDydt(as<CharacterVector>(st["hsTrans"]));
   G.hsN = as<int>(st["hsN"]); G.hsNz = as<int>(st["hsNz"]); G.hsNeq = as<int>(st["hsNeq"]);
+  if (st.containsElementNamed("hsMethod")) G.hsMethod = as<int>(st["hsMethod"]);
   G.hsRow = _ivFrom(st["hsRow"]); G.hsCol = _ivFrom(st["hsCol"]); G.hsVal = _ivFrom(st["hsVal"]);
   G.hsH2 = _ivFrom(st["hsH2"]); G.hsDim = _ivFrom(st["hsDim"]); G.hsTan = _ivFrom(st["hsTan"]);
   G.hsDirSrc = _ivFrom(st["hsDirSrc"]);
@@ -34131,20 +34133,21 @@ static bool hsCorrectionPop(const FoceiGradPooledSetup &g, int id, const std::ve
                &curv, &cw);
   return true;
 }
-// The sweep's engine while it lives: liblsoda (rxode2's liblsodaadj, 202) with its steps recorded, whatever solver the
-// fit uses; every state of the solve is a base state.
+// The sweep's engine while it lives, its steps recorded: the fit's own dop853 (g.hsMethod, layout 2), or liblsoda
+// (rxode2's liblsodaadj, 202, layout 1) for the other solvers; every state of the solve is a base state.
 struct HsEngineScope {
   rx_solving_options *op;
   double hmin;
   int lay[16];
   HsEngineScope(const FoceiGradPooledSetup &g, rx_solving_options *op_, HsCtx *X, const std::vector<int> &par) :
-    op(op_), hmin(op_->HMIN), lay{1, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, 202, -1} {
+    op(op_), hmin(op_->HMIN),
+    lay{g.hsMethod == 202 ? 1 : 2, g.hsNeq, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, g.hsNeq, g.hsMethod, -1} {
     nmAdjSeedKSet(hsCb, X, 1);
     nmAdjJacSet(g.hsFn, g.hsN, (int)g.hsRow.size(), g.hsRow.data(), g.hsCol.data());
     nmAdjJac2Set(g.hsVal.data(), (int)g.hsH2.size() / 4, g.hsH2.data(), g.hsDim[0], g.hsDim[1], g.hsDim[2], g.hsDim[3]);
     nmAdjPairSet(g.hsTan.data(), par.data(), NULL, (int)par.size(), g.hsNz, g.hsNeq, g.hsDim[1], g.hsDim[2], 2);
     // hmin is most other solvers' initial step, but a floor liblsoda cannot go below
-    if (op->stiff != 2) op->HMIN = 0.0;
+    if (op->stiff != 2 && g.hsMethod == 202) op->HMIN = 0.0;
     nmAdjLayoutSwap(op, lay);
   }
   ~HsEngineScope() {
