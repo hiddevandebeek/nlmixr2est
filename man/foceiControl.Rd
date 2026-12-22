@@ -535,6 +535,13 @@ registered estimation interceptor, stay unpruned.}
 used as \code{dropZeroSens} and a message says so once per session.  Giving both
 with different values is an error.}
 
+\item{outerShare}{When \code{TRUE} (default), the outer model of the
+\code{fast=TRUE} gradient writes each repeated sub-expression once, which
+shortens the set-up of large models; the gradient is the same to round-off.
+It needs an rxode2 whose \code{.rxSens()} has \code{share=}, and has no
+effect with \code{adjointGrad=TRUE}.}
+
+
 \item{priorMethod}{Which of the shared prior kernel's three omega
     conventions (nlmixr2/rxode2#1270) to evaluate an \code{ini({})}
     \code{prior()} under -- \code{"general"} (textbook Bayesian),
