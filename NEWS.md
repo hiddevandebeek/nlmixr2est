@@ -2,6 +2,9 @@
 
 ## Bug fixes
 
+- `freezeFlatTheta = TRUE` with `fast = TRUE` rebuilds the analytic gradient set-up after a theta
+  is frozen; the covariance silently fell back from the exact R to finite differences.
+
 - The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
   fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
   There the sweep Hessian and the predicted modes are used as well, and a
