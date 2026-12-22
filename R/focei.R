@@ -5300,6 +5300,8 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
       !is.null(.outerAm[["adj"]]) &&
       !isTRUE(.outerAm$adjSweepServes) &&
       .foceiOuterWantsHessian(ui) &&
+      # (the sweep is on by default: only a fit that set the option asked for it)
+      .foceiSweepExplicit() &&
       isTRUE(.foceiHessianSweepPlan(ui)$ask)
   ) {
     .outerAm$adj <- NULL
