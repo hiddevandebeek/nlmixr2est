@@ -50,6 +50,7 @@ foceiControl(
   fast = FALSE,
   dropZeroSens = .foceiDropZeroSensOption(),
   sensPrune = NULL,
+  outerShare = TRUE,
   priorMethod = c("auto", "general", "nwpri", "tnpri", "none"),
   fdOutlierZ = 3.5,
   fdOutlierScale = TRUE,
@@ -555,15 +556,14 @@ states), for example the depot's sensitivity to clearance.  The default is
 data with replace/multiply events or a compartment turned off, and fits with a
 registered estimation interceptor, stay unpruned.}
 
-\item{outerShare}{When \code{TRUE} (default), the outer model of the
-\code{fast=TRUE} gradient writes each repeated sub-expression once, which
-shortens the set-up of large models; the gradient is the same to round-off.
-It needs an rxode2 whose \code{.rxSens()} has \code{share=}, and has no
-effect with \code{adjointGrad=TRUE}.}
-
 \item{sensPrune}{Deprecated alias of \code{dropZeroSens}: a supplied value is
 used as \code{dropZeroSens} and a message says so once per session.  Giving both
 with different values is an error.}
+
+\item{outerShare}{When \code{TRUE} (default), the outer model of the
+\code{fast=TRUE} gradient writes each repeated sub-expression once, which
+shortens the set-up of large models; the gradient is the same to round-off.
+It needs an rxode2 whose \code{.rxSens()} has \code{share=}.}
 
 \item{priorMethod}{Which of the shared prior kernel's three omega
     conventions (nlmixr2/rxode2#1270) to evaluate an \code{ini({})}
@@ -946,7 +946,7 @@ curvature is unavailable.  \code{"trust"} is a trust-region Newton method
 \code{outerTrustHessian}; it is the default for fast FOCEi and FOCE (with
 the BFGS curvature unless \code{outerTrustHessian} says otherwise).  A parameter
 whose steps keep leaving the box is held on its bound.  Other optimizers
-can be added with [foceiOuterOptRegister()]; \code{outerOpt} may also be
+can be added with \code{\link[=foceiOuterOptRegister]{foceiOuterOptRegister()}}; \code{outerOpt} may also be
 an optimizer function itself.}
 
 \item{outerOptFallback}{Bounded derivative-free outer optimizer (a registered name)
@@ -1760,7 +1760,7 @@ keep the forward gradient there.
 The objective is evaluated with the first-order mode correction (the
 Lagrangian at the computed mode, half the multiplier times the inner score is added: the log-determinant's
 first-order error in the inner mode is cancelled with the multiplier of the
-last gradient call; `options(nlmixr2est.objLagrangian = FALSE)` turns it off).}
+last gradient call; \code{options(nlmixr2est.objLagrangian = FALSE)} turns it off).}
 }
 \value{
 The control object that changes the options for the FOCEi
