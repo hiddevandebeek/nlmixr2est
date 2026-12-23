@@ -560,18 +560,23 @@
 #' quadrature.
 #' @param ui model UI
 #' @param dir direction set from `.foceiOuterDirs()`
+#' @param sweep `TRUE`: for the Laplace sweep Hessian's model, whatever the fit's gradient route
 #' @return list(dirs, adjTheta, type, src, scale, facts, focei), or NULL when the adjoint does not apply
 #'   (the reason is in `.foceiAdjointWhy$split`)
 #' @noRd
-.foceiAdjointSplit <- function(ui, dir) {
+.foceiAdjointSplit <- function(ui, dir, sweep = FALSE) {
   .foceiAdjointWhy$split <- NULL
-  if (!isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) {
+  if (!sweep && !isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) {
     return(NULL)
   }
   .facts <- rxode2::rxGetControl(ui, "adjointDataFacts", NULL)
   .x <- list(ui = ui, dir = dir, facts = .facts)
   # an ll() / est = "laplace" fit has its own table (foceiAdjointLaplace.R)
-  .why <- if (.foceiLapAdjScope(ui)) .foceiLapAdjDecline(.x) else .foceiAdjointDeclines("control", .x)
+  .why <- if (.foceiLapAdjScope(ui)) {
+    .foceiLapAdjDecline(.x, if (sweep) c("trustHessian", "etaPolish") else character(0))
+  } else {
+    .foceiAdjointDeclines("control", .x)
+  }
   if (is.null(.why) && is.null(.facts)) {
     .why <- "the data could not be read"
   }
@@ -1196,18 +1201,26 @@
   invisible(NULL)
 }
 
-#' Did rxode2 refuse a subject of the adjoint solve at run time (the C++ gradient stopped the fit)?
-#' @param x result of `try(.foceiFitInternal())`
+#' Does an error message say that rxode2 refused a subject of the adjoint solve at run time?
+#' @param msg error message
 #' @return logical
 #' @noRd
-.foceiAdjointRefused <- function(x) {
+.foceiAdjointRefusedMsg <- function(msg) {
   grepl(
     paste0(
       "^adjointGrad: (rxode2 declined|the second-order sensitivities of the adjoint solve",
       "|the adjoint gradient was refused)"
     ),
-    conditionMessage(attr(x, "condition"))
+    msg
   )
+}
+
+#' Did rxode2 refuse a subject of the adjoint solve at run time (the C++ gradient stopped the fit)?
+#' @param x result of `try(.foceiFitInternal())`
+#' @return logical
+#' @noRd
+.foceiAdjointRefused <- function(x) {
+  .foceiAdjointRefusedMsg(conditionMessage(attr(x, "condition")))
 }
 
 #' The model text of the event translation of an adjoint fit with dose-jump tangents
@@ -1240,10 +1253,11 @@
 #' minimal second-order grid, in a slot of its own.  Built only when the fit asks for the Hessian
 #' (`.foceiHessianSweepPlan()`) and the adjoint gradient is in use.
 #' @param ui model UI
+#' @param caller `.analyticGradCaller(ui)`
 #' @return the model list (`augMod` and its metadata), or `NULL` (the reason is said once)
 #' @noRd
-.foceiAdjointSweepModel <- function(ui) {
-  .caller <- .analyticGradCaller(ui)
+.foceiAdjointSweepModel <- function(ui, caller = .analyticGradCaller(ui)) {
+  .caller <- caller
   if (is.na(.caller) || .foceiLLGradInScope(ui, .caller)) {
     return(NULL)
   }
@@ -1282,7 +1296,7 @@
   if (!inherits(fm$outerSweep, "rxode2") || is.null(fm$outerSweepMeta)) {
     return(NULL)
   }
-  .am <- c(list(augMod = fm$outerSweep), fm$outerSweepMeta)
+  .am <- c(list(augMod = fm$outerSweep, comp = fm$outerSweepComp), fm$outerSweepMeta)
   .hs <- .foceiHessianSweepSetup(.am)
   .sig <- match(ui$iniDf$ntheta[match(sgK, ui$iniDf$name)], .am$sigTh)
   .cols <- tryCatch(.vaeOuterCols(.am), error = function(e) NULL)
