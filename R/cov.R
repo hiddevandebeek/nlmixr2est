@@ -1276,8 +1276,8 @@
   .ctl$fast <- TRUE
   .ctl$covGrad <- TRUE
   .ctl$covGradDefault <- TRUE
-  if (isTRUE(.ctl$sensPruneDefault)) {
-    .ctl$sensPrune <- TRUE
+  if (isTRUE(.ctl$dropZeroSensDefault)) {
+    .ctl$dropZeroSens <- isTRUE(.foceiDropZeroSensOption())
   }
   # exact routes only: when the sweep and the differenced exact gradient both decline at run time
   # the covariance step ends at once, not after a stencil on the (slow) fast-gradient model

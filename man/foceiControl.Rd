@@ -48,7 +48,8 @@ foceiControl(
   covFull = TRUE,
   covExact = getOption("nlmixr2est.covExact", TRUE),
   fast = FALSE,
-  sensPrune = getOption("nlmixr2est.sensPrune", fast),
+  dropZeroSens = .foceiDropZeroSensOption(),
+  sensPrune = NULL,
   outerShare = TRUE,
   priorMethod = c("auto", "general", "nwpri", "tnpri", "none"),
   fdOutlierZ = 3.5,
@@ -544,15 +545,20 @@ asked for by name (\code{"analytic"}, \code{"hybrid"}, a custom \code{outerOpt} 
 sweep unless that option is set to \code{TRUE}.
 \code{outerTrustHessian="analytic"} is the exact Hessian, and \code{"hybrid"} reseeds BFGS from it.}
 
-\item{sensPrune}{When \code{TRUE}, the inner and outer
+\item{dropZeroSens}{When \code{TRUE}, the inner and outer
 sensitivity models leave out structurally zero sensitivity states (zero
 initial value, no direct parameter term and depending only on other zero
 states), for example the depot's sensitivity to clearance.  The default is
-\code{getOption("nlmixr2est.sensPrune", fast)}, so the fast gradient prunes.  It needs an rxode2 whose
+\code{getOption("nlmixr2est.dropZeroSens", TRUE)} (the old option
+\code{nlmixr2est.sensPrune} is still read when it is unset).  It needs an rxode2 whose
 \code{.rxSens()} has \code{prune=}; otherwise it has no effect.
 \code{matExp()}/\code{indLin()}, \code{linCmt()} and lag-variable models,
 data with replace/multiply events or a compartment turned off, and fits with a
 registered estimation interceptor, stay unpruned.}
+
+\item{sensPrune}{Deprecated alias of \code{dropZeroSens}: a supplied value is
+used as \code{dropZeroSens} and a message says so once per session.  Giving both
+with different values is an error.}
 
 \item{outerShare}{When \code{TRUE} (default), the outer model of the
 \code{fast=TRUE} gradient writes each repeated sub-expression once, which
