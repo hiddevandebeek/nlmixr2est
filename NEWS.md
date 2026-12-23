@@ -213,6 +213,12 @@
   search, the starting matrix now keeps the size of the curvature.  It had eigenvalues near 0, so the first
   step was very long and a subject could end at a wrong eta.  An oral and IV model with an eta on
   `alag(central)` had an objective of 5508 instead of -88 at the same parameters.
+- FOCE/FOCEi/Laplace: the inner eta search now stops on the Newton decrement (the -2LL still to gain) instead of a
+  small step.  A subject whose search stopped short of its mode, for example on a flat ridge with a nearly singular
+  Hessian, took a falsely low objective that depended on the warm start, so the outer optimizer could end in false
+  convergence.  Such a subject now takes line-searched Newton steps until its decrement is at most
+  `foceiControl(etaDecrementTol=)` (default `10^(-2*sigdig)`) divided by the number of subjects; `fit$env$nEtaDecrement`
+  counts them (#2110).
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
