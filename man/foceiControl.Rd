@@ -518,9 +518,10 @@ the outer optimizer defaults to \code{"trust"} for FOCEi and FOCE and
 \code{fast=FALSE}); pairing \code{fast=TRUE} with a derivative-free
 \code{outerOpt} reverts to \code{fast=FALSE}.  The \code{*f} methods (e.g.
 \code{foceif}) default this to \code{TRUE}.  With the default
-\code{outerOpt="trust"} the curvature comes from the damped-BFGS update
-(\code{outerTrustHessian="auto"}); the exact outer Hessian is
-\code{outerTrustHessian="analytic"}, and \code{"hybrid"} reseeds BFGS from it.}
+\code{outerOpt="trust"} the curvature (\code{outerTrustHessian="auto"}) is the exact outer Hessian from one
+backward sweep when the installed \pkg{rxode2} has it and the fit is one it serves, else the damped-BFGS
+update; \code{options(nlmixr2est.outerHessianSweep=FALSE)} keeps the BFGS update.
+\code{outerTrustHessian="analytic"} is the exact Hessian, and \code{"hybrid"} reseeds BFGS from it.}
 
 \item{dropZeroSens}{When \code{TRUE}, the inner and outer
 sensitivity models leave out structurally zero sensitivity states (zero
@@ -924,7 +925,7 @@ curvature is unavailable.  \code{"trust"} is a trust-region Newton method
 \code{outerTrustHessian}; it is the default for fast FOCEi and FOCE (with
 the BFGS curvature unless \code{outerTrustHessian} says otherwise).  A parameter
 whose steps keep leaving the box is held on its bound.  Other optimizers
-can be added with \code{\link[=foceiOuterOptRegister]{foceiOuterOptRegister()}}; \code{outerOpt} may also be
+can be added with [foceiOuterOptRegister()]; \code{outerOpt} may also be
 an optimizer function itself.}
 
 \item{outerOptFallback}{Bounded derivative-free outer optimizer (a registered name)
@@ -1091,8 +1092,9 @@ of each solve.}
 \item{outerTrustHessian}{Curvature source for \code{outerOpt="trust"} or \code{"nlminb"}.
 For \code{"nlminb"}, \code{"auto"}, \code{"hybrid"} and \code{"bfgs"} leave
 curvature to its BFGS approximation; \code{"analytic"} and \code{"fd"} request a Hessian.
-For \code{"trust"}, \code{"auto"} (default) is \code{"bfgs"}, which reached
-the exact-Hessian optimum in less time.  \code{"hybrid"} is the
+For \code{"trust"}, \code{"auto"} (default) is the exact Hessian from one backward sweep
+when the installed \pkg{rxode2} has it and the fit is one it serves (unless
+\code{options(nlmixr2est.outerHessianSweep=FALSE)}), else \code{"bfgs"}.  \code{"hybrid"} is the
 damped-BFGS update reseeded from the analytical outer Hessian on its first
 curvature call and every \code{outerTrustHybridEvery} after.  \code{"analytic"}
 uses the analytical outer Hessian at every iteration.  Both require
@@ -1737,7 +1739,7 @@ keep the forward gradient there.
 The objective is evaluated with the first-order mode correction (the
 Lagrangian at the computed mode, half the multiplier times the inner score is added: the log-determinant's
 first-order error in the inner mode is cancelled with the multiplier of the
-last gradient call; \code{options(nlmixr2est.objLagrangian = FALSE)} turns it off).}
+last gradient call; `options(nlmixr2est.objLagrangian = FALSE)` turns it off).}
 }
 \value{
 The control object that changes the options for the FOCEi
