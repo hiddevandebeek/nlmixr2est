@@ -5117,7 +5117,20 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   .sweepAm <- if (.skipOuter || isTRUE(.outerAm$adjSweepServes)) {
     NULL
   } else {
-    tryCatch(rxUiGet.foceiOuterSweep(list(ui)), error = function(e) NULL)
+    tryCatch(
+      rxUiGet.foceiOuterSweep(list(ui)),
+      error = function(e) {
+        # a build error is a visible decline, not a silent fall back to the stencil
+        if (.foceiSweepOn()) {
+          .foceiHessianSweepSay(
+            ui,
+            paste("the sweep model did not build:", .foceiAnalyticOneLine(conditionMessage(e))),
+            "keeping the quasi-Newton approximation"
+          )
+        }
+        NULL
+      }
+    )
   }
   nlmixr2global$foceiPoolNlhs <- NULL
   nlmixr2global$foceiPoolParams <- NULL
