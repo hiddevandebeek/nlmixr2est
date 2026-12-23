@@ -914,7 +914,7 @@
 #' need not (see `.analyticGradAllowsBoundedTr`), and the IOV gate
 #' (`.analyticGradAllowsIov`).  Defaulted, so the focei callers keep their exact behavior.
 #' @noRd
-.foceiLLGradInScope <- function(ui, caller = .analyticGradCaller(ui)) {
+.foceiLLGradInScope <- function(ui, caller = .analyticGradCaller(ui), hess = FALSE) {
   tryCatch(
     {
       if (!.hasRxSens()) {
@@ -953,7 +953,7 @@
       }
       # linCmt() anywhere (not only as the endpoint): no 2nd-order sensitivities, and
       # rxode2 >= 5.1.8 drops those terms silently instead of failing the build (#1103).
-      if (.foceiLinCmtNoSecondOrder(ui) || .foceiUsesLagVar(ui) || .foceiUsesAr(ui)) {
+      if (.foceiLinCmtNoSecondOrder(ui) || (!hess && .foceiUsesLagVar(ui)) || .foceiUsesAr(ui)) {
         return(FALSE)
       }
       if (!.analyticGradAllowsBoundedTr(ui, caller)) {
@@ -962,7 +962,8 @@
       if (isTRUE(as.logical(rxode2::rxGetControl(ui, "fo", FALSE)))) {
         return(FALSE)
       }
-      if (as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) > 1L) {
+      # quadrature has no analytic gradient; its inner Hessian is the Laplace one
+      if (!hess && as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) > 1L) {
         return(FALSE)
       }
       if (!.analyticGradAllowsIov(ui, caller)) {

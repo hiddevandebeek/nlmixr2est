@@ -207,8 +207,66 @@
       USE.NAMES = FALSE
     )
   }))
+  # second order, for the exact inner Hessian: the derivative in q of a chained
+  # first derivative in p (e1), which also moves the first sensitivities it reads
+  .lsens2 <- function(i, p, q) paste0("rx_lsens2_", i, "_", p, "_", q)
+  .chain2 <- function(e1, p, q) {
+    .ret <- symengine::D(e1, .sym(q))
+    for (.st in stateVars) {
+      .s1p <- .sym(paste0("rx__sens_", .st, "_BY_", p, "__"))
+      .ret <- .ret +
+        symengine::D(e1, .sym(.st)) * .nmSensSym(s, paste0("rx__sens_", .st, "_BY_", q, "__")) +
+        symengine::D(e1, .s1p) * .nmSensSym(s, paste0("rx__sens_", .st, "_BY_", p, "_BY_", q, "__"))
+    }
+    for (i in seq_along(.vars)) {
+      .ret <- .ret +
+        symengine::D(e1, .sym(.vars[i])) * .sym(.lsens(i, q)) +
+        symengine::D(e1, .sym(.lsens(i, p))) * .sym(.lsens2(i, p, q))
+    }
+    for (j in seq_along(.histSE)) {
+      .ret <- .ret +
+        symengine::D(e1, .sym(paste0("rx_hist_", j, "_"))) * .sym(paste0("rx_hsensq_", j, "_")) +
+        symengine::D(e1, .sym(paste0("rx_hsens_", j, "_"))) * .sym(paste0("rx_hsenstwo_", j, "_"))
+    }
+    .ret
+  }
+  .unsub2 <- function(e, p, q) {
+    .txt <- rxode2::rxFromSE(e)
+    for (j in seq_along(.histSE)) {
+      .to <- function(.name) sub("rx_lsens_([0-9]+)_rxLagParPh", .name, .histSens[j])
+      .hist <- function(nm, by) gsub(paste0("\\b", nm, j, "_(?![A-Za-z0-9_.])"), by, .txt, perl = TRUE)
+      .txt <- .hist("rx_hist_", .calls[j])
+      .txt <- .hist("rx_hsensq_", .to(paste0("rx_lsens_\\1_", q)))
+      .txt <- .hist("rx_hsenstwo_", .to(paste0("rx_lsens2_\\1_", p, "_", q)))
+      .txt <- .hist("rx_hsens_", .to(paste0("rx_lsens_\\1_", p)))
+    }
+    .txt
+  }
+  .d2 <- function(e, p, q) .unsub2(.chain2(.chain(.subsHist(.sym(e)), p), p, q), p, q)
+  # the eta sensitivities of the lagged variables, first and second: per
+  # definition the second ones first, as they read the variable's earlier firsts
+  .lines2 <- function(eta) {
+    unlist(lapply(seq_along(.defRhs), function(d) {
+      .i <- match(.defVar[d], .vars)
+      c(
+        unlist(lapply(seq_along(eta), function(b) {
+          vapply(
+            eta[seq_len(b)],
+            function(a) {
+              paste0(.lsens2(.i, a, eta[b]), "=", .unsub2(.chain2(.chain(.rhsSE[[d]], a), a, eta[b]), a, eta[b]))
+            },
+            character(1),
+            USE.NAMES = FALSE
+          )
+        })),
+        .lines[(d - 1L) * length(pars) + seq_along(pars)]
+      )
+    }))
+  }
   list(
     lines = .lines,
+    d2 = .d2,
+    lines2 = .lines2,
     dfe = function(e, p, lagOnly = FALSE) .chain(.subsHist(.sym(e)), p, lagOnly),
     txt = .unsub
   )

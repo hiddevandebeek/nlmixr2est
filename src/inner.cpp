@@ -627,6 +627,7 @@ struct focei_options {
   // #1498): its advance must see every record, doses included, so the lhs
   // pass also visits the non-observation rows (their rows add nothing to H)
   bool hess2AllRows = false;
+  int censHess2Offset = -1; // rx__cf0_: f, R and their eta derivatives for censored dnorm() rows
   // rxHess2 reads linCmt()'s second-order values, which are NA where the
   // kernel cannot follow a dose: only then may a non-finite H fall back to FD
   bool hess2LinCmt = false;
@@ -4333,10 +4334,10 @@ struct FoceiInnerResult {
   bool isFinite() const { return R_FINITE(value) && gradient.is_finite(); }
 };
 
-static bool conditionalInnerPartials(rx_solving_options_ind *ind, int kk2,
-                                     int ne, const double *lhs, double *cp, double &value) {
-  int p = op_focei.predOffset;
-  double f = lhs[p], variance = lhs[p+ne+1];
+// Value (-log likelihood without the constant) and the (f, R) partials cp of one
+// normal row at the transformed prediction f, censored or not.
+static bool censNormalRow(rx_solving_options_ind *ind, int kk2, double f, double variance,
+                          double *cp, double &value) {
   if (!R_FINITE(variance) || variance <= foceiRFloor) return false;
   double y = tbs(getIndDv(ind, kk2));
   double limit = hasRxLimit(rx) ? getIndLimit(ind, kk2) : R_NegInf;
@@ -4352,6 +4353,40 @@ static bool conditionalInnerPartials(rx_solving_options_ind *ind, int kk2,
   cp[3] = -err/(variance*variance);
   cp[4] = -0.5/(variance*variance)+err*err/(variance*variance*variance);
   if (cens != 0 || R_FINITE(limit)) censNormalPartials(cens,y,limit,f,variance,2,cp);
+  return true;
+}
+
+static bool conditionalInnerPartials(rx_solving_options_ind *ind, int kk2,
+                                     int ne, const double *lhs, double *cp, double &value) {
+  int p = op_focei.predOffset;
+  return censNormalRow(ind, kk2, lhs[p], lhs[p+ne+1], cp, value);
+}
+
+// Is this a censored (M2/M3/M4) row of a dnorm() endpoint, read after calc_lhs?
+static bool hess2CensRow(rx_solving_options_ind *ind, int kk2) {
+  if (op_focei.censHess2Offset < 0) return false;
+  int yj = getIndYj(ind), dist = 0, yj0 = 0;
+  _splitYj(&yj, &dist, &yj0);
+  if (dist != rxDistributionDnorm) return false;
+  if (hasRxCens(rx) && getIndCens(ind, kk2) != 0) return true;
+  if (!hasRxLimit(rx)) return false;
+  double limit = getIndLimit(ind, kk2);
+  return !ISNA(limit) && R_FINITE(limit);
+}
+
+// Its -d2LL/d(eta)2, by the chain rule over (f, R); rx__cf0_ on is, for f and
+// then R: the value, the ne first and the ne(ne+1)/2 second eta derivatives.
+static bool hess2CensAdd(rx_solving_options_ind *ind, int kk2, int ne, const double *lhs, mat &H) {
+  const int block = 1 + ne + ne*(ne+1)/2;
+  const double *f = lhs + op_focei.censHess2Offset, *r = f + block;
+  double cp[9] = {}, value;
+  // as focei_tCensLl(): without a variance the row is scored uncensored
+  if (!censNormalRow(ind, kk2, f[0], r[0], cp, value)) return false;
+  int k = 1 + ne;
+  for (int jc = 0; jc < ne; ++jc)
+    for (int ic = 0; ic <= jc; ++ic, ++k)
+      H(ic, jc) += cp[2]*f[1+ic]*f[1+jc] + cp[3]*(f[1+ic]*r[1+jc] + r[1+ic]*f[1+jc]) +
+        cp[4]*r[1+ic]*r[1+jc] + cp[0]*f[k] + cp[1]*r[k];
   return true;
 }
 
@@ -4378,6 +4413,8 @@ static inline bool hess2ObsAdd(rx_solving_options_ind *ind, int kk2, int ne, dou
     double value;
     if (!conditionalInnerPartials(ind, kk2, ne, lhs, cp, value)) return false;
     conditionalInnerScore(result, value, lhs, cp, ne);
+  } else if (hess2CensRow(ind, kk2)) {
+    return hess2CensAdd(ind, kk2, ne, lhs, H);
   }
   int r = 0;                                            // rx__d2pred_ order: j-outer, i-inner (i<=j)
   for (int jc = 0; jc < ne; ++jc)
@@ -19163,6 +19200,7 @@ Environment foceiFitCpp_(Environment e){
       op_focei.predHess2Offset = -1;
       op_focei.conditionalHess2Offset = -1;
       op_focei.varianceHess2Offset = -1;
+      op_focei.censHess2Offset = -1;
       op_focei.hess2AllRows = false;
       op_focei.hess2LinCmt = false;
       op_focei.hess2Neq = 0;
@@ -19175,6 +19213,7 @@ Environment foceiFitCpp_(Environment e){
           op_focei.hess2Nlhs = odeSwapNlhs(odeSlotHess2);
           op_focei.predHess2Offset = odeSwapLhsIndex(odeSlotHess2, "rx__d2pred_1_1__");
           op_focei.varianceHess2Offset = odeSwapLhsIndex(odeSlotHess2, "rx__d2r_1_1__");
+          op_focei.censHess2Offset = odeSwapLhsIndex(odeSlotHess2, "rx__cf0_");
           op_focei.hess2AllRows = odeSwapLhsIndex(odeSlotHess2, "rx_ecAdv_") >= 0;
           op_focei.hess2LinCmt = odeSwapSlotNdiffHess(odeSlotHess2);
           if (op_focei.varianceHess2Offset >= 0) {
@@ -19184,11 +19223,12 @@ Environment foceiFitCpp_(Environment e){
           // rx__d2pred_ is the second derivative of the UNCENSORED log-density, and
           // doCensT1()/doCensNormal1() REPLACE a censored row's contribution -- so once
           // the M2/M3/M4 correction is armed (predFOffset >= 0, #992) that curvature is
-          // stale for those rows.  Disarm the exact-Hessian branch and let
-          // calcEtaHessian fall back to the Shi21 finite difference of the inner
-          // gradient, which does carry the correction.  (gradPooledCoreLL takes a
-          // censored row from the outer model's censoring arguments, never innerHess2.)
-          if (op_focei.predFOffset >= 0 &&
+          // stale for those rows.  A dnorm() model brings their f and R derivatives
+          // (rx__cf0_ on); without them calcEtaHessian falls back to the Shi21 finite
+          // difference of the inner gradient, which does carry the correction.
+          // (gradPooledCoreLL takes a censored row from the outer model's censoring
+          // arguments, never innerHess2.)
+          if (op_focei.predFOffset >= 0 && op_focei.censHess2Offset < 0 &&
               (hasRxCens(getRxSolve_()) || hasRxLimit(getRxSolve_()))) {
             op_focei.predHess2Offset = -1;
           }

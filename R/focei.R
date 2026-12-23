@@ -2045,10 +2045,10 @@ rxGetDistributionFoceiLines <- function(line) {
 #' @param ui model UI
 #' @return logical
 #' @noRd
-.foceiOuterLlik <- function(ui) {
+.foceiOuterLlik <- function(ui, hess = FALSE) {
   isTRUE(tryCatch(
     any(as.character(ui$predDfFocei$distribution) %in% c("dnorm", "t", "cauchy", .foceiLlikClosedDists)) &&
-      .foceiLLGradInScope(ui),
+      .foceiLLGradInScope(ui, hess = hess),
     error = function(e) FALSE
   ))
 }
@@ -3512,7 +3512,7 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
 #' @param pred expression to differentiate instead of `rx_pred_`
 #' @param fallback the caller can keep the finite-difference Hessian: stop at a derivative rxode2 does not know
 #' @noRd
-.foceiAddHdEta2 <- function(.s, conditional = FALSE, pred = NULL, fallback = !conditional) {
+.foceiAddHdEta2 <- function(.s, conditional = FALSE, pred = NULL, fallback = !conditional, cens = FALSE) {
   .neta <- .s$..maxEta
   .etaVars <- paste0("ETA_", seq_len(.neta), "_")
   .st <- rxode2::rxStateOde(.s)
@@ -3547,7 +3547,20 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   }
   # upper triangle i<=j (C++ mirrors H(j,i)=H(i,j)); the chain rule over the arguments of the
   # log-density when it splits, else the expanded second derivative
-  .lines <- tryCatch(.foceiHdEta2Chain(.pred, .st, .etaVars, .g1, .g2, .toRx), error = function(e) NULL)
+  .lag <- .s$..lagEta
+  .lines <- if (is.null(.lag)) {
+    tryCatch(.foceiHdEta2Chain(.pred, .st, .etaVars, .g1, .g2, .toRx), error = function(e) NULL)
+  } else {
+    # through lag() of a calculated variable: rx_lsens2_ (..lagSens2) and their history
+    unlist(lapply(seq_len(.neta), function(j) {
+      vapply(
+        seq_len(j),
+        function(i) paste0("rx__d2pred_", i, "_", j, "__=", .lag$d2(.pred, .etaVars[i], .etaVars[j])),
+        character(1)
+      )
+    }))
+  }
+  .s$..lagSens2 <- if (!is.null(.lag)) .lag$lines2(.etaVars)
   if (is.null(.lines)) {
     for (.j in seq_len(.neta)) {
       for (.i in seq_len(.j)) {
@@ -3564,13 +3577,84 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
       }
     }
   }
-  if (fallback && .foceiHasFixedStep(c(.lines, .rLines, .s2, .foceiDoseHdEta2(.s, .etaVars, .g2)))) {
+  .cLines <- NULL
+  if (cens && .foceiCensLlikOn(.s)) {
+    .f <- .foceiHess2CensF(.s)
+    .r <- get("rx_r_", .s)
+    .cLines <- .foceiHess2CensLines(
+      .f,
+      .r,
+      .neta,
+      function(e, i) {
+        if (is.null(.lag)) .toRx(.g1(e, .etaVars[i])) else .lag$txt(.lag$dfe(e, .etaVars[i]), .etaVars[i])
+      },
+      function(e, i, j) {
+        if (is.null(.lag)) .toRx(.g2(e, .etaVars[i], .etaVars[j])) else .lag$d2(e, .etaVars[i], .etaVars[j])
+      }
+    )
+  }
+  if (fallback && .foceiHasFixedStep(c(.lines, .rLines, .cLines, .s2, .foceiDoseHdEta2(.s, .etaVars, .g2)))) {
     stop("a second derivative is a finite difference with a fixed step", call. = FALSE)
   }
   .s$..HdEta2 <- .lines
   .s$..RdEta2 <- .rLines
+  .s$..censDEta2 <- .cLines
   .s$..sens2 <- .s2
   .s
+}
+
+#' Does the second-order model carry the censored (M2/M3/M4) rows of a `dnorm()` endpoint?
+#'
+#' Only when the data is censored.  `censEst.h` has no second partials for a
+#' censored t/Cauchy row, so such a model keeps the finite difference.
+#' @param ui rxode2 ui
+#' @return logical
+#' @noRd
+.foceiHess2Cens <- function(ui) {
+  .dist <- tryCatch(as.character(ui$predDfFocei$distribution), error = function(e) character(0))
+  isTRUE(rxode2::rxGetControl(ui, "foceiOuterCens", FALSE)) &&
+    any(.dist == "dnorm") &&
+    !any(.dist %in% c("t", "cauchy"))
+}
+
+#' The location a censored row is scored at, on the transformed scale
+#' @param s symengine environment holding `rx_pred_f_`
+#' @return symengine expression
+#' @noRd
+.foceiHess2CensF <- function(s) {
+  .f <- get("rx_pred_f_", envir = s)
+  .yj <- suppressWarnings(as.numeric(paste(get("rx_yj_", envir = s))))
+  # rx_yj_ is 10 * distribution + transform; transform 2 is none
+  if (isTRUE(.yj %% 10 == 2)) {
+    return(.f)
+  }
+  symengine::function_symbol(
+    "rxTBS",
+    .f,
+    get("rx_lambda_", envir = s),
+    get("rx_yj_", envir = s),
+    get("rx_hi_", envir = s),
+    get("rx_low_", envir = s)
+  )
+}
+
+#' The lines `calcEtaHessian()` reads for a censored row: f, R and their eta derivatives
+#' @param f,r symengine location (transformed) and variance
+#' @param neta number of etas
+#' @param d1,d2 functions giving the rxode2 text of a first and second eta derivative
+#' @return character lines, in the order src/inner.cpp indexes them
+#' @noRd
+.foceiHess2CensLines <- function(f, r, neta, d1, d2) {
+  .one <- function(e, nm) {
+    c(
+      paste0("rx__", nm, "0_=", rxode2::rxFromSE(e)),
+      vapply(seq_len(neta), function(i) paste0("rx__", nm, "_", i, "__=", d1(e, i)), character(1)),
+      unlist(lapply(seq_len(neta), function(j) {
+        vapply(seq_len(j), function(i) paste0("rx__", nm, "_", i, "_", j, "__=", d2(e, i, j)), character(1))
+      }))
+    )
+  }
+  c(.one(f, "cf"), .one(r, "cr"))
 }
 
 #' Exact `ll()` inner Hessian of a `linCmt()` model with the sensitivity carry
@@ -4115,19 +4199,11 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   .fd <- .foceiFdHessOptionWhy(control)
   if (!is.null(.fd)) {
     .fd
-  } else if (.nlmixrDataHasCens(data)) {
-    "censored data"
-  } else if (as.integer(control$nAGQ) > 1L) {
-    "nAGQ > 1"
-  } else if (length(ui$thetaMixIndex) > 0L) {
-    "a mixture model"
+  } else if (.nlmixrDataHasCens(data) && any(ui$predDfFocei$distribution %in% c("t", "cauchy"))) {
+    "censored t() or cauchy() rows"
   } else if (any(grepl(.foceiNoHess2Fun, vapply(ui$lstExpr, deparse1, character(1))))) {
     "a delay(), matExp() or indLin() model"
-  } else if (.nlmixr2estUiHasTte(ui)) {
-    "a tte() endpoint"
-  } else if (.foceiUsesLagVar(ui)) {
-    "lag() of a calculated variable"
-  } else if (!.foceiLLGradInScope(ui)) {
+  } else if (!.foceiLLGradInScope(ui, hess = TRUE)) {
     "no second-order model for this model"
   }
 }
@@ -4181,8 +4257,8 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   if (!is.null(.s$..linCmtCarryPairs)) {
     return(.foceiMaybeAddHdEta2Carry(x[[1]], .s, .conditional))
   }
-  # no 2nd-order sensitivities through a lagged variable (#1176)
-  if (!is.null(.s$..lagEta)) {
+  # a conditional Hessian has no second order through a lagged variable (#1176)
+  if (!is.null(.s$..lagEta) && (.conditional || isTRUE(rxode2::rxGetControl(x[[1]], "detHessFd", FALSE)))) {
     if (.conditional) {
       stop("Conditional inner Hessian does not support lag() of a variable", call. = FALSE)
     }
@@ -4206,7 +4282,7 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   }
   if (
     .foceiWantsLlHess2(x[[1]]) &&
-      .foceiLLGradInScope(x[[1]])
+      .foceiLLGradInScope(x[[1]], hess = TRUE)
   ) {
     .malert("calculate d2(f)/d(eta) for the analytic log-likelihood inner Hessian")
     # A model whose 2nd-order symengine expansion is unsupported (e.g. some linCmt() /
@@ -4217,9 +4293,10 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
     .s <- tryCatch(
       .foceiAddHdEta2(
         .s,
-        pred = if (!.getRxPredLlikOption() && .foceiOuterLlik(x[[1]])) {
+        pred = if (!.getRxPredLlikOption() && .foceiOuterLlik(x[[1]], hess = TRUE)) {
           get("rx_pred_", .foceiWithLlik(rxUiGet.loadPruneSens(x)))
-        }
+        },
+        cens = .foceiHess2Cens(x[[1]])
       ),
       error = function(e) {
         .foceiLlHess2Decline(x[[1]], "no second derivatives for this model")
@@ -4477,7 +4554,7 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
         .hi,
         .low,
         .lagDefs,
-        .s$..lagSens,
+        if (is.null(.s$..lagSens2)) .s$..lagSens else .s$..lagSens2,
         .arEtaSens,
         attr(.s$..linCmtCarryPairs, "carryCovInterval")$copies,
         .prd,
@@ -4487,6 +4564,7 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
         .adjLhs,
         .s$..HdEta2,
         .s$..RdEta2,
+        .s$..censDEta2,
         .s$..stateInfo["statef"],
         .s$..stateInfo["dvid"],
         ""
@@ -5709,6 +5787,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     .constCovs,
     # censored data adds the censoring arguments to the ll() outer model
     if (.fast && .foceiLapCensOn(.ui)) "lapCens",
+    # and the censored rows' f and R derivatives to the second-order inner model
+    if (.foceiHess2Cens(.ui)) "hess2Cens",
     .foceiSigmaSkip(.ui),
     # extended mu-referencing: the toggle and which thetas are fixed decide the reuse
     .foceiMuRefExt(.ui),
