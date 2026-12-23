@@ -47,8 +47,8 @@ foceiControl(
   corWarn = 0.95,
   covFull = TRUE,
   fast = FALSE,
-  sensPrune = getOption("nlmixr2est.sensPrune", fast),
-  outerShare = TRUE,
+  dropZeroSens = .foceiDropZeroSensOption(),
+  sensPrune = NULL,
   priorMethod = c("auto", "general", "nwpri", "tnpri", "none"),
   fdOutlierZ = 3.5,
   fdOutlierScale = TRUE,
@@ -522,11 +522,12 @@ the outer optimizer defaults to \code{"trust"} for FOCEi and FOCE and
 (\code{outerTrustHessian="auto"}); the exact outer Hessian is
 \code{outerTrustHessian="analytic"}, and \code{"hybrid"} reseeds BFGS from it.}
 
-\item{sensPrune}{When \code{TRUE}, the inner and outer
+\item{dropZeroSens}{When \code{TRUE}, the inner and outer
 sensitivity models leave out structurally zero sensitivity states (zero
 initial value, no direct parameter term and depending only on other zero
 states), for example the depot's sensitivity to clearance.  The default is
-\code{getOption("nlmixr2est.sensPrune", fast)}, so the fast gradient prunes.  It needs an rxode2 whose
+\code{getOption("nlmixr2est.dropZeroSens", TRUE)} (the old option
+\code{nlmixr2est.sensPrune} is still read when it is unset).  It needs an rxode2 whose
 \code{.rxSens()} has \code{prune=}; otherwise it has no effect.
 \code{matExp()}/\code{indLin()}, \code{linCmt()} and lag-variable models,
 data with replace/multiply events or a compartment turned off, and fits with a
@@ -537,6 +538,10 @@ registered estimation interceptor, stay unpruned.}
 shortens the set-up of large models; the gradient is the same to round-off.
 It needs an rxode2 whose \code{.rxSens()} has \code{share=}, and has no
 effect with \code{adjointGrad=TRUE}.}
+
+\item{sensPrune}{Deprecated alias of \code{dropZeroSens}: a supplied value is
+used as \code{dropZeroSens} and a message says so once per session.  Giving both
+with different values is an error.}
 
 \item{priorMethod}{Which of the shared prior kernel's three omega
     conventions (nlmixr2/rxode2#1270) to evaluate an \code{ini({})}

@@ -2721,12 +2721,12 @@ rxUiGet.loadPruneSens <- function(x, ...) {
 #' @return logical
 #' @noRd
 .foceiSensPrune <- function(ui) {
-  isTRUE(rxode2::rxGetControl(ui, "sensPrune", FALSE)) && is.null(.foceiSensPruneWhy(ui))
+  isTRUE(rxode2::rxGetControl(ui, "dropZeroSens", FALSE)) && is.null(.foceiSensPruneWhy(ui))
 }
 
-#' Drop `sensPrune` for data the pruned builds cannot take, and keep the reason of a model or data decline
+#' Drop `dropZeroSens` for data the pruned builds cannot take, and keep the reason of a model or data decline
 #'
-#' Said once when `sensPrune` was asked for; a `sensPrune` that followed `fast` only records the reason.
+#' Said once when `dropZeroSens` was asked for; a defaulted one only records the reason, and only for `fast = TRUE`.
 #' @param ui rxode2 ui
 #' @param data fit data
 #' @return invisibly NULL
@@ -2735,11 +2735,14 @@ rxUiGet.loadPruneSens <- function(x, ...) {
   .why <- .foceiSensPruneWhy(ui)
   if (is.null(.why) && !.foceiSensPruneData(data)) {
     .why <- "replace/multiply records, compartment turn-offs or negative CMT need the full grid"
-    rxode2::rxAssignControlValue(ui, "sensPrune", FALSE)
+    rxode2::rxAssignControlValue(ui, "dropZeroSens", FALSE)
   }
   if (!is.null(.why)) {
-    .say <- !isTRUE(rxode2::rxGetControl(ui, "sensPruneDefault", FALSE))
-    .foceiDecline(ui, "sensPrune", .why, paste0("sensPrune: ", .why, "; fitting unpruned"), say = .say)
+    .say <- !isTRUE(rxode2::rxGetControl(ui, "dropZeroSensDefault", FALSE))
+    # the default is kept as a decline only for a fast fit: a plain fit asked for no speed route
+    if (.say || isTRUE(rxode2::rxGetControl(ui, "fast", FALSE))) {
+      .foceiDecline(ui, "dropZeroSens", .why, paste0("dropZeroSens: ", .why, "; fitting unpruned"), say = .say)
+    }
   }
   invisible(NULL)
 }
@@ -3775,8 +3778,8 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   if (isTRUE(control$relTolDefault) && is.numeric(control$sigdig)) {
     control$rel.tol <- 10^(-.sigdigTol(control$sigdig))
   }
-  if (isTRUE(control$sensPruneDefault)) {
-    control$sensPrune <- isTRUE(getOption("nlmixr2est.sensPrune", FALSE))
+  if (isTRUE(control$dropZeroSensDefault)) {
+    control$dropZeroSens <- isTRUE(.foceiDropZeroSensOption())
   }
   if (isTRUE(control$outerOptDefault)) {
     control <- .foceiOuterOptSet(control, "bobyqa")
@@ -5471,7 +5474,7 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 17: the ll() outer model integrates the third-order eta x eta x dir states once per unordered triple.
   ## Version 18: the ll() outer model carries the log-density arguments u instead of the expanded rx_f2_/rx_f3_ lines,
   ## in the symmetric layout; the minimal grid is left to FOCEI / FOCE.
-  ## Version 19: sensPrune defaults to fast (the pruned inner and outer models are the default).
+  ## Version 19: dropZeroSens defaults to fast (the pruned inner and outer models are the default).
   ## Version 20: the ll() outer model writes the log-density as a sum over the endpoints, with the endpoints'
   ## predictions as its arguments u, where every endpoint is a state times a state-free factor.
   ## Version 21: the full-grid outer model stores each second-order pair once (symmetric layout).
@@ -5483,7 +5486,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 27: the models of a fit with a shared outer model write the constant pi as M_PI (no pi parameter).
   ## Version 28: a linCmt() ll() outer model leaves out the third-order block (dH/dX is differenced).
   ## Version 29: the adjoint and one-sweep Hessian set-ups carry the blocks of their base states.
-  .cacheFormat <- 29L
+  ## Version 30: dropZeroSens defaults to TRUE for every route.
+  .cacheFormat <- 30L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -5526,7 +5530,7 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     .rxMethod,
     .fast,
     "llikClosedForm3",
-    if (.foceiSensPrune(.ui)) "sensPrune",
+    if (.foceiSensPrune(.ui)) "dropZeroSens",
     # the forward outer model text is written shared, and every model's pi as M_PI (different compiled models)
     if (.foceiOuterShare(.ui)) "outerShare",
     # a fit that reads the analytic outer Hessian needs the full second-order grid, a
@@ -8065,7 +8069,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   .foceiAdjointPrepare(ui, env$data)
   .foceiHessianSweepPrepare(ui, env$data)
   # data whose events need rxode2's full-grid event jumps stays unpruned
-  if (isTRUE(rxode2::rxGetControl(ui, "sensPrune", FALSE))) {
+  if (isTRUE(rxode2::rxGetControl(ui, "dropZeroSens", FALSE))) {
     .foceiSensPruneDeclines(ui, env$data)
   }
   # linCmt() sensitivity carry (3b): the carry recurrence steps once per
