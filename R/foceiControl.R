@@ -465,7 +465,7 @@
 #'     asked for by name (\code{"analytic"}, \code{"hybrid"}, a custom \code{outerOpt} function) does not use the
 #'     sweep unless that option is set to \code{TRUE}.
 #'     \code{outerTrustHessian="analytic"} is the exact Hessian, and \code{"hybrid"} reseeds BFGS from it.
-#' @param sensPrune When \code{TRUE}, the inner and outer
+#' @param dropZeroSens When \code{TRUE}, the inner and outer
 #'   sensitivity models leave out structurally zero sensitivity states (zero
 #'   initial value, no direct parameter term and depending only on other zero
 #'   states), for example the depot's sensitivity to clearance.  The default is

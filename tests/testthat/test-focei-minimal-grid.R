@@ -196,7 +196,7 @@ nmTest({
     skip_on_cran()
     # .mgBuild() builds unpruned; fast = TRUE prunes the structurally zero depot x eta.cl/eta.v rows
     expect_equal(
-      length(rxode2::rxState(.mgOuter(.mgDosed, 3L, sensPrune = FALSE)$augMod)),
+      length(rxode2::rxState(.mgOuter(.mgDosed, 3L, dropZeroSens = FALSE)$augMod)),
       length(rxode2::rxState(.mgBuild(.mgDosed, TRUE)$augMod))
     )
   })
