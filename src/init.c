@@ -124,6 +124,7 @@ SEXP _nlmixr2est_foceiOuterRecord_(SEXP);
 SEXP _nlmixr2est_foceiOuterHold_(SEXP);
 SEXP _nlmixr2est_foceiOuterG(SEXP);
 SEXP _nlmixr2est_foceiOuterH(SEXP, SEXP);
+SEXP _nlmixr2est_foceiGradShareSweep(SEXP);
 SEXP _nlmixr2est_foceiOuter(SEXP);
 SEXP _nlmixr2est_sqrtm(SEXP);
 SEXP _nlmixr2est_foceiFitCpp_(SEXP);
@@ -256,6 +257,9 @@ SEXP _nlmixr2est_setTestContribAddLL(SEXP);
 SEXP _nlmixr2est_setTestContribAddLLf(SEXP);
 SEXP _nlmixr2est_setTestContribAddDEta(SEXP);
 SEXP _nlmixr2est_setNnOuterFn(SEXP);
+SEXP _nlmixr2est_hasNnOuterFn(void);
+SEXP _nlmixr2est_covProgressDone(void);
+SEXP _nlmixr2est_covProgressTitle(void);
 SEXP _nlmixr2est_likContribPtrs(void);
 SEXP _nlmixr2est_likPenaltyBuiltin(SEXP);
 SEXP _nlmixr2est_likPenaltyActivate(SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -297,6 +301,9 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_setTestContribAddLLf", (DL_FUNC) &_nlmixr2est_setTestContribAddLLf, 1},
   {"_nlmixr2est_setTestContribAddDEta", (DL_FUNC) &_nlmixr2est_setTestContribAddDEta, 1},
   {"_nlmixr2est_setNnOuterFn", (DL_FUNC) &_nlmixr2est_setNnOuterFn, 1},
+  {"_nlmixr2est_hasNnOuterFn", (DL_FUNC) &_nlmixr2est_hasNnOuterFn, 0},
+  {"_nlmixr2est_covProgressDone", (DL_FUNC) &_nlmixr2est_covProgressDone, 0},
+  {"_nlmixr2est_covProgressTitle", (DL_FUNC) &_nlmixr2est_covProgressTitle, 0},
   {"_nlmixr2est_impPropKernel_", (DL_FUNC) &_nlmixr2est_impPropKernel_, 7},
   {"_nlmixr2est_impQrPoints_", (DL_FUNC) &_nlmixr2est_impQrPoints_, 5},
   {"_nlmixr2est_impSirIndex_", (DL_FUNC) &_nlmixr2est_impSirIndex_, 3},
@@ -437,6 +444,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_foceiOuterHold_", (DL_FUNC) &_nlmixr2est_foceiOuterHold_, 1},
   {"_nlmixr2est_foceiOuterG", (DL_FUNC) &_nlmixr2est_foceiOuterG, 1},
   {"_nlmixr2est_foceiOuterH", (DL_FUNC) &_nlmixr2est_foceiOuterH, 2},
+  {"_nlmixr2est_foceiGradShareSweep", (DL_FUNC) &_nlmixr2est_foceiGradShareSweep, 1},
   {"_nlmixr2est_foceiOuter", (DL_FUNC) &_nlmixr2est_foceiOuter, 1},
   {"_nlmixr2est_sqrtm", (DL_FUNC) &_nlmixr2est_sqrtm, 1},
   {"_nlmixr2est_foceiFitCpp_", (DL_FUNC) &_nlmixr2est_foceiFitCpp_, 1},

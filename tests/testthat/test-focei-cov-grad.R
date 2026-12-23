@@ -1,7 +1,8 @@
 # foceiControl(covGrad): the covariance of an analytic-gradient (fast = TRUE)
 # fit.  S from the exact per-subject scores, R from central differences of the
 # exact gradient.  It follows fast (TRUE for fast = TRUE); an explicit TRUE or
-# FALSE is kept; covGrad = FALSE is the stencil.
+# FALSE is kept; covGrad = FALSE is the stencil (with options(nlmixr2est.outerHessianSweep = FALSE): the sweep
+# Hessian, on by default where it serves, takes the covariance ahead of covGrad).
 
 nmTest({
   .covGradModels <- function() {
@@ -101,6 +102,8 @@ nmTest({
   test_that("covGrad = TRUE on fast fits agrees with the finite-difference covariance", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
+    # these are the covGrad route: the sweep (on by default, ahead of covGrad) is off
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     .ms <- .covGradModels()
     for (.n in names(.ms)) {
       # the stencil is the noisy side: it needs tight covariance solves to come within
@@ -125,19 +128,23 @@ nmTest({
   test_that("covGrad R from predicted modes agrees with the analytic covariance (FOCEI, FOCE)", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
+    # these are the covGrad route: the sweep (on by default, ahead of covGrad) is off
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     .m <- .covGradModels()$theo
     for (.int in c(TRUE, FALSE)) {
       # default tolerances: the gradients run at the covariance step's tolerance
       .g <- .covGradFit(.m, fast = TRUE, covGrad = TRUE, covMethod = "r", interaction = .int)
       .a <- .covGradFit(.m, fast = TRUE, covMethod = "analytic", interaction = .int)
-      expect_true(isTRUE(.g$env$covRGrad), info = .int)
-      expect_equal(sqrt(diag(.g$cov)), sqrt(diag(.a$cov)), tolerance = 2e-3, info = .int)
+      expect_true(isTRUE(.g$env$covRGrad), info = as.character(.int))
+      expect_equal(sqrt(diag(.g$cov)), sqrt(diag(.a$cov)), tolerance = 2e-3, info = as.character(.int))
     }
   })
 
   test_that("covGrad: the covariance store records that the exact gradient gave R", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
+    # these are the covGrad route: the sweep (on by default, ahead of covGrad) is off
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     .m <- .covGradModels()$theo
     .on <- .covGradFit(.m, fast = TRUE, covGrad = TRUE, covMethod = "r")
     .off <- .covGradFit(.m, fast = TRUE, covGrad = FALSE, covMethod = "r")
@@ -150,6 +157,8 @@ nmTest({
   test_that("covGrad: the default serves fast = TRUE; FALSE is the stencil; fast = FALSE is unchanged", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
+    # these are the covGrad route: the sweep (on by default, ahead of covGrad) is off
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     .m <- .covGradModels()$theo
     .def <- .covGradFit(.m, fast = TRUE)
     .tru <- .covGradFit(.m, fast = TRUE, covGrad = TRUE)
@@ -159,13 +168,13 @@ nmTest({
     expect_identical(.def$cov, .tru$cov)
     expect_identical(.def$objf, .fls$objf)
     # fast = FALSE: the default is FALSE and says nothing
-    expect_no_message(.a <- .covGradFit(.m, fast = FALSE), message = "covGrad")
-    .b <- .covGradFit(.m, fast = FALSE, covGrad = FALSE)
+    expect_no_message(.a <- .covGradFit(.m, fast = FALSE, covExact = FALSE), message = "covGrad")
+    .b <- .covGradFit(.m, fast = FALSE, covGrad = FALSE, covExact = FALSE)
     expect_identical(.a$cov, .b$cov)
     expect_identical(.a$covMethod, .b$covMethod)
     expect_identical(.a$objf, .b$objf)
     # an explicit TRUE without the analytic gradient: one message, then the usual covariance
-    expect_message(.on <- .covGradFit(.m, fast = FALSE, covGrad = TRUE), "covGrad: not used")
+    expect_message(.on <- .covGradFit(.m, fast = FALSE, covGrad = TRUE, covExact = FALSE), "covGrad: not used")
     expect_false(isTRUE(.on$env$covRGrad))
     expect_identical(.on$cov, .a$cov)
     expect_identical(.on$covMethod, .a$covMethod)
@@ -174,6 +183,8 @@ nmTest({
   test_that("covGrad: the fits it does not cover fall back to the stencil, say so once", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
+    # these are the covGrad route: the sweep (on by default, ahead of covGrad) is off
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     .m <- .covGradModels()$theo
     # covFull = FALSE: the theta-only stage is not covered
     expect_no_message(.th <- .covGradFit(.m, fast = TRUE, covFull = FALSE), message = "covGrad")
@@ -213,6 +224,8 @@ nmTest({
   test_that("covGrad: a prior and a penalty fall back to the stencil", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
+    # these are the covGrad route: the sweep (on by default, ahead of covGrad) is off
+    withr::local_options(nlmixr2est.outerHessianSweep = FALSE)
     skip_if_not(
       exists("rxPriorBuildSpec", envir = asNamespace("rxode2"), inherits = FALSE),
       "rxode2 without the shared prior kernel (nlmixr2/rxode2#1270)"

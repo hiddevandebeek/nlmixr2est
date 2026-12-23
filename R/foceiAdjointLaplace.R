@@ -370,7 +370,8 @@ NULL
     .dose,
     .pastLines,
     split,
-    outs = names(.outs)
+    outs = names(.outs),
+    contracted = .sg(.st)
   )
   if (is.character(.adj)) {
     return(.foceiAnalyticNote(.adj))
@@ -628,7 +629,7 @@ rxUiGet.foceiOuterSweep <- function(x, ...) {
     if (!is.null(.plan$why)) .am <- NULL
   }
   if (!is.null(.plan$why)) {
-    .foceiHessianSweepSay(.ui, .plan$why, "the quasi-Newton approximation")
+    .foceiHessianSweepSay(.ui, .plan$why, "keeping the quasi-Newton approximation")
   }
   .am
 }
