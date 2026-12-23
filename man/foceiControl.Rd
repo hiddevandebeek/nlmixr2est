@@ -46,6 +46,7 @@ foceiControl(
   covGrad = fast,
   corWarn = 0.95,
   covFull = TRUE,
+  covExact = getOption("nlmixr2est.covExact", TRUE),
   fast = FALSE,
   dropZeroSens = .foceiDropZeroSensOption(),
   sensPrune = NULL,
@@ -497,6 +498,24 @@ theta-only stage runs separately (with them) for a mixture, a mu-referenced
 model, a generalized log-likelihood, \code{gillKcov = 0} or
 \code{covDerivMethod = "forward"}.}
 
+\item{covExact}{\code{TRUE} (default; \code{options(nlmixr2est.covExact = FALSE)} changes
+the default): a \code{fast = FALSE} fit whose covariance
+would come from the finite-difference stencil (\code{covMethod} \code{"r,s"},
+\code{"r"} or \code{"s"}, \code{covFull = TRUE}) gets its covariance from the
+exact route instead: after the fit, the covariance is recomputed at the
+converged estimates with the analytic gradient model (the same route
+\code{fast = TRUE} uses: the exact one-sweep Hessian where it serves, else the
+central difference of the exact gradient, see \code{covGrad}).  The fit's own
+stencil step is left out, so the stencil is not computed twice.  The stencil's
+omega entries carry a bias of up to several percent that the exact route does not.
+The recompute builds the analytic gradient model, a one-time compile.  A model
+the exact route does not cover (\code{covFull = FALSE}, an explicit
+\code{covGrad = FALSE}, a prior, \code{fo = TRUE}, a model the gradient model
+declines such as a mixture or, in some cases, fixed parameters, Laplace, which the Laplace sweep Hessian will serve) keeps the
+stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
+covariance of the fit itself.
+\code{fit$env$covExactNote} holds the reason when the exact route did not serve.}
+
 \item{fast}{When \code{TRUE}, compute the outer (population) gradient
 analytically from Almquist (2015) sensitivity equations instead of by
 finite differences, and use the Eq-48 random-effect extrapolation for the
@@ -520,7 +539,9 @@ the outer optimizer defaults to \code{"trust"} for FOCEi and FOCE and
 \code{foceif}) default this to \code{TRUE}.  With the default
 \code{outerOpt="trust"} the curvature (\code{outerTrustHessian="auto"}) is the exact outer Hessian from one
 backward sweep when the installed \pkg{rxode2} has it and the fit is one it serves, else the damped-BFGS
-update; \code{options(nlmixr2est.outerHessianSweep=FALSE)} keeps the BFGS update.
+update; \code{options(nlmixr2est.outerHessianSweep=FALSE)} keeps the BFGS update.  A curvature or optimizer
+asked for by name (\code{"analytic"}, \code{"hybrid"}, a custom \code{outerOpt} function) does not use the
+sweep unless that option is set to \code{TRUE}.
 \code{outerTrustHessian="analytic"} is the exact Hessian, and \code{"hybrid"} reseeds BFGS from it.}
 
 \item{dropZeroSens}{When \code{TRUE}, the inner and outer

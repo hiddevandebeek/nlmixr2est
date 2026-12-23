@@ -2,6 +2,18 @@
 
 ## New features
 
+- User-visible change: the default covariance of a `fast = FALSE` FOCEi/FOCE fit (`covMethod = "r,s"`, `"r"`, `"s"`)
+  now comes from the exact route instead of the finite-difference stencil, whose SEs were off by up to 9 percent
+  (warfarin omega) against a tight Richardson reference; the exact route is within 0.06 percent.  The fit's own
+  stencil step is left out; after the fit the covariance is computed at the converged estimates on the analytic
+  gradient model (the exact sweep Hessian where it serves, else the central difference of the exact gradient).  A
+  model it does not cover (`covFull = FALSE`, an explicit `covGrad = FALSE`, a prior, `fo = TRUE`, a model the
+  gradient model declines such as a mixture or, in some cases, fixed parameters, Laplace until its sweep Hessian
+  serves it) gets the stencil afterwards and says why in one message (`fit$env$covExactNote`).  `foceiControl(covExact
+  = FALSE)` restores the previous behaviour.  The gradient model is compiled once per model, which adds a few seconds
+  to a small model and saves the stencil time (warfarin fit 26 to 22 s).  The mu-referenced FOCEi families
+  (`mfocei`, `ifocei`, ...), whose covariance is recomputed after the fit, take the same route.
+
 - User-visible change: with `fast = TRUE` and the default `outerOpt = "trust"`, `outerTrustHessian = "auto"` now
   uses the exact outer Hessian from one backward sweep (it was the damped-BFGS update) when the installed rxode2 has
   the sweep engine and the model is one it serves (a FOCEi/FOCE fit on an error-controlled solver; not a `linCmt()`, mixture or prior
@@ -226,6 +238,10 @@
   from before at the inner solver's tolerance.  Quadrature (`nAGQ > 1`) is unchanged.
 
 ## Bug fixes
+
+- The covariance recomputed after a fit (the mu-referenced FOCEi families, `nlme`, `imp`,
+  `npag`) now finds a `backTransform()` function defined where the fit was called; the
+  parameter table silently showed `exp()` values instead.
 
 - `adjointGrad = TRUE`, the sweep Hessian and the Laplace adjoint read classic `EVID`
   flags 11, 12 and 13 (`SS = 3`) as the steady-state doses they are.  Before, an eta in
