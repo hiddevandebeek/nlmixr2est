@@ -69,22 +69,27 @@
             .fm <- ui$foceiModel
           }
           if (inherits(.fm$outer, "rxode2") && !is.null(.fm$outerMeta)) {
-            c(list(augMod = .fm$outer), .fm$outerMeta)
+            c(list(augMod = .fm$outer, comp = .fm$outerComp), .fm$outerMeta)
           } else {
             NULL
           }
         },
         error = function(.) NULL
       )
-      if (is.null(am) || (is.null(am$adj) && !identical(am$dirs, st$dir$dirs))) {
+      if (is.null(am) || (is.null(am[["adj"]]) && !identical(am$dirs, st$dir$dirs))) {
         am <- .foceiAnalyticAugModelDirs(ui, st$dir$dirs, third = .isLL)
       }
       if (is.null(am)) {
         return(NULL)
       }
       # adjointGrad whose model declined at build time: the forward model runs, said once
-      if (isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) && is.null(am$adj) && is.environment(e)) {
-        .foceiAdjointSay(if (is.null(am$adjWhy)) "the adjoint model did not build" else am$adjWhy)
+      if (
+        isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) &&
+          is.null(am[["adj"]]) &&
+          is.environment(e) &&
+          !isTRUE(am$adjSweepServes)
+      ) {
+        .foceiAdjointSay(if (is.null(am$adjWhy)) "the adjoint model did not build" else am$adjWhy, ui)
         .foceiAdjointUndo(ui)
       }
       .cols <- tryCatch(.vaeOuterCols(am), error = function(.) NULL)
@@ -159,7 +164,7 @@
       .sigCol <- match(ui$iniDf$ntheta[match(.sgK, ui$iniDf$name)], am$sigTh)
       ## a covariate coefficient in closed form: its kernel row (its eta's) times the subject's
       ## rx_cs_ column (gScale pairs: kernel slot, cs column); the adjoint engine scales them itself
-      .covScaled <- if (is.null(am$adj)) st$dir$covScaled else character(0)
+      .covScaled <- if (is.null(am[["adj"]])) st$dir$covScaled else character(0)
       .csCol <- match(ui$iniDf$ntheta[match(.covScaled, ui$iniDf$name)], am$csTh)
       if (anyNA(.sigCol) || anyNA(.csCol)) {
         return(NULL)
@@ -170,14 +175,25 @@
         integer(0)
       })
       # adjointGrad: the engine's columns and companion
-      .adjList <- if (!is.null(am$adj)) {
-        .a <- .foceiAdjointSetup(am, ui)
-        if (!is.null(.a) && !is.null(am$adj$lap)) {
-          c(.a, list(lapKap = am$adj$lap$kap, lapCens = am$adj$lap$cens))
+      .adjList <- if (!is.null(am[["adj"]])) {
+        .a <- .foceiAdjointSetup(am, ui, sweepOnly = .foceiAdjointSweepOnly(ui))
+        if (!is.null(.a) && !is.null(am[["adj"]]$lap)) {
+          c(.a, list(lapKap = am[["adj"]]$lap$kap, lapCens = am[["adj"]]$lap$cens))
         } else {
           .a
         }
       }
+      # the sweep Hessian: the model's own (an ll() fit, or an adjointGrad fit's forward model of the minimal grid)
+      .sw <- tryCatch(
+        if (.isLL) {
+          .foceiLapSweepSetup(.fm)
+        } else if (!is.null(am[["adj"]])) {
+          .foceiAdjointSweepSetup(.fm, ui, .sgK)
+        } else {
+          .foceiHessianSweepSetup(am)
+        },
+        error = function(e) NULL
+      )
       c(
         list(
           cols = .cols,
@@ -218,8 +234,10 @@
           parNames = .kernelNames[.gMap + 1L]
         ),
         .adjList,
-        list(hsMinimal = isTRUE(am$minimal)),
-        tryCatch(.foceiHessianSweepSetup(am), error = function(e) NULL)
+        # the sweep's solve serves the gradients and no adjoint model was derived: the setup says so
+        if (is.null(am[["adj"]]) && isTRUE(am$adjSweepServes)) list(adjSweepOnly = TRUE),
+        list(hsMinimal = isTRUE(am$minimal) || !is.null(.sw$hsCols)),
+        .sw
       )
     },
     error = function(e) NULL
@@ -1000,7 +1018,8 @@
 }
 
 # Does the outer optimizer ask for the analytic outer Hessian (theta-theta second-order rows)?
-.foceiOuterWantsHessian <- function(ui) {
+# `auto`: whether "auto" (trust) reads the exact Hessian: only when the sweep serves the fit (else the BFGS update)
+.foceiOuterWantsHessian <- function(ui, auto = NULL) {
   .opt <- rxode2::rxGetControl(ui, "outerOptTxt", "")
   .cur <- rxode2::rxGetControl(ui, "outerTrustHessian", "auto")
   # "auto" is BFGS (for trust unless .foceiOuterAutoExact()), "bfgs" and "fd" read no exact Hessian, the
@@ -1009,10 +1028,20 @@
   if (is.null(.cur)) {
     .cur <- if (.opt == "nlminb") "analytic" else "auto"
   }
+  .auto <- .opt == "trust" &&
+    .cur == "auto" &&
+    .foceiOuterAutoExact() &&
+    (if (is.null(auto)) .foceiHessianSweepServes(ui) else auto)
   isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
     (.opt == "custom" ||
       (.opt == "nlminb" && .cur == "analytic") ||
-      (.opt == "trust" && (.cur %in% c("analytic", "hybrid") || (.cur == "auto" && .foceiOuterAutoExact()))))
+      (.opt == "trust" && (.cur %in% c("analytic", "hybrid") || .auto)))
+}
+
+# Is the fit trust with outerTrustHessian = "auto" (BFGS whenever the sweep does not serve it)?
+.foceiOuterAutoTrust <- function(ui) {
+  .cur <- rxode2::rxGetControl(ui, "outerTrustHessian", "auto")
+  identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "trust") && (is.null(.cur) || identical(.cur, "auto"))
 }
 
 # Build the augmented outer-gradient sensitivity model (compiled model + `dirs` +
@@ -1043,11 +1072,13 @@ rxUiGet.foceiOuter <- function(x, ...) {
   .dirLL <- if (.foceiLLGradInScope(.ui, .caller)) .dir
   .third <- !is.null(.dirLL)
   # adjointGrad: eta directions only, the rest by the adjoint; a decline keeps the forward model, said once
-  .adj <- .foceiAdjointSplit(.ui, .dir)
-  .why <- .foceiAdjointWhy$split
+  # (trust with the sweep Hessian: the sweep's own solve serves every gradient, the adjoint model is not derived)
+  .swServes <- is.null(.dirLL) && .foceiAdjointSweepOnly(.ui)
+  .adj <- if (!.swServes) .foceiAdjointSplit(.ui, .dir)
+  .why <- if (!.swServes) .foceiAdjointWhy$split
   if (!is.null(.adj)) {
     .am <- if (is.null(.dirLL)) {
-      .foceiAnalyticAugModelDirs(.ui, .adj$dirs, order = 1L, adj = .adj)
+      .foceiAnalyticAugModelDirs(.ui, .adj$dirs, order = 1L, adj = .adj, unify = nlmixr2global$foceiUnifyInner)
     } else {
       .foceiLapAugModel(.ui, .dir, .adj)
     }
@@ -1055,7 +1086,7 @@ rxUiGet.foceiOuter <- function(x, ...) {
     if (!is.null(.am)) {
       # only what the companion build itself notes explains its failure
       .foceiAnalyticNote(NULL)
-      if (!is.null(.foceiAdjointSetup(.am))) {
+      if (!is.null(.foceiAdjointSetup(.am, sweepOnly = .swServes))) {
         .foceiAnalyticWhy$detail <- .why
         return(.am)
       }
@@ -1076,7 +1107,17 @@ rxUiGet.foceiOuter <- function(x, ...) {
     (!.foceiOuterWantsHessian(.ui) || .sweepOk)
   .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = .min)
   # trust on a model the sweep does not cover: the full grid and main's exact Hessian, said once
-  if (.min && .plan$ask && !is.null(.am) && is.null(.am$hs)) {
+  # ("auto" keeps the minimal model without the sweep: the optimizer falls back to the BFGS update)
+  .kept <- "keeping the exact Hessian from finite-differenced third-order sensitivities"
+  # (a decline the plan already named keeps its reason)
+  if (
+    .min &&
+      is.null(.dirLL) &&
+      .plan$ask &&
+      !is.null(.am) &&
+      is.null(.am$hs) &&
+      (is.null(.plan$why) || !.foceiOuterAutoTrust(.ui))
+  ) {
     .plan$why <- if (!is.null(.am$hsWhy)) {
       .am$hsWhy
     } else {
@@ -1086,13 +1127,25 @@ rxUiGet.foceiOuter <- function(x, ...) {
         "or the model's tangent states are not closed)"
       )
     }
-    .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = FALSE)
+    if (.foceiOuterAutoTrust(.ui)) {
+      .kept <- "keeping the BFGS update"
+    } else {
+      .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = FALSE)
+    }
   }
-  if (.plan$ask && !is.null(.plan$why)) {
-    .foceiHessianSweepSay(.ui, .plan$why)
+  if (.plan$ask && !is.null(.plan$why) && is.null(.dirLL)) {
+    .foceiHessianSweepSay(.ui, .plan$why, .kept)
   }
   if (!is.null(.am) && !is.null(.why)) {
     .am$adjWhy <- .why
+  }
+  if (!is.null(.am) && .swServes) {
+    # the sweep serves the gradients only when its companion loads: otherwise the build-time guards decline the adjoint
+    if (!is.null(.am$hs) && !is.null(.foceiHessianSweepSetup(.am))) {
+      .am$adjSweepServes <- TRUE
+    } else if (is.null(.am$adjWhy)) {
+      .am$adjWhy <- "the sweep model's companion did not load"
+    }
   }
   .am
 }

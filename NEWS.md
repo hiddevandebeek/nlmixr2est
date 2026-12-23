@@ -2,6 +2,36 @@
 
 ## New features
 
+- User-visible change: the default covariance of a `fast = FALSE` FOCEi/FOCE fit (`covMethod = "r,s"`, `"r"`, `"s"`)
+  now comes from the exact route instead of the finite-difference stencil, whose SEs were off by up to 9 percent
+  (warfarin omega) against a tight Richardson reference; the exact route is within 0.06 percent.  The fit's own
+  stencil step is left out; after the fit the covariance is computed at the converged estimates on the analytic
+  gradient model (the exact sweep Hessian where it serves, else the central difference of the exact gradient).  A
+  model it does not cover (`covFull = FALSE`, an explicit `covGrad = FALSE`, a prior, `fo = TRUE`, a model the
+  gradient model declines such as a mixture or, in some cases, fixed parameters, Laplace until its sweep Hessian
+  serves it) gets the stencil afterwards and says why in one message (`fit$env$covExactNote`).  `foceiControl(covExact
+  = FALSE)` restores the previous behaviour.  The gradient model is compiled once per model, which adds a few seconds
+  to a small model and saves the stencil time (warfarin fit 26 to 22 s).  The mu-referenced FOCEi families
+  (`mfocei`, `ifocei`, ...), whose covariance is recomputed after the fit, take the same route.
+
+- User-visible change: with `fast = TRUE` and the default `outerOpt = "trust"`, `outerTrustHessian = "auto"` now
+  uses the exact outer Hessian from one backward sweep (it was the damped-BFGS update) when the installed rxode2 has
+  the sweep engine and the model is one it serves (a FOCEi/FOCE fit on an error-controlled solver; not a `linCmt()`, mixture or prior
+  model, an estimated lambda, compartment-off or `EVID = 7` records, or a lagged steady-state dose on an rxode2
+  that does not report `sweepLagSs`).  The covariance step then takes R from the same sweep.  A fit the sweep cannot serve keeps the BFGS update, as before,
+  and `fast = FALSE` is unchanged.  `options(nlmixr2est.outerHessianSweep = FALSE)` restores the previous behaviour.
+  `outerTrustHessian = "analytic"` or `"hybrid"` and a custom `outerOpt` function behave as before.
+  A requested `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
+
+- With an rxode2 that has the one-pass adjoint sweep (`rxode2AdjXComb`), the FOCEi adjoint gradient
+  (`adjointGrad = TRUE`, the Laplace one included) and the one-sweep outer Hessian declare which states of their models repeat the layout
+  of the model's own states, so rxode2 sweeps adjoints of the model states only instead of inverting the
+  iteration matrix of the whole augmented model.  The values do not change.  An older rxode2 works as before;
+  `options(nlmixr2est.adjointBlocks = FALSE)` switches both declarations off.
+
+- A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
+  Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
+  reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
 - The forward outer model of a `fast = TRUE` fit is now written from a shared expression
   graph, which cuts the set-up time of large models (warfarin PK/PD Laplace: 181 to 61.5 s).
   The gradient is unchanged to round-off, but a fit can take a slightly different optimizer
@@ -81,9 +111,19 @@
   `options(nlmixr2est.outerHessianSweep = TRUE)`) now serves AGQ with a finite
   `agqLow`/`agqHi`, and with the option the covariance takes its R from the sweep
   too.  These fits used to have no exact Hessian (#1835).
+- `options(nlmixr2est.outerHessianSweep = TRUE)` now also serves a fit on any error-controlled ODE solver
+  (`dop853`, `lsoda`, `ros4`, `cvode`, a composite such as `dop853+ros4`, ...), not only `liblsoda`: the sweep
+  solves its own model by `liblsoda` at the fit's tolerances.  A fixed-step or GPU solver keeps the existing
+  Hessian (#1824).
 - A `logitNorm()`/`probitNorm()` + `boxCox()` endpoint (lambda not fixed at 1)
   also warns on uncensored DV at or below the midpoint of its bounds, where the
   logit/probit value Box-Cox is applied to is not positive (#2038).
+
+- `est = "laplace"` (and `ll()` models) with `options(nlmixr2est.outerHessianSweep = TRUE)` now get the exact outer
+  Hessian (the observed information of the full Laplace objective, omega block included) from one seeded reverse
+  sweep over the solves, as `est = "focei"` already did: `outerOpt = "trust"` with `outerTrustHessian = "analytic"`
+  uses it, and so does the covariance step (R and S).  A model the sweep does not cover says why at set-up; a
+  trust fit then keeps the quasi-Newton approximation.  The objective and the gradient are unchanged.
 
 ## Performance
 
@@ -205,6 +245,18 @@
 
 ## Bug fixes
 
+- The covariance recomputed after a fit (the mu-referenced FOCEi families, `nlme`, `imp`,
+  `npag`) now finds a `backTransform()` function defined where the fit was called; the
+  parameter table silently showed `exp()` values instead.
+
+- `adjointGrad = TRUE`, the sweep Hessian and the Laplace adjoint read classic `EVID`
+  flags 11, 12 and 13 (`SS = 3`) as the steady-state doses they are.  Before, an eta in
+  `alag()` of a lagged `SS = 3` infusion written that way gave a silently wrong adjoint
+  gradient.  The adjoint also counts an `SS = 3` constant infusion (`AMT = 0`) as a dose.
+- The outer Hessian sweep declines lagged steady-state doses written with an `SS` column, as it
+  already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
+  period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
+  The fit keeps the other exact Hessian.
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
@@ -231,8 +283,10 @@
   models now define it before an ODE that reads it (#2284).
 - The inner-mode Newton polish of an `ll()`/Laplace subject is skipped when its eta Hessian is singular to
   its own finite-difference noise (`lambda_min <= 1e-6 lambda_max`), instead of running for every subject (#2235).
-- The outer Hessian sweep's message for a theta-dependent extended mu-referenced scale now names that reason
+- The outer Hessian sweep's message for an extended mu-referenced scale it cannot carry now names that reason
   instead of blaming dosing modifiers or unclosed tangent states (#2237).
+- `options(nlmixr2est.outerHessianSweep = TRUE)` works again: the sweep's model build called a removed
+  internal function, so every fit that asked for the sweep lost its exact outer Hessian (#1824).
 - `foceiControl(adjointGrad = TRUE)` no longer serves a wrong gradient for an eta in
   `rate()` or `dur()` that the doses do not use: a fixed rate or duration in the
   data, or `RATE = -1` with the eta in `dur()` (`RATE = -2` with it in `rate()`);
@@ -266,6 +320,10 @@
 - The `fast = TRUE` gradient of an `ll()` / Laplace fit whose `linCmt()` reads a time-varying
   covariate was wrong (1 to 25%): the third-order block dropped the concentration's chain
   terms.  dH/dX is now differenced there, which matches central differences (#1903).
+- An M2 or M3 observation (`CENS` / `LIMIT`) whose prediction lies far on the unlikely side of the limit now has
+  its exact derivatives.  More than about 8 SD away the score of the inner problem was infinite (M3) or 0 (M2), and
+  from about 20 SD the second and third derivatives were wrong by orders of magnitude, without a message: the etas
+  could stay at 0 and the `fast = TRUE` gradient was wrong.
 - An error refusing a model's priors named the internal variable `'.ui'`; it now
   names the model passed to `nlmixr2()`, e.g. `'withPrior'` (#1995).
 - A general-likelihood `est = "saem"` fit with an exact phi1 Hessian peer (`saemControl(phi1Hessian = TRUE)`)
@@ -717,12 +775,12 @@
 
 - With `options(nlmixr2est.outerHessianSweep = TRUE)` (off by default), `outerOpt = "trust"` (or a custom
   `outerOpt` function that reads `control$hessian`) forms its exact outer Hessian of a FOCEI fit, or of a FOCE fit with the variance frozen at eta = 0 (`foce = "nonmem"`; a second seeded sweep over the solve at eta = 0), or of a `foce = "foce+"` fit, or of an AGQ fit (`nAGQ > 1` with interaction: one seeded sweep per quadrature node
-  and one at the mode) or a fit with `innerHessian = "conditional"` (liblsoda) from one seeded reverse sweep over the
+  and one at the mode) or a fit with `innerHessian = "conditional"` from one seeded reverse sweep over the
   recorded steps of one solve of the minimal second-order model, with rxode2's pair quadratures, instead of
   finite differences of the third-order sensitivities over extra solves of the full second-order model.
   Such a fit keeps the minimal grid of the fast gradient and so gets both speed-ups.  The decision is made
   once when the model is built and is part of the model cache key.  A fit that asks for the sweep and is not
-  covered (the conditional determinant `detHessian = "conditional"`, AGQ without interaction or with a clamped grid, another solver, a `linCmt()` model (by design: the sweep needs an ODE solve, and solving the model as ODEs instead was no faster for one- and two-compartment models), compartment-off or EVID 7 records, a dosing modifier thatw
+  covered (the conditional determinant `detHessian = "conditional"`, AGQ without interaction or with a clamped grid, a fixed-step or GPU solver, a `linCmt()` model (by design: the sweep needs an ODE solve, and solving the model as ODEs instead was no faster for one- and two-compartment models), compartment-off or EVID 7 records, a dosing modifier thatw
   reads an eta or a structural theta together with steady-state doses, multiply records or equations that read
   time, an rxode2 without the pair quadratures) says why once and keeps the full grid and the existing Hessian.
   With an rxode2 whose pair rows cross event records (nlmixr2/rxode2#2180) the sweep also serves data with
@@ -961,8 +1019,9 @@
   four-point form; standard errors move by less than 1%.
   `impmapControl(covCrossLegs = 4)` (or `impCovControl(covCrossLegs = 4)` for
   `setCov(fit, "imp")`) restores the four-point form (#1696).
-- `foceiControl(sensPrune = TRUE)` (default `getOption("nlmixr2est.sensPrune",
-  fast)`, so on for `fast = TRUE`) leaves structurally zero sensitivity states, such as the depot's
+- `foceiControl(dropZeroSens = TRUE)` (default `getOption("nlmixr2est.dropZeroSens",
+  TRUE)`; the old name `sensPrune=` and option `nlmixr2est.sensPrune` still work, with a
+  one-time message for the argument; giving both with different values is an error) leaves structurally zero sensitivity states, such as the depot's
   sensitivity to clearance, out of the inner and outer sensitivity models of a
   FOCEi-family fit.  The objective and gradients are unchanged to solver
   tolerance.  It needs an rxode2 whose `.rxSens()` has `prune=` and has no

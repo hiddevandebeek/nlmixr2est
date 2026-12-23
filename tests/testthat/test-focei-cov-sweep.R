@@ -22,6 +22,8 @@ nmTest({
       cp ~ add(add.sd) + prop(prop.sd)
     })
   }
+  # at the default tolerance the noise of the solves moves R by up to 3e-5, and by a different amount on each machine
+  .tight <- rxode2::rxControl(atol = 1e-10, rtol = 1e-10, atolSens = 1e-10, rtolSens = 1e-10)
   .covSweepFit <- function(sweep, ...) {
     withr::with_options(list(nlmixr2est.outerHessianSweep = sweep), {
       suppressWarnings(nlmixr(
@@ -68,10 +70,9 @@ nmTest({
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
     skip_if_not(.covSweepOk())
-    # tight solves: at the default tolerance the two fits stop at points 1e-4 apart (rounding of the solves), which moves R by 2e-5
-    .tight <- rxode2::rxControl(atol = 1e-10, rtol = 1e-10, atolSens = 1e-10, rtolSens = 1e-10)
     .sw <- .covSweepFit(TRUE, covMethod = "r,s", rxControl = .tight)
-    .gr <- .covSweepFit(FALSE, covMethod = "r,s", covGrad = TRUE, rxControl = .tight)
+    # the same optimum: the forward exact Hessian ends where the sweep does (BFGS stops about 3e-5 away, which moves R)
+    .gr <- .covSweepFit(FALSE, covMethod = "r,s", covGrad = TRUE, rxControl = .tight, outerTrustHessian = "analytic")
     expect_true(isTRUE(.sw$env$covRSweep))
     expect_identical(.sw$env$covRSource, "sweep")
     expect_identical(.gr$env$covRSource, NULL)
@@ -91,20 +92,17 @@ nmTest({
     expect_equal(.a$env$.fdFullR, .b$env$.fdFullR, tolerance = 1e-10)
   })
 
-  test_that("option off leaves the covariance as it was", {
+  test_that("option off takes no R from the sweep", {
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
     .a <- .covSweepFit(FALSE, covMethod = "r,s", covGrad = TRUE)
-    .b <- withr::with_options(list(nlmixr2est.outerHessianSweep = NULL), {
-      suppressWarnings(nlmixr(
-        .covSweepModel,
-        nlmixr2data::theo_sd,
-        "focei",
-        foceiControl(print = 0, fast = TRUE, outerOpt = "trust", covMethod = "r,s", covGrad = TRUE)
-      ))
-    })
-    expect_identical(.a$cov, .b$cov)
+    # an independent baseline: the finite-difference stencil on the objective
+    .b <- .covSweepFit(FALSE, covMethod = "r,s", covGrad = FALSE)
     expect_false(isTRUE(.a$env$covRSweep))
+    expect_false(isTRUE(.b$env$covRSweep))
+    expect_true(isTRUE(.a$env$covRGrad))
+    expect_false(isTRUE(.b$env$covRGrad))
+    expect_equal(sqrt(diag(.a$cov)), sqrt(diag(.b$cov)), tolerance = 0.05)
   })
 
   test_that("FOCE (both variants) takes R from the same sweep as its trust Hessian", {
@@ -112,11 +110,19 @@ nmTest({
     skip_if_not_installed("nlmixr2data")
     skip_if_not(.covSweepOk())
     for (.foce in c("nonmem", "foce+")) {
-      .sw <- .covSweepFit(TRUE, covMethod = "r,s", interaction = FALSE, foce = .foce)
-      .gr <- .covSweepFit(FALSE, covMethod = "r,s", covGrad = TRUE, interaction = FALSE, foce = .foce)
+      .sw <- .covSweepFit(TRUE, covMethod = "r,s", interaction = FALSE, foce = .foce, rxControl = .tight)
+      .gr <- .covSweepFit(
+        FALSE,
+        covMethod = "r,s",
+        covGrad = TRUE,
+        interaction = FALSE,
+        foce = .foce,
+        outerTrustHessian = "analytic",
+        rxControl = .tight
+      )
       expect_true(isTRUE(.sw$env$covRSweep), info = .foce)
       expect_identical(.sw$env$covRSource, "sweep", info = .foce)
-      .sw <- .covSweepAt(.gr, interaction = FALSE, foce = .foce)
+      .sw <- .covSweepAt(.gr, interaction = FALSE, foce = .foce, rxControl = .tight)
       expect_true(isTRUE(.sw$env$covRSweep), info = .foce)
       .expectSameR(.sw, .gr, info = .foce)
       expect_equal(sqrt(diag(.sw$cov)), sqrt(diag(.gr$cov)), tolerance = 1e-4, info = .foce)
@@ -127,17 +133,29 @@ nmTest({
     skip_on_cran()
     skip_if_not_installed("nlmixr2data")
     skip_if_not(.covSweepOk())
-    # the sweep records liblsoda's steps: another solver is not covered
+    # a fixed-step solver's objective is not the ODE solution to a tolerance
     expect_message(
       .f <- .covSweepFit(
         TRUE,
         covMethod = "r,s",
-        rxControl = rxode2::rxControl(method = "dop853")
+        rxControl = rxode2::rxControl(method = "rk4", hmin = 0.1)
       ),
       "covariance R from the sweep: not used"
     )
     expect_false(isTRUE(.f$env$covRSweep))
     expect_true(all(is.finite(.f$cov)))
+  })
+
+  test_that("a dop853 fit takes R from the sweep", {
+    skip_on_cran()
+    skip_if_not_installed("nlmixr2data")
+    skip_if_not(.covSweepOk())
+    .ctl <- rxode2::rxControl(method = "dop853", atol = 1e-10, rtol = 1e-10, atolSens = 1e-10, rtolSens = 1e-10)
+    .gr <- .covSweepFit(FALSE, covMethod = "r,s", covGrad = TRUE, rxControl = .ctl)
+    .sw <- .covSweepAt(.gr, rxControl = .ctl)
+    expect_true(isTRUE(.sw$env$covRSweep))
+    .expectSameR(.sw, .gr, tol = 1e-5)
+    expect_equal(sqrt(diag(.sw$cov)), sqrt(diag(.gr$cov)), tolerance = 1e-3)
   })
 
   test_that("covMethod = 'analytic' with the sweep takes R from the sweep", {
@@ -161,16 +179,24 @@ nmTest({
           .covSweepModel,
           nlmixr2data::theo_sd,
           "agq",
-          agqControl(print = 0, fast = TRUE, nAGQ = 2L, outerOpt = "trust", covMethod = "r,s", ...)
+          agqControl(
+            print = 0,
+            fast = TRUE,
+            nAGQ = 2L,
+            outerOpt = "trust",
+            covMethod = "r,s",
+            rxControl = .tight,
+            ...
+          )
         ))
       })
     }
     .sw <- .agq(TRUE)
-    .gr <- .agq(FALSE, covGrad = TRUE)
+    .gr <- .agq(FALSE, covGrad = TRUE, outerTrustHessian = "analytic")
     expect_true(isTRUE(.sw$env$covRSweep))
     expect_identical(.sw$env$covRSource, "sweep")
-    # at one point; covGrad re-converges the modes at its differencing step 1e-3, which costs about 3e-6 here
-    .sw <- .covSweepAt(.gr, nlmixr2, agqControl, "agq", nAGQ = 2L)
+    # at one point; covGrad re-converges the modes at its differencing step 1e-3, which costs about 2e-6 here
+    .sw <- .covSweepAt(.gr, nlmixr2, agqControl, "agq", nAGQ = 2L, rxControl = .tight)
     expect_true(isTRUE(.sw$env$covRSweep))
     .expectSameR(.sw, .gr, tol = 1e-5)
     expect_equal(sqrt(diag(.sw$cov)), sqrt(diag(.gr$cov)), tolerance = 1e-3)
@@ -193,16 +219,29 @@ nmTest({
           .free$finalUi,
           nlmixr2data::theo_sd,
           "agq",
-          agqControl(print = 0, fast = TRUE, nAGQ = 2L, outerOpt = "trust", covMethod = "r,s", agqLow = -9, ...)
+          agqControl(
+            print = 0,
+            fast = TRUE,
+            nAGQ = 2L,
+            outerOpt = "trust",
+            covMethod = "r,s",
+            agqLow = -9,
+            rxControl = .tight,
+            ...
+          )
         ))
       })
     }
-    .sw <- .agq(TRUE)
     .gr <- .agq(FALSE, covGrad = TRUE)
+    # at one point: the clamp makes the objective jump, and two fits can stop in different optima
+    .sw <- .covSweepAt(.gr, nlmixr2, agqControl, "agq", nAGQ = 2L, agqLow = -9, rxControl = .tight)
     # the clamp is active at the estimates
     expect_gt(abs(.sw$objf - .free$objf), 1)
     expect_true(isTRUE(.sw$env$covRSweep))
     expect_identical(.sw$env$covRSource, "sweep")
+    # at one point: under the clamp the two fits stop at different optima
+    .sw <- .covSweepAt(.gr, nlmixr2, agqControl, "agq", nAGQ = 2L, agqLow = -9)
+    expect_true(isTRUE(.sw$env$covRSweep))
     expect_lt(max(abs(.sw$env$.fdFullR - .gr$env$.fdFullR)) / max(abs(.gr$env$.fdFullR)), 1e-4)
     expect_equal(sqrt(diag(.sw$cov)), sqrt(diag(.gr$cov)), tolerance = 1e-3)
   })
