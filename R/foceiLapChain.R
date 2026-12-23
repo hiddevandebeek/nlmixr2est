@@ -555,8 +555,9 @@
     }
     .lv <- .lv[!duplicated(vapply(.lv, symengine::get_str, character(1)))]
     .sh <- get(".rxSeShare", envir = asNamespace("rxode2"))(unname(.lv), "rx_expr_L")
-    .txt <- stats::setNames(.sh$text, vapply(.lv, symengine::get_str, character(1)))
-    .defs <- .sh$defs
+    # (the shared text keeps a bare `pi`, which rxode2 reads as a parameter; toRx() writes M_PI)
+    .txt <- stats::setNames(.nlmixr2estModelPi(.sh$text), vapply(.lv, symengine::get_str, character(1)))
+    .defs <- .nlmixr2estModelPi(.sh$defs)
     .toShared <- function(.e) .txt[[symengine::get_str(.e)]]
     for (.nm in names(.pw)) {
       .t <- .foceiPwText(.pw[[.nm]], .toShared)
