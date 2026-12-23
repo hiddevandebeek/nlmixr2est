@@ -1,0 +1,794 @@
+test_that("a default fast = FALSE FOCEi fit takes its covariance from the exact route (covExact)", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  rx <- rxode2::rxControl(cores = 1L)
+  .fit <- function(...) {
+    suppressWarnings(suppressMessages(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(print = 0L, rxControl = rx, ...)
+    )))
+  }
+  fe <- .fit()
+  expect_true(isTRUE(fe$env$covRGrad))
+  expect_null(fe$env$covExactNote)
+  # the fit's own stencil was left out (the exact route replaced it)
+  expect_true(isTRUE(fe$env$covExactDeferred))
+  expect_match(fe$covMethod, "^r,s")
+  expect_true(all(is.finite(sqrt(diag(fe$cov)))))
+  # the fit names the route that served, not the step it left out
+  # (without the sweep engine no route name is recorded)
+  if (.foceiSweepOn()) {
+    expect_identical(fe$env$covRSource, if (isTRUE(fe$env$covRSweep)) "sweep" else "gradient")
+  }
+  # the covariance step's matrices reach the fit, as with an in-fit step
+  expect_true(is.matrix(fe$env$S0) && is.matrix(fe$env$R.0) && isTRUE(fe$env$S.pd))
+  # the old behaviour: covExact = FALSE keeps the stencil
+  ff <- .fit(covExact = FALSE)
+  expect_false(isTRUE(ff$env$covRGrad))
+  # same estimates; the two covariances agree to the stencil's error (omega entries about 1-5 %)
+  expect_equal(fe$objf, ff$objf)
+  expect_equal(fe$theta, ff$theta)
+  expect_equal(fe$omega, ff$omega)
+  .se <- function(f) sqrt(diag(f$cov))
+  expect_equal(unname(.se(fe)), unname(.se(ff)), tolerance = 0.06)
+  # covFull = FALSE has no exact route: the stencil stays, and one message says so
+  expect_message(
+    f3 <- nlmixr2(one.cmt, nlmixr2data::theo_sd, "focei", foceiControl(print = 0L, rxControl = rx, covFull = FALSE)),
+    "covExact"
+  )
+  expect_false(isTRUE(f3$env$covRGrad))
+  expect_match(f3$env$covExactNote, "covFull")
+})
+
+test_that("covExact: Laplace says it keeps the stencil, and a declined exact route falls back to it", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  rx <- rxode2::rxControl(cores = 1L)
+  expect_message(
+    fl <- suppressWarnings(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "laplace",
+      laplaceControl(print = 0L, rxControl = rx)
+    )),
+    "covExact: using the finite-difference covariance, Laplace"
+  )
+  expect_false(isTRUE(fl$env$covRGrad))
+  expect_true(is.matrix(fl$cov))
+  expect_false(isTRUE(fl$env$covExactDeferred))
+  # a decline of the exact recompute: the stencil is computed afterwards, with the reason said once
+  .orig <- nlmixr2est:::.foceiRecomputeCov
+  testthat::local_mocked_bindings(
+    .foceiRecomputeCov = function(fit, baseEst, control) {
+      if (isTRUE(control$fast)) list(error = "mock decline") else .orig(fit, baseEst, control)
+    },
+    .package = "nlmixr2est"
+  )
+  expect_message(
+    fd <- suppressWarnings(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(print = 0L, rxControl = rx)
+    )),
+    "mock decline"
+  )
+  expect_false(isTRUE(fd$env$covRGrad))
+  expect_true(is.matrix(fd$cov) && all(is.finite(fd$cov)))
+  expect_match(fd$env$covExactNote, "mock decline")
+})
+
+test_that("an exact-only covariance step ends when no exact route serves, and the option is reset after an error", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  ctl <- foceiControl(print = 0L, covExact = FALSE, rxControl = rxode2::rxControl(cores = 1L))
+  # a stencil fit has no gradient model: asked for the exact routes only, its covariance step stops
+  withr::with_options(list(nlmixr2est.covExactOnly = TRUE), {
+    fe <- suppressWarnings(suppressMessages(nlmixr2(one.cmt, nlmixr2data::theo_sd, "focei", ctl)))
+  })
+  expect_null(fe$cov)
+  expect_match(fe$env$covExactWhy, "does not cover")
+  # an error in the exact recompute: the option is reset, one message, then the stencil
+  .orig <- nlmixr2est:::.foceiRecomputeCov
+  testthat::local_mocked_bindings(
+    .foceiRecomputeCov = function(fit, baseEst, control) {
+      if (isTRUE(control$fast)) stop("mock error") else .orig(fit, baseEst, control)
+    },
+    .package = "nlmixr2est"
+  )
+  .msg <- testthat::capture_messages(
+    fd <- suppressWarnings(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(print = 0L, rxControl = rxode2::rxControl(cores = 1L))
+    ))
+  )
+  expect_identical(sum(grepl("covExact: using the finite-difference", .msg)), 1L)
+  expect_match(fd$env$covExactNote, "mock error")
+  expect_true(is.matrix(fd$cov) && all(is.finite(fd$cov)))
+  expect_null(getOption("nlmixr2est.covExactOnly"))
+})
+
+test_that("covExact: the standard errors of an estimated dosing lag match an independent reference", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  lag.cmt <- function() {
+    ini({
+      ltlag <- -0.14
+      lka <- 0.29
+      lcl <- -2.02
+      lv <- 2.08
+      prop.err <- 0.076
+      add.err <- 0.76
+      eta.tlag ~ 0.3
+      eta.ka ~ 0.6
+      eta.cl ~ 0.075
+      eta.v ~ 0.02
+    })
+    model({
+      tlag <- exp(ltlag + eta.tlag)
+      ka <- exp(lka + eta.ka)
+      cl <- exp(lcl + eta.cl)
+      v <- exp(lv + eta.v)
+      d / dt(gut) <- -ka * gut
+      d / dt(central) <- ka * gut - (cl / v) * central
+      lag(gut) <- tlag
+      cp <- central / v
+      cp ~ prop(prop.err) + add(add.err)
+    })
+  }
+  d <- nlmixr2data::warfarin
+  d <- d[d$dvid == "cp", ]
+  d <- d[d$id %in% unique(d$id)[1:16], ]
+  # evaluated at fixed parameters, so the reference does not depend on where an optimizer stops
+  f <- suppressWarnings(suppressMessages(nlmixr2(
+    lag.cmt,
+    d,
+    "focei",
+    foceiControl(print = 0L, maxOuterIterations = 0L, rxControl = rxode2::rxControl(cores = 1L))
+  )))
+  expect_true(isTRUE(f$env$covRGrad))
+  # Reference: the FOCEi objective in plain R from the closed-form one-compartment solution with a lag, every eta
+  # mode converged to round-off, and Richardson differences of that objective alone (relative steps 0.01 and 0.005).
+  # No observation time is crossed by a subject's lag within the steps.  The stencil of covExact = FALSE gives 0.092
+  # for ltlag here: its etas stop at the inner optimizer's tolerance, and that error is divided by a small step squared.
+  .rs <- c(
+    0.2010743,
+    0.3245756,
+    0.086686,
+    0.06347064,
+    0.04459612,
+    0.691036,
+    0.1964821,
+    0.3420252,
+    0.02314637,
+    0.006188325
+  )
+  .r <- c(
+    0.2438392,
+    0.3183235,
+    0.07237856,
+    0.04536102,
+    0.02388292,
+    0.2443862,
+    0.1977103,
+    0.4040784,
+    0.02065258,
+    0.005221826
+  )
+  expect_match(f$covMethod, "^r,s")
+  # entry by entry: a mean relative difference would hide an error in one small omega entry
+  expect_lt(max(abs(unname(sqrt(diag(f$cov))) / .rs - 1)), 1e-3)
+  expect_lt(max(abs(unname(sqrt(diag(f$env$covR))) / .r - 1)), 1e-3)
+})
+
+test_that("covExact: a theta at its bound gives no covariance, as covExact = FALSE does", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .bounded <- list(
+    tcl = suppressMessages(one.cmt |> ini(tcl = c(-Inf, 0.5, 0.6))),
+    add.sd = suppressMessages(one.cmt |> ini(add.sd = c(2, 2.5, 10)))
+  )
+  for (.par in names(.bounded)) {
+    for (.exact in c(TRUE, FALSE)) {
+      .info <- paste(.par, "covExact =", .exact)
+      f <- suppressWarnings(suppressMessages(nlmixr2(
+        .bounded[[.par]],
+        nlmixr2data::theo_sd,
+        "focei",
+        foceiControl(print = 0L, covExact = .exact, rxControl = rxode2::rxControl(cores = 1L))
+      )))
+      expect_null(f$cov, info = .info)
+      expect_identical(
+        trimws(f$covMethod),
+        paste0("Boundary issue; Get SEs with `getVarCov()`: \"", .par, "\""),
+        info = .info
+      )
+      expect_true(paste0("\"", .par, "\" near boundary; covariance not calculated") %in% f$runInfo, info = .info)
+      expect_false(isTRUE(f$env$covRGrad), info = .info)
+    }
+  }
+})
+
+test_that("covExact: held etas (maxInnerIterations = 0) keep the covariance conditional on them", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .fit <- function(.exact) {
+    suppressWarnings(suppressMessages(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(
+        print = 0L,
+        maxOuterIterations = 0L,
+        maxInnerIterations = 0L,
+        etaMat = matrix(0, 12, 3),
+        covMethod = "r",
+        covExact = .exact,
+        rxControl = rxode2::rxControl(cores = 1L)
+      )
+    )))
+  }
+  fe <- .fit(TRUE)
+  ff <- .fit(FALSE)
+  expect_false(isTRUE(fe$env$covRGrad))
+  expect_equal(fe$cov, ff$cov)
+  expect_identical(fe$covMethod, ff$covMethod)
+})
+
+test_that("an explicit analytic covariance is not replaced by the default sweep", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  skip_if_not(.foceiSweepEngine(), "rxode2 without the sweep engine")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  f <- suppressWarnings(suppressMessages(nlmixr2(
+    one.cmt,
+    nlmixr2data::theo_sd,
+    "focei",
+    foceiControl(print = 0L, rxControl = rxode2::rxControl(cores = 1L), fast = TRUE, covMethod = "analytic")
+  )))
+  expect_false(isTRUE(f$env$covRSweep))
+  expect_match(f$covMethod, "analytic")
+})
+
+test_that("setCov() on an exact covariance takes the exact route again", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .fit <- function(cov) {
+    suppressWarnings(suppressMessages(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(print = 0L, rxControl = rxode2::rxControl(cores = 1L), covMethod = cov)
+    )))
+  }
+  f <- .fit("r")
+  d <- .fit("r,s")
+  suppressMessages(setCov(f, "r,s (full)"))
+  expect_equal(sqrt(diag(f$cov)), sqrt(diag(d$cov)), tolerance = 1e-6)
+})
+
+test_that("a direct nlmixr2Est() call keeps its in-fit covariance step", {
+  .ctl <- foceiControl()
+  expect_identical(.foceiExactCovDefer(.ctl, "foceiControl"), .ctl)
+})
+
+test_that("covExact: the recompute finds a locally defined back-transform and keeps the table", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  t100 <- function(x) 100 * x
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      backTransform("t100")
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .fit <- function(.exact) {
+    suppressWarnings(suppressMessages(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(print = 0L, covExact = .exact, rxControl = rxode2::rxControl(cores = 1L))
+    )))
+  }
+  fe <- .fit(TRUE)
+  ff <- .fit(FALSE)
+  expect_true(isTRUE(fe$env$covRGrad))
+  expect_equal(unname(fe$parFixedDf["tka", "Back-transformed"]), 100 * unname(fe$parFixedDf["tka", "Estimate"]))
+  # the two parameter tables differ only by their standard errors (about 1 %)
+  expect_identical(dimnames(fe$parFixedDf), dimnames(ff$parFixedDf))
+  expect_equal(fe$parFixedDf$Estimate, ff$parFixedDf$Estimate)
+  expect_equal(fe$parFixedDf[["Back-transformed"]], ff$parFixedDf[["Back-transformed"]])
+  expect_equal(fe$parFixedDf$SE, ff$parFixedDf$SE, tolerance = 0.06)
+  # the covariance step runs after the fit; its time is still the covariance time
+  expect_gt(fe$time$covariance, 0.05)
+  # and its line obeys suppressMessages() (printed with cat() it did not)
+  .out <- utils::capture.output(.fit(TRUE))
+  expect_false(any(grepl("calculating covariance matrix", .out, fixed = TRUE)))
+})
+
+test_that("covExact: a full covariance that is dropped says so, as covExact = FALSE does", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+      prop.sd <- 0.05
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd) + prop(prop.sd)
+    })
+  }
+  d <- nlmixr2data::theo_sd
+  d <- d[d$ID <= 7, ]
+  .fit <- function(.exact) {
+    f <- suppressWarnings(suppressMessages(nlmixr2(
+      one.cmt,
+      d,
+      "focei",
+      foceiControl(print = 0L, maxOuterIterations = 0L, covExact = .exact, rxControl = rxode2::rxControl(cores = 1L))
+    )))
+    list(f = f, w = grep("(full)", f$runInfo, fixed = TRUE, value = TRUE))
+  }
+  fe <- .fit(TRUE)
+  ff <- .fit(FALSE)
+  expect_true(isTRUE(fe$f$env$covRGrad))
+  expect_identical(nrow(fe$f$cov), nrow(ff$f$cov))
+  expect_length(ff$w, 1L)
+  expect_identical(fe$w, ff$w)
+})
+
+test_that("covExact: a theta that ends at exactly 0 gets its covariance at 0", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      bwt <- 0.1
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl + bwt * (WT - 70) / 70)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  # an outer "optimizer" that puts bwt (the 4th) on exactly 0: with multiplicative scaling 0 stays 0
+  .opt <- function(par, fn, gr, lower, upper, control, ...) {
+    x <- par
+    x[4L] <- 0
+    fn(x)
+    list(x = x, convergence = 0, message = "set")
+  }
+  f <- suppressWarnings(suppressMessages(nlmixr2(
+    one.cmt,
+    nlmixr2data::theo_sd,
+    "focei",
+    foceiControl(
+      print = 0L,
+      outerOpt = .opt,
+      scaleType = "mult",
+      rxControl = rxode2::rxControl(cores = 1L)
+    )
+  )))
+  expect_identical(unname(f$theta["bwt"]), 0)
+  expect_true(isTRUE(f$env$covRGrad))
+  # the table comes from the recompute: at 0.001 before, the point its covariance was computed at
+  expect_identical(unname(f$parFixedDf["bwt", "Estimate"]), 0)
+})
+
+test_that("covExact: FOCE is served; other families and covGrad = FALSE say why not", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .fit <- function(.exact) {
+    suppressWarnings(suppressMessages(nlmixr2(
+      one.cmt,
+      nlmixr2data::theo_sd,
+      "foce",
+      foceControl(print = 0L, covExact = .exact, rxControl = rxode2::rxControl(cores = 1L))
+    )))
+  }
+  fe <- .fit(TRUE)
+  ff <- .fit(FALSE)
+  expect_true(isTRUE(fe$env$covRGrad))
+  expect_equal(fe$theta, ff$theta)
+  expect_equal(sqrt(diag(fe$cov)), sqrt(diag(ff$cov)), tolerance = 0.06)
+  expect_match(.foceiExactCovControlSkip("focep", foceiControl()), "no exact route")
+  expect_match(.foceiExactCovControlSkip("focei", foceiControl(covGrad = FALSE)), "covGrad = FALSE")
+  expect_null(.foceiExactCovControlSkip("focei", foceiControl()))
+})
+
+test_that("covExact: an unused exact recompute gives its own reason", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  one.cmt <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .orig <- nlmixr2est:::.foceiRecomputeCov
+  testthat::local_mocked_bindings(
+    .foceiRecomputeCov = function(fit, baseEst, control) {
+      if (isTRUE(control$fast)) {
+        list(what = "r,s", covTried = data.frame(method = "r,s", outcome = "R is not positive definite"))
+      } else {
+        .orig(fit, baseEst, control)
+      }
+    },
+    .package = "nlmixr2est"
+  )
+  f <- suppressWarnings(suppressMessages(nlmixr2(
+    one.cmt,
+    nlmixr2data::theo_sd,
+    "focei",
+    foceiControl(print = 0L, rxControl = rxode2::rxControl(cores = 1L))
+  )))
+  expect_identical(f$env$covExactNote, "R is not positive definite")
+  expect_true("exact route: R is not positive definite" %in% f$env$covTried$outcome)
+})
+
+# a default fit against the same fit with covExact = FALSE (the stencil in the fit, as on main)
+.covExactPair <- function(model, data, est = "focei", ...) {
+  .one <- function(.exact) {
+    .ctl <- if (identical(est, "focei")) foceiControl else mfoceiControl
+    suppressWarnings(suppressMessages(nlmixr2(
+      model,
+      data,
+      est,
+      .ctl(print = 0L, covExact = .exact, rxControl = rxode2::rxControl(cores = 1L), ...)
+    )))
+  }
+  list(fe = .one(TRUE), ff = .one(FALSE))
+}
+
+.covExactOne <- function() {
+  ini({
+    tka <- 0.45
+    tcl <- 1
+    tv <- 3.45
+    eta.ka ~ 0.6
+    eta.cl ~ 0.3
+    eta.v ~ 0.1
+    add.sd <- 0.7
+  })
+  model({
+    ka <- exp(tka + eta.ka)
+    cl <- exp(tcl + eta.cl)
+    v <- exp(tv + eta.v)
+    d / dt(depot) <- -ka * depot
+    d / dt(center) <- ka * depot - cl / v * center
+    cp <- center / v
+    cp ~ add(add.sd)
+  })
+}
+
+test_that("covExact: an invWishart() prior and fo = TRUE keep the fit's own covariance step", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .prior <- suppressMessages(.covExactOne |> ini(prior(eta.cl) ~ invWishart(4)))
+  .p <- .covExactPair(.prior, nlmixr2data::theo_sd)
+  # a later run takes the invWishart() scale from the estimates (om.eta.cl SE 0.086, not 0.050)
+  expect_false(isTRUE(.p$fe$env$covExactDeferred))
+  expect_match(.p$fe$env$covExactNote, "prior")
+  expect_equal(.p$fe$cov, .p$ff$cov)
+  .f <- .covExactPair(.covExactOne, nlmixr2data::theo_sd, fo = TRUE)
+  expect_match(.f$fe$env$covExactNote, "fo = TRUE")
+  expect_identical(.f$fe$covMethod, .f$ff$covMethod)
+  expect_equal(.f$fe$cov, .f$ff$cov)
+})
+
+test_that("covExact: mfocei takes the exact route, and a decline of its recompute says why", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .m <- .covExactPair(.covExactOne, nlmixr2data::theo_sd, est = "mfocei")
+  expect_true(isTRUE(.m$fe$env$covRGrad))
+  expect_equal(sqrt(diag(.m$fe$cov)), sqrt(diag(.m$ff$cov)), tolerance = 0.06)
+  .prior <- suppressMessages(.covExactOne |> ini(prior(tcl) ~ dnorm(1, 1)))
+  expect_message(
+    f <- suppressWarnings(nlmixr2(
+      .prior,
+      nlmixr2data::theo_sd,
+      "mfocei",
+      mfoceiControl(print = 0L, rxControl = rxode2::rxControl(cores = 1L))
+    )),
+    "covExact: using the finite-difference covariance, a prior"
+  )
+  expect_true(is.matrix(f$cov))
+})
+
+test_that("covExact: censored data agree with covExact = FALSE", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .d <- nlmixr2data::theo_sd
+  .d$CENS <- as.integer(.d$EVID == 0 & .d$DV < 2)
+  .d$DV[.d$CENS == 1L] <- 2
+  .p <- .covExactPair(.covExactOne, .d)
+  expect_true(isTRUE(.p$fe$env$covRGrad))
+  expect_equal(.p$fe$objf, .p$ff$objf)
+  expect_equal(sqrt(diag(.p$fe$cov)), sqrt(diag(.p$ff$cov)), tolerance = 0.06)
+})
+
+test_that("covExact: inter-occasion variability agrees with covExact = FALSE on the thetas", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .iov <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 1
+      tv <- 3.45
+      eta.ka ~ 0.6
+      eta.cl ~ 0.3
+      eta.v ~ 0.1
+      iov.cl ~ 0.1 | occ
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- exp(tcl + eta.cl + iov.cl)
+      v <- exp(tv + eta.v)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .d <- nlmixr2data::theo_md
+  .d$occ <- 1L + as.integer(.d$TIME >= 100)
+  .p <- .covExactPair(.iov, .d)
+  .th <- c("tka", "tcl", "tv")
+  expect_equal(.p$fe$objf, .p$ff$objf)
+  expect_equal(sqrt(diag(.p$fe$cov))[.th], sqrt(diag(.p$ff$cov))[.th], tolerance = 0.1)
+})
+
+test_that("covExact: a mixture agrees with covExact = FALSE", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .mix <- function() {
+    ini({
+      tka <- 0.45
+      tcl <- 0.7
+      tcl2 <- 1.3
+      tv <- 3.45
+      p1 <- 0.5
+      eta.ka ~ 0.6
+      eta.cl ~ 0.1
+      add.sd <- 0.7
+    })
+    model({
+      ka <- exp(tka + eta.ka)
+      cl <- mix(exp(tcl + eta.cl), p1, exp(tcl2 + eta.cl))
+      v <- exp(tv)
+      d / dt(depot) <- -ka * depot
+      d / dt(center) <- ka * depot - cl / v * center
+      cp <- center / v
+      cp ~ add(add.sd)
+    })
+  }
+  .p <- .covExactPair(.mix, nlmixr2data::theo_sd)
+  expect_equal(.p$fe$objf, .p$ff$objf)
+  expect_identical(dimnames(.p$fe$cov), dimnames(.p$ff$cov))
+  # the stencil is computed again after the fit: its own noise is about 15 %
+  expect_equal(sqrt(diag(.p$fe$cov))[["tka"]], sqrt(diag(.p$ff$cov))[["tka"]], tolerance = 0.2)
+})
+
+test_that("covExact: an agqCenter = \"start\" grid keeps the in-fit covariance step under est = \"focei\"", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .p <- .covExactPair(.covExactOne, nlmixr2data::theo_sd, nAGQ = 3, agqCenter = "start")
+  expect_false(isTRUE(.p$fe$env$covExactDeferred))
+  expect_match(.p$fe$env$covExactNote, "agqCenter")
+  expect_equal(.p$fe$cov, .p$ff$cov)
+})

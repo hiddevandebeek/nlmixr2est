@@ -298,21 +298,22 @@
   invisible(.installed)
 }
 
-#' Say once when an explicit `covGrad = TRUE` did not serve
+#' Say once when `covGrad` did not serve
 #'
 #' The exact-gradient covariance (`fit$env$covRGrad`) covers a `fast = TRUE`
 #' FOCEI, FOCE, exact Laplace or AGQ fit with `covFull = TRUE`; any other fit
 #' takes the finite-difference covariance.  A mu-referenced family fit is
-#' skipped: its covariance is recomputed on the base model afterwards.  A
-#' `covGrad` that follows `fast` (the default) stays silent: a fit the exact
-#' gradient does not cover gets the covariance it always had.
-#' Only a `covGrad = TRUE` that was asked for says so.
+#' skipped: its covariance is recomputed on the base model afterwards.  A fit
+#' the exact gradient does not cover says so once, whether `covGrad = TRUE` was
+#' asked for or followed `fast`, and keeps the reason in `fit$env$declines`; a
+#' defaulted `covGrad` with `covFull = FALSE` is not a decline (nothing asked
+#' for the full covariance), so it only records.
 #' @param .ret focei fit environment
 #' @param .control the fit's `foceiControl()`
 #' @return invisibly TRUE when a message was given
 #' @noRd
 .foceiCovGradNote <- function(.ret, .control) {
-  if (!isTRUE(.control$covGrad) || isTRUE(.ret$covRGrad) || isTRUE(.control$covGradDefault)) {
+  if (!isTRUE(.control$covGrad) || isTRUE(.ret$covRGrad)) {
     return(invisible(FALSE))
   }
   if (is.character(.control$muModel) && !identical(.control$muModel, "none")) {
@@ -322,9 +323,10 @@
   if (is.numeric(.cm) && identical(as.integer(.cm), 0L) && !identical(.control$covType, "analytic")) {
     return(invisible(FALSE))
   }
+  .say <- !isTRUE(.control$covGradDefault) || isTRUE(.control$covFull)
   if (identical(.control$covType, "analytic")) {
-    message("covGrad: not used, covMethod = \"analytic\" has its own covariance")
-    return(invisible(TRUE))
+    .why <- "covMethod = \"analytic\" has its own covariance"
+    return(invisible(.foceiDecline(.ret, "covGrad", .why, paste0("covGrad: not used, ", .why), say = .say)))
   }
   .why <- if (!isTRUE(.control$fast)) {
     "this fit has no analytic gradient (fast = FALSE, or dropped for this model)"
@@ -333,8 +335,8 @@
   } else {
     "this fit is outside the exact gradient's scope"
   }
-  message("covGrad: not used, ", .why, "; using the finite-difference covariance")
-  invisible(TRUE)
+  .msg <- paste0("covGrad: not used, ", .why, "; using the finite-difference covariance")
+  invisible(.foceiDecline(.ret, "covGrad", .why, .msg, say = .say))
 }
 
 #' Say once when the covariance's R from the sweep was asked for and did not serve
@@ -354,20 +356,57 @@
   } else {
     "finite-difference"
   }
-  if (!isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE))) {
+  if (!.foceiSweepOn()) {
     return(invisible(.src))
   }
   if (isTRUE(.ret$covRSweep)) {
     .src <- "sweep"
-  } else if (!(is.numeric(.control$covMethod) && identical(as.integer(.control$covMethod), 0L))) {
+    # the exact information of parameters that are not separately identified is singular: say so (a
+    # finite-difference R hides it in its noise).  Condition number of R scaled to a unit diagonal, threshold 1e8
+    .R <- get0("R", envir = .ret, inherits = FALSE)
+    .d <- if (is.matrix(.R) && all(is.finite(.R)) && all(diag(.R) > 0)) 1 / sqrt(diag(.R))
+    .k <- if (!is.null(.d)) {
+      tryCatch(kappa(.R * tcrossprod(.d), exact = TRUE), error = function(e) NA_real_)
+    } else {
+      NA_real_
+    }
+    if (is.finite(.k) && .k > 1e8) {
+      message(sprintf(
+        paste0(
+          "covariance R from the sweep: numerically singular (condition number %.1e of the scaled matrix, above 1e8); ",
+          "a combination of parameters is not identified and its standard errors are not meaningful"
+        ),
+        .k
+      ))
+    }
+    # an explicit covMethod = "analytic" is replaced on a fit the sweep serves (covSweepTakesR)
+    if (identical(.control$covType, "analytic") && isTRUE(.control$covMethodExplicit)) {
+      message("covMethod = \"analytic\": R is from the exact sweep Hessian instead (\"r,s\" shape)")
+    }
+  } else if (
+    !(is.numeric(.control$covMethod) && identical(as.integer(.control$covMethod), 0L)) &&
+      # the default sweep leaves a requested analytic covariance alone
+      !(identical(.control$covType, "analytic") && !.foceiSweepExplicit())
+  ) {
     .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
+    if (is.null(.why)) {
+      # the reason the set-up gave, which knows more than the plan (the model did not build, ...)
+      .why <- rxode2::rxGetControl(.ret$ui, "declines", list())$outerHessianSweep
+    }
     if (is.null(.why)) {
       .why <- tryCatch(.foceiHessianSweepPlan(.ret$ui)$why, error = function(e) NULL)
     }
     if (is.null(.why)) {
       .why <- "the fit is outside its scope"
     }
-    message("covariance R from the sweep: not used, ", .why, "; using the ", .src, " covariance")
+    .foceiDecline(
+      .ret,
+      "covSweep",
+      .why,
+      paste0("covariance R from the sweep: not used, ", .why, "; using the ", .src, " covariance"),
+      # (the sweep is the default: said only when it was asked for)
+      say = .foceiSweepExplicit()
+    )
   }
   assign("covRSource", .src, envir = .ret)
   invisible(.src)

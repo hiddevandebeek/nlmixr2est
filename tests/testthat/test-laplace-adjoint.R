@@ -118,6 +118,38 @@ nmTest({
     .expectAdjIsFwd(.g)
   })
 
+  # nonlinear elimination and a prediction reading two states, both with tangents: the W-contraction's state-Hessian
+  # (Q) terms, off-diagonal included
+  test_that("the Laplace adjoint gradient is the forward one with nonlinear elimination and a two-state prediction", {
+    .skipAdj()
+    .mmMod <- function() {
+      ini({
+        tka <- 0.45
+        tvm <- 2.3
+        tkm <- 1.5
+        tv <- 3.45
+        eta.ka ~ 0.2
+        eta.vm ~ 0.2
+        eta.v ~ 0.1
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        vm <- exp(tvm + eta.vm)
+        km <- exp(tkm)
+        v <- exp(tv + eta.v)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - vm * center / (km * v + center)
+        cp <- center / (v + 0.05 * depot)
+        cp ~ add(add.sd)
+      })
+    }
+    .th <- nlmixr2data::theo_sd
+    .th <- .th[.th$ID <= 6, ]
+    .g <- .grads(.mmMod, .th)
+    .expectAdjIsFwd(.g)
+  })
+
   # rxode2's sensitivity fingerprint (rx__sensEvFp__) belongs to the first-order layout: the augmented model must not
   # carry it, or rxode2 refuses the adjoint states and the fit silently falls back to the forward route
   test_that("the Laplace adjoint model is served (nAdjSeeded > 0), not refused by the sensitivity fingerprint", {
@@ -271,6 +303,12 @@ nmTest({
   })
 
   test_that("a lag time without a random effect is covered", {
+    # rxode2 before PR 2671 prunes the first-order rows of a theta that only moves the dose (here tlag): its
+    # forward gradient entry is wrong in rxode2, so the adjoint gradient cannot be compared with it
+    skip_if_not(
+      any(grepl(".rxSensEventParams(", deparse(rxode2::.rxSens), fixed = TRUE)),
+      "the installed rxode2 prunes the first-order rows of a theta that only moves a dose (rxode2 PR 2671)"
+    )
     .skipAdj()
     .lagMod <- function() {
       ini({
@@ -330,11 +368,13 @@ nmTest({
       )
       list(x = par, convergence = 0L, message = "probe")
     }
-    .r <- .fitMsg(.gaussMod, .d, .ctl(TRUE, outerOpt = .hook))
+    # (innerOpt = "trust": the forward fit differences its inner Hessian, and the step it picks turns n1qn1's 3e-9
+    # stopping distance from the mode into 3e-6 of the objective)
+    .r <- .fitMsg(.gaussMod, .d, .ctl(TRUE, outerOpt = .hook, innerOpt = "trust"))
     expect_length(grep("adjointGrad:", .r$msg, value = TRUE, fixed = TRUE), 0L)
     expect_gt(.r$fit$env$nAdjSeeded, 0L)
     expect_equal(.st$g, .st$fd, tolerance = 1e-3)
-    .f0 <- .fit(.gaussMod, .d, FALSE)
+    .f0 <- .fit(.gaussMod, .d, FALSE, innerOpt = "trust")
     expect_equal(.r$fit$objf, .f0$objf, tolerance = 1e-8)
   })
 
@@ -805,7 +845,11 @@ nmTest({
         cp ~ add(add.sd)
       })
     }
-    .g <- .grads(.cov, nlmixr2data::theo_sd)
+    # theo_sd's WT is constant within every subject: the weight drifts over the record here (up to +25% at 24 h)
+    .d <- nlmixr2data::theo_sd
+    .d$WT <- .d$WT * (1 + 0.25 * .d$TIME / 24)
+    expect_true(all(tapply(.d$WT, .d$ID, function(.w) length(unique(.w))) > 1L))
+    .g <- .grads(.cov, .d)
     expect_gt(.g$f1$env$nAdjSeeded, 0L)
     expect_true(all(c("wcl", "wv") %in% names(.g$adj$gradient)))
     expect_equal(.g$adj$gradient, .g$fwd$gradient[names(.g$adj$gradient)], tolerance = 1e-6)
