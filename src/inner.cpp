@@ -1915,6 +1915,21 @@ struct SolvePurposeScope {
 };
 // per subject: the inner Hessian at the mode of the last objective evaluation, n1qn1's seed for the next one
 static std::vector<arma::mat> _hSeedKept;
+// per subject: the eta Hessian (H, and its factor H0) evaluateInner() last computed, with the eta it belongs to;
+// LikInner2() at that very eta takes it instead of computing the same matrices again
+struct HessEvalSlot {
+  bool ok = false;
+  unsigned long tolGen = 0;
+  std::vector<double> eta;
+  arma::mat H, H0;
+};
+struct HessEvalCache {
+  HessEvalSlot slot[2]; // the two latest etas: trust's start and its trial
+  int next = 0;
+};
+static std::vector<HessEvalCache> _hEvalCache;
+// bumped by each inner-solve retry: its global loosening outlives the retry, so older kept Hessians are stale
+static std::atomic<unsigned long> _hEvalTolGen(0);
 // the thetas that Hessian was computed at
 static std::vector<std::vector<double> > _hSeedTheta;
 
@@ -2730,6 +2745,7 @@ static inline bool indHasBadSolve(rx_solving_options *op,
 // "the budget was exhausted so the loosening is permanent".
 struct FoceiRetryHooks {
   void onRetry() {
+    _hEvalTolGen.fetch_add(1, std::memory_order_relaxed);
     op_focei.reducedTol.store(1, std::memory_order_relaxed);
     op_focei.reducedTol2.store(1, std::memory_order_relaxed);
   }
@@ -4759,9 +4775,36 @@ static void hessSingWarn(Environment &e) {
   warning(_("singular inner Hessian (*indefinite), %d ID(s): %s"), n, lst.c_str());
 }
 
+// Whether H is certainly positive definite for arma's is_sympd(): exactly symmetric, and its Cholesky factor
+// exists with the diagonal lowered by a margin far above is_sympd's own tolerance (100 eps |H|_F), so
+// is_sympd's factorization (of the diagonal lowered by that tolerance) cannot fail.  A decision only: no value
+// of it is used.
+static bool etaHessCertainlySympd(const mat &H) {
+  const arma::uword n = H.n_rows;
+  if (n == 0 || n > 16 || H.n_cols != n) return false;
+  const double tol = 100.0 * std::numeric_limits<double>::epsilon() * arma::norm(H, "fro");
+  if (!(tol >= 0.0) || !std::isfinite(tol)) return false;
+  const double margin = 2.0 * (double)(n * n) * tol;
+  double L[16][16];
+  for (arma::uword j = 0; j < n; ++j) {
+    for (arma::uword i = j; i < n; ++i) {
+      if (H(i, j) != H(j, i)) return false;
+      double v = H(i, j) - (i == j ? margin : 0.0);
+      for (arma::uword k = 0; k < j; ++k) v -= L[i][k] * L[j][k];
+      if (i == j) {
+        if (!(v > 0.0)) return false;
+        L[j][j] = std::sqrt(v);
+      } else {
+        L[i][j] = v / L[j][j];
+      }
+    }
+  }
+  return true;
+}
+
 // Repairs a non positive-definite eta Hessian in place.
 static void etaHessNearPd(mat &H) {
-  if (H.is_sympd()) return;
+  if (etaHessCertainlySympd(H) || H.is_sympd()) return;
   arma::mat H2;
   int how = nmNearPDKeepDiag(H2, H);
   if (how <= 0) return;
@@ -5163,6 +5206,51 @@ static void etaNewtonPolish(double *eta, int id, focei_ind *fInd, rx_solving_opt
   lik = -f;
 }
 
+// The Hessian of calcEtaHessian() is the same function of the eta whether the inner optimizer or the objective
+// asks for it, unless the conditional or finite-difference (stateful) routes are on.
+static bool hEvalReusable() {
+  return !op_focei.needOptimHess && !op_focei.detHessFd && !etaHessConditional(true) && !etaHessConditional(false);
+}
+
+static void hEvalKeep(const double *eta, int id, const mat &H, const mat &H0) {
+  if (id < 0 || (size_t)id >= _hEvalCache.size() || !hEvalReusable()) return;
+  HessEvalCache &c = _hEvalCache[id];
+  HessEvalSlot &t = c.slot[c.next];
+  c.next = 1 - c.next;
+  t.eta.assign(eta, eta + op_focei.neta);
+  t.tolGen = _hEvalTolGen.load(std::memory_order_relaxed);
+  t.H = H;
+  t.H0 = H0;
+  t.ok = true;
+}
+
+// The kept matrices when they were computed at exactly this eta (within the subject's current inner solve).
+static bool hEvalFind(const double *eta, int id, mat &H, mat &H0) {
+  if (id < 0 || (size_t)id >= _hEvalCache.size() || !hEvalReusable()) return false;
+  HessEvalCache &c = _hEvalCache[id];
+  for (HessEvalSlot &t : c.slot) {
+    if (!t.ok || t.tolGen != _hEvalTolGen.load(std::memory_order_relaxed) ||
+        t.eta.size() != (size_t)op_focei.neta ||
+        std::memcmp(t.eta.data(), eta, sizeof(double) * op_focei.neta) != 0) continue;
+    H = t.H;
+    H0 = t.H0;
+    return true;
+  }
+  return false;
+}
+
+static void hEvalClear(int id) {
+  if (id >= 0 && (size_t)id < _hEvalCache.size()) _hEvalCache[id] = HessEvalCache();
+}
+
+// calcEtaHessian(), or the matrices evaluateInner() just computed at this very eta
+static bool calcEtaHessianKept(double *eta, int likId, int id, focei_ind *fInd, rx_solving_options_ind *ind,
+                               mat &H, mat &H0) {
+  bool hit = hEvalFind(eta, id, H, H0);
+  hEvalClear(id);
+  return hit || calcEtaHessian(eta, likId, id, fInd, ind, H, H0);
+}
+
 double LikInner2(double *eta, int likId, int id) {
   focei_ind *fInd = &(inds_focei[id]);
   lagCorrReset(likId, id);
@@ -5195,7 +5283,7 @@ double LikInner2(double *eta, int likId, int id) {
     mat H(op_focei.neta, op_focei.neta, fill::zeros);
     mat H0(op_focei.neta, op_focei.neta, fill::zeros);
 
-    if (!calcEtaHessian(eta, likId, id, fInd, ind, H, H0)) {
+    if (!calcEtaHessianKept(eta, likId, id, fInd, ind, H, H0)) {
       return NA_REAL;
     }
     // A subject whose inner Hessian is nearly singular carries an objective error of about
@@ -5398,7 +5486,10 @@ static bool evaluateInner(double *eta, int id, FoceiInnerResult &result, mat &H,
   result.value = likInner0(eta,id);
   if (!R_FINITE(result.value)) return false;
   result.gradient = arma::vec(fInd->lp,op_focei.neta);
-  return calcEtaHessian(eta,0,id,fInd,ind,H,H0,true);
+  if (hEvalFind(eta, id, H, H0)) return true;
+  if (!calcEtaHessian(eta,0,id,fInd,ind,H,H0,true)) return false;
+  hEvalKeep(eta, id, H, H0);
+  return true;
 }
 
 // n1qn1's starting matrix from the subject's Hessian at the mode of the last objective evaluation (an earlier theta:
@@ -5834,6 +5925,7 @@ static inline int innerOpt1(int id, int likId) {
   }
   fInd->nInnerF=0;
   fInd->nInnerG=0;
+  hEvalClear(id);
   // Zero when eta has changed from the last computed value.
   if (fInd->setup) {
     bool _etaChanged = false;
@@ -6918,6 +7010,7 @@ static inline int innerOpt1(int id, int likId) {
         if (fInd->etahf != NULL) std::fill_n(&fInd->etahf[0], fop->neta, 0.0);
         if (fInd->etahr != NULL) std::fill_n(&fInd->etahr[0], fop->neta, 0.0);
         if (fInd->etahh != NULL) std::fill_n(&fInd->etahh[0], fop->neta, 0.0);
+        hEvalClear(id); // the kept H holds the steps just zeroed
         ScopedRestore<bool> _rank(_aqRanking);
         _aqRanking = true;
         double m = LikInner2(&candEta[k][0], likId, id);
@@ -6990,6 +7083,7 @@ static inline int innerOpt1(int id, int likId) {
     if (fInd->etahf != NULL) std::fill_n(&fInd->etahf[0], op_focei.neta, 0.0);
     if (fInd->etahr != NULL) std::fill_n(&fInd->etahr[0], op_focei.neta, 0.0);
     if (fInd->etahh != NULL) std::fill_n(&fInd->etahh[0], op_focei.neta, 0.0);
+    hEvalClear(id); // the kept H holds the steps just zeroed
   }
   if (ISNA(LikInner2(fInd->eta, likId, id))) {
     if (!_finalObfCalc) return 0;
@@ -11149,6 +11243,7 @@ static inline void foceiSetupEta_(NumericMatrix etaMat0){
   _foceRPopTheta.assign(getRxNsubAndMix(rx), std::vector<double>());
   _foceRPopCurGen = 0;
   _hSeedKept.assign(getRxNsubAndMix(rx), arma::mat());
+  _hEvalCache.assign(getRxNsubAndMix(rx), HessEvalCache());
   _hSeedTheta.assign(getRxNsubAndMix(rx), std::vector<double>());
   _foceRPopUse.assign(getRxNsubAndMix(rx), 0);
   RObject etaMat0s = transpose(etaMat0);
