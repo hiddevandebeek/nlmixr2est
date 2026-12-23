@@ -29,6 +29,11 @@
   iteration matrix of the whole augmented model.  The values do not change.  An older rxode2 works as before;
   `options(nlmixr2est.adjointBlocks = FALSE)` switches both declarations off.
 
+- With `adjointGrad = TRUE`, a gradient setup that fails with an error, is out of scope, or has no adjoint
+  companion now says so once ("adjointGrad: ...; the gradient runs without the adjoint"). Before, the fit
+  ran without the adjoint and gave no message.
+- With `adjointGrad = TRUE`, the covariance step (`covGrad`) now takes its predicted-mode gradient from the adjoint
+  instead of re-solving the inner problem at every step (warfarin FOCEI covariance step 2.94 s to 0.91 s).
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
@@ -257,6 +262,12 @@
   already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
+- With `adjointGrad = TRUE`, a gradient setup that lost the adjoint layout (or whose layout the engine
+  could not load) no longer runs the forward analytic gradient on the adjoint's model, which gave a
+  covariate coefficient the gradient of its theta; the fit now runs again as `adjointGrad = FALSE`.
+- FOCE fits whose gradient is taken at the FOCE mode rather than the inner EBEs (`adjointGrad = TRUE`,
+  `etaPolish = "none"`, or `foce+`) now start the covariance step's (`covGrad`) predicted modes from that
+  mode.
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong

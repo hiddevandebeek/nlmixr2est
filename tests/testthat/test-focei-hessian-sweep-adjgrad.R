@@ -63,9 +63,11 @@ nmTest({
       expect_lt(max(abs(.adj$h - .fwd$h)) / max(abs(.fwd$h)), 1e-8)
     }
     # a trust fit and the covariance step read it: the same objective and standard errors, and the step used the sweep
+    # (trust takes its gradient from the sweep's own solve, no adjoint is run: #2199)
     .a <- fit(TRUE, TRUE, "trust", "r")
     .b <- fit(FALSE, TRUE, "trust", "r")
-    expect_gt(.a$f$env$nAdjSeeded, 0L)
+    expect_equal(.a$f$env$nAdjSolve, 0L)
+    expect_gt(.a$f$env$nShareGrad, 0L)
     expect_gt(.a$f$env$covCalls[["sweep"]], 0L)
     expect_gt(.a$f$env$nHessSweep, 0L)
     expect_equal(.a$f$objf, .b$f$objf, tolerance = 1e-6)
