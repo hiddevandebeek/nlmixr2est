@@ -3476,6 +3476,23 @@ static inline int likInner0ScopedRetry(rx_solving_options *op, rx_solving_option
                            foceiRetryOpts(odeRelaxInd), hk);
 }
 
+// The order the subject's records are solved in: position j of ind->solve holds record ix[j]
+static inline std::vector<int> indRecordOrder(rx_solving_options_ind *ind) {
+  std::vector<int> ix(getIndNallTimes(ind));
+  for (size_t j = 0; j < ix.size(); ++j) ix[j] = getIndIx(ind, (int)j);
+  return ix;
+}
+
+// Put the saved states `from` (rows of `width`, row q holding record ixFrom[q]) into `solve` in the order ixTo
+static inline void permuteSolveRows(double *solve, const arma::vec &from, const std::vector<int> &ixFrom,
+                                    const std::vector<int> &ixTo, int width) {
+  std::vector<int> row(ixFrom.size());
+  for (size_t q = 0; q < ixFrom.size(); ++q) row[ixFrom[q]] = (int)q;
+  for (size_t p = 0; p < ixTo.size(); ++p) {
+    std::copy_n(from.memptr() + (size_t)row[ixTo[p]] * width, width, solve + p * width);
+  }
+}
+
 // The inner-model solve.  A trial point's retry must not loosen the tolerances
 // the rest of the fit solves at (#1940), so it is scoped to the subject.
 static inline int likInner0InnerSolve(rx_solving_options *op, rx_solving_options_ind *ind,
@@ -3677,6 +3694,8 @@ double likInner0(double *eta, int id) {
         int nsolve = odeSwapIndSolveSpan(op, ind);
         arma::vec solveSave(nsolve);
         std::copy(solve, solve + nsolve, solveSave.memptr());
+        // the record order those rows are in: a leg that re-times a dose (a modeled alag()) reorders it
+        const std::vector<int> ixSave = indRecordOrder(ind);
         arma::vec f0 = rf0mat.col(0);
         arma::vec r0 = rf0mat.col(1);
         arma::vec curEta = getCurEta(id);
@@ -3815,6 +3834,10 @@ double likInner0(double *eta, int id) {
         }
         // restore the prior solve
         std::copy(solveSave.begin(), solveSave.end(), solve);
+        // the legs left their own record order, and the states are read by position: move each record's row there
+        if (indRecordOrder(ind) != ixSave) {
+          permuteSolveRows(solve, solveSave, ixSave, indRecordOrder(ind), odeSwapEffNeq(ind, op));
+        }
         // An eta whose differences solved on neither side has no slope.  It is
         // taken as 0 and counted for the fit's warning: failing the evaluation
         // instead would fail the subject at an eta it cannot leave.
