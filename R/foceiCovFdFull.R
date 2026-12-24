@@ -310,7 +310,7 @@
 .foceiCovCrosses <- function(.ret, id) {
   .why <- paste0(
     "subject ",
-    rxode2::.getLastIdLvl()[id],
+    get("etaObf", .ret)$ID[id],
     ": an observation lies between two event times that move with an eta, too close to difference on either side"
   )
   message("covariance: ", .why, "; no covariance")

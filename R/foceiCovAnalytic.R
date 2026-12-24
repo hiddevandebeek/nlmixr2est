@@ -3563,6 +3563,40 @@
   .out
 }
 
+#' Another step at which both sides of a coordinate were solved
+#' @param x,v the solved values of the coordinate and what each gave
+#' @param at the coordinate's centre
+#' @param h the step to differ from
+#' @return list of the smallest such step and the two sides' values, or `NULL`
+#' @noRd
+.foceiAnalyticTriedPair <- function(x, v, at, h) {
+  .d <- x - at
+  # x - h and x + h round apart
+  .up <- which(.d > 0 & abs(.d - h) > 1e-6 * h)
+  for (.i in .up[order(.d[.up])]) {
+    .j <- which(abs(.d + .d[.i]) <= 1e-6 * .d[.i])
+    if (length(.j) > 0L) {
+      return(list(h = .d[.i], p = v[[.i]], m = v[[.j[1L]]]))
+    }
+  }
+  NULL
+}
+
+#' Do the central differences at two steps disagree by more than a smooth curve can?
+#'
+#' A jump adds jump/step, which is larger at one step than at the other.
+#' @param d,d2 the differences of the two points at steps `h` and `h2`, observations in rows
+#' @inheritParams .foceiAnalyticPairJump
+#' @return `TRUE` when an element of the two derivatives differs by a tenth of its column
+#' @noRd
+.foceiAnalyticStepsDiffer <- function(at, d, h, d2, h2, noise) {
+  .s <- .foceiAnalyticColScale(at)
+  .a <- d / (2 * h * .s)
+  .b <- matrix(d2, nrow(at)) / (2 * h2 * .s)
+  .size <- matrix(apply(abs(.b), 2L, max), nrow(at), ncol(at), byrow = TRUE)
+  any(abs(.a - .b) > pmax(noise / h2, 0.1 * .size), na.rm = TRUE)
+}
+
 #' Every subject's derivatives of the values across a difference that may straddle a
 #' moving event: central, or one side per observation (`.foceiAnalyticSideDiff()`)
 #' where the two points jump, at smaller steps when both sides do
@@ -3728,14 +3762,12 @@
       return(NULL)
     }
     .jump <- .foceiAnalyticPairJump(.at, .s$p[[1L]], .s$m[[1L]], .far, .noise)
-    # a large step allows a slope that hides two equal jumps on opposite sides: ask
-    # again with the small step's limit, and there
-    if (!.jump && .foceiAnalyticPairJump(.at, .s$p[[1L]], .s$m[[1L]], .h0, .noise)) {
-      .s <- .pair(.h0)
-      if (is.null(.s)) {
-        return(NULL)
-      }
-      .jump <- .foceiAnalyticPairJump(.at, .s$p[[1L]], .s$m[[1L]], .h0, .noise)
+    # two equal jumps on opposite sides cancel in p - 2 at + m, and a large step allows
+    # their slope: then another step of Shi's search, already solved, disagrees
+    if (!.jump && .far > .h0) {
+      .other <- .foceiAnalyticTriedPair(.tried$x[.tried$ok], .tried$v[.tried$ok], params[idx], .far)
+      .jump <- !is.null(.other) &&
+        .foceiAnalyticStepsDiffer(.at, .s$p[[1L]] - .s$m[[1L]], .far, .other$p - .other$m, .other$h, .noise)
     }
     if (.jump) {
       .d <- .foceiAnalyticJumpDiff(list(.at), .pair, .h0, .noise, sqrt(max(tol)))

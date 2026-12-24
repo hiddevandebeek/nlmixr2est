@@ -248,7 +248,7 @@ test_that("an ll() gradient between two moving stops is by differences and names
 
 test_that("the analytic covariance sees an observation between two moving stops", {
   skip_on_cran()
-  fit <- function(gap, amt) {
+  fit <- function(gap, amt, ...) {
     data <- do.call(
       rbind,
       lapply(1:3, function(i) {
@@ -274,7 +274,8 @@ test_that("the analytic covariance sees an observation between two moving stops"
         maxOuterIterations = 0L,
         maxInnerIterations = 0L,
         etaMat = matrix(0, 3, 2),
-        etaPolish = "none"
+        etaPolish = "none",
+        ...
       )
     )
   }
@@ -283,10 +284,82 @@ test_that("the analytic covariance sees an observation between two moving stops"
   expect_match(near$covMethod, "analytic")
   # (the second standard error was 0.030 with the jumps in the difference)
   expect_equal(se(near)[2], se(fit(0.02, c(50, 50))$fit)[2], tolerance = 0.05)
-  # too close for any step: declined, with the subject
+  # with tight solves a step small enough for stops 2e-5 h apart serves
+  tight <- rxode2::rxControl(atol = 1e-12, rtol = 1e-12)
+  small <- fit(2e-5, c(80, 20), sigdig = 8, rxControl = tight)$fit
+  expect_match(small$covMethod, "analytic")
+  expect_equal(se(small), se(fit(2e-3, c(80, 20), sigdig = 8, rxControl = tight)$fit), tolerance = 0.01)
+  # too close for any step: no covariance (the differences of the objective cross
+  # the same stops), said with the subject
   close <- fit(2e-6, c(80, 20))
   expect_match(close$msg, "subject 1: an observation lies between two event times", all = FALSE)
-  expect_no_match(close$fit$covMethod, "analytic")
+  expect_no_match(close$msg, "using the finite-difference")
+  expect_identical(close$fit$covMethod, "failed")
+  expect_null(close$fit$cov)
+})
+
+# two doses `gap` apart, the observation between their stops; the residuals are
+# orthogonal to the derivatives, so both etas stay 0
+movingStopBetweenData <- function(gap) {
+  amt <- c(80, 20)
+  start <- c(0, gap)
+  t <- c(0.7, 1.4, 2 + gap / 2, 2.6, 4, 7, 11)
+  cc <- function(e) {
+    cl <- 2 * exp(e[1])
+    dur <- 2 * exp(e[2])
+    k <- cl / 10
+    Reduce(
+      `+`,
+      lapply(1:2, function(j) {
+        s <- pmax(t - start[j], 0)
+        amt[j] / dur / cl * (1 - exp(-k * pmin(s, dur))) * exp(-k * pmax(s - dur, 0))
+      })
+    )
+  }
+  h <- 1e-8
+  jac <- cbind((cc(c(h, 0)) - cc(c(-h, 0))) / (2 * h), (cc(c(0, h)) - cc(c(0, -h))) / (2 * h))
+  res <- -c(0.3, -0.2, 1, 0.1, -0.3, 0.2, 0.1)
+  res <- 0.6 * (res - jac %*% solve(crossprod(jac), crossprod(jac, res)))
+  data <- data.frame(
+    ID = 1L,
+    TIME = c(start, t),
+    DV = c(NA, NA, cc(c(0, 0)) + res),
+    AMT = c(amt, 0 * t),
+    RATE = c(-2, -2, 0 * t),
+    EVID = c(1L, 1L, 0L * seq_along(t))
+  )
+  data[order(data$TIME, -data$EVID), ]
+}
+
+test_that("no covariance when the exact gradient's differences cross stops on both sides", {
+  skip_on_cran()
+  fit <- function(gap) {
+    .nlmixrMsg(
+      movingStopModel,
+      movingStopBetweenData(gap),
+      "focei",
+      control = foceiControl(
+        fast = TRUE,
+        covMethod = "r",
+        print = 0,
+        calcTables = FALSE,
+        maxOuterIterations = 0L,
+        maxInnerIterations = 2000L,
+        epsilon = 1e-11,
+        sigdig = 8,
+        etaPolish = "none",
+        rxControl = rxode2::rxControl(atol = 1e-12, rtol = 1e-12, atolSens = 1e-12, rtolSens = 1e-12)
+      )
+    )
+  }
+  expect_true(isTRUE(fit(2e-3)$fit$env$covRGrad))
+  close <- fit(2e-7)
+  expect_length(grep("subject 1: an observation lies between two event times", close$msg), 1L)
+  expect_no_match(close$msg, "outside the exact gradient's scope")
+  expect_identical(close$fit$covMethod, "failed")
+  # (the differences of the objective gave standard errors 0.09, 0.03 and 0.005)
+  expect_null(close$fit$cov)
+  expect_true(all(is.na(close$fit$parFixedDf$SE)))
 })
 
 # every infusion stops 2 h after its start (eta = 0 kept); `near` is the observation next to the stop
@@ -394,4 +467,76 @@ test_that("the covariance by differences of the exact gradient uses one side of 
       info = paste("side", sgn)
     )
   }
+})
+
+test_that("the per-subject differences see equal stops on both sides of an observation", {
+  skip_on_cran()
+  # two lagged infusions 0.002 h apart, one observation of each subject between their stops
+  mod <- function() {
+    ini({
+      tcl <- log(2)
+      tv <- log(10)
+      tlag <- log(0.3)
+      add.sd <- 0.5
+      eta.cl ~ 0.1
+      eta.lag ~ 0.05
+    })
+    model({
+      cl <- exp(tcl + eta.cl)
+      v <- exp(tv)
+      d/dt(central) <- -cl / v * central
+      alag(central) <- exp(tlag + eta.lag)
+      cp <- central / v
+      cp ~ add(add.sd)
+    })
+  }
+  t <- list(
+    c(0.710473, 1.369065, 1.436556, 2.599521, 4.069638, 7.275467, 10.894431),
+    c(0.682428, 1.285993, 1.487975, 2.661202, 3.874542, 7.125278, 10.921921),
+    c(0.675958, 1.32718, 1.403538, 2.603876, 4.051842, 6.947825, 11.363331)
+  )
+  dv <- list(
+    c(3.54651, 7.72106, 8.78893, 7.52318, 5.95086, 3.49929, 2.23627),
+    c(4.21506, 5.78838, 7.8013, 3.48044, 2.96628, 0.62871, 0.0505214),
+    c(3.79567, 8.28015, 9.04673, 8.38755, 7.32378, 5.26795, 2.59882)
+  )
+  data <- do.call(
+    rbind,
+    lapply(1:3, function(i) {
+      data.frame(
+        ID = i,
+        TIME = c(0, 0.002, t[[i]]),
+        DV = c(NA, NA, dv[[i]]),
+        AMT = c(50, 50, 0 * t[[i]]),
+        RATE = c(50, 50, 0 * t[[i]]),
+        EVID = c(1L, 1L, 0L * seq_along(t[[i]]))
+      )
+    })
+  )
+  eta <- matrix(c(-0.1771809, 0.2044767, 0.8699956, -0.05131802, -0.528042, 0.08366604), 3, byrow = TRUE)
+  cov <- function(batch) {
+    withr::with_envvar(c(FOCEI_NO_FD3_BATCH = if (batch) "" else "1"), {
+      f <- .nlmixr(
+        mod,
+        data,
+        "focei",
+        control = foceiControl(
+          fast = FALSE,
+          print = 0,
+          covMethod = "analytic",
+          calcTables = FALSE,
+          maxOuterIterations = 0L,
+          maxInnerIterations = 2000L,
+          epsilon = 1e-11,
+          sigdig = 8,
+          etaPolish = "none",
+          etaMat = eta,
+          rxControl = rxode2::rxControl(atol = 1e-12, rtol = 1e-12)
+        )
+      )
+    })
+    as.matrix(f$cov)
+  }
+  # (the per-subject route's third standard error was 0.128 against 0.033)
+  expect_equal(cov(FALSE), cov(TRUE), tolerance = 1e-4)
 })

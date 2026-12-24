@@ -221,7 +221,9 @@
   block (observation within about 0.01 % of the stop), and the gradient of `detHessian = "conditional"`, the exact
   outer Hessian and the analytic covariance (within about 0.1 %, also when it solves subject by subject).  Each
   observation now uses its own side of the stop.  The covariance from differences of the exact gradient
-  (`covGrad`) takes each subject's side of the stop.
+  (`covGrad`) takes each subject's side of the stop.  When an observation lies between two such stops too close
+  for any step, the fit now reports no covariance, with the subject, instead of one from differences that cross
+  them.
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
