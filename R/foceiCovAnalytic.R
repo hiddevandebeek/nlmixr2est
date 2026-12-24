@@ -235,7 +235,11 @@
     "covType=\"analytic\": ",
     reason,
     if (scope) " is out of analytic-covariance scope",
-    "; using the finite-difference covariance instead"
+    if (isTRUE(.foceiAnalyticWhy$between)) {
+      "; no covariance: differences of the objective cross the same event times"
+    } else {
+      "; using the finite-difference covariance instead"
+    }
   )
   NULL
 }
@@ -1236,7 +1240,14 @@
 #' @noRd
 .foceiCalcRanalytic <- function(e) {
   .foceiAnalyticWhyReset()
-  .rm <- c(".analyticReason", ".analyticReasonShort", ".analyticWarnNoFallback", ".analyticRfull", ".analyticRepair")
+  .rm <- c(
+    ".analyticReason",
+    ".analyticReasonShort",
+    ".analyticWarnNoFallback",
+    ".analyticRfull",
+    ".analyticRepair",
+    ".covCrosses"
+  )
   rm(list = .rm[vapply(.rm, exists, logical(1), envir = e, inherits = FALSE)], envir = e)
   .R0 <- .foceiCalcRanalyticAssemble(e)
   if (is.null(.R0)) {
@@ -1254,6 +1265,10 @@
       envir = e
     )
     assign("covTried", data.frame(method = "analytic", outcome = .why), envir = e)
+    # the C++ hook then takes no finite-difference fallback
+    if (isTRUE(.foceiAnalyticWhy$between)) {
+      assign(".covCrosses", .why, envir = e)
+    }
   }
   .R0
 }
@@ -3556,14 +3571,16 @@
 
 #' Every subject's derivatives of the values across a difference that may straddle a
 #' moving event: central, or one side per observation (`.foceiAnalyticSideDiff()`)
-#' where the two points jump, at a smaller step when both sides do
+#' where the two points jump, at smaller steps when both sides do
 #' @param at list of each subject's values at the centre, observations in rows
 #' @param pair function of the step that returns `list(p, m)` in the shape of `at`, or `NULL`
 #' @inheritParams .foceiAnalyticPairJump
+#' @param least the step is made 16 times smaller once, and again while it stays
+#'   above this (below it the solves' own error is what is differenced)
 #' @return `NULL` when a solve fails; a subject's element is `NULL` when an observation
-#'   has a jump on both sides
+#'   has a jump on both sides at every step
 #' @noRd
-.foceiAnalyticJumpDiff <- function(at, pair, h, noise) {
+.foceiAnalyticJumpDiff <- function(at, pair, h, noise, least) {
   .one <- function(h) {
     .s1 <- pair(h)
     if (is.null(.s1)) {
@@ -3579,8 +3596,12 @@
     Map(.foceiAnalyticSideDiff, at, .s1$p, .s1$m, .s2$p, .s2$m, MoreArgs = list(h = h, noise = noise))
   }
   .d <- .one(h)
-  if (!is.null(.d) && any(vapply(.d, is.null, logical(1)))) {
-    .d <- .one(h / 16)
+  while (!is.null(.d) && any(vapply(.d, is.null, logical(1)))) {
+    h <- h / 16
+    .d <- .one(h)
+    if (h / 16 < least) {
+      break
+    }
   }
   .d
 }
@@ -3712,8 +3733,18 @@
     if (is.null(.s)) {
       return(NULL)
     }
-    if (.foceiAnalyticPairJump(.at, .s$p[[1L]], .s$m[[1L]], .far, .noise)) {
-      .d <- .foceiAnalyticJumpDiff(list(.at), .pair, .h0, .noise)
+    .jump <- .foceiAnalyticPairJump(.at, .s$p[[1L]], .s$m[[1L]], .far, .noise)
+    # a large step allows a slope that hides two equal jumps on opposite sides: ask
+    # again with the small step's limit, and there
+    if (!.jump && .foceiAnalyticPairJump(.at, .s$p[[1L]], .s$m[[1L]], .h0, .noise)) {
+      .s <- .pair(.h0)
+      if (is.null(.s)) {
+        return(NULL)
+      }
+      .jump <- .foceiAnalyticPairJump(.at, .s$p[[1L]], .s$m[[1L]], .h0, .noise)
+    }
+    if (.jump) {
+      .d <- .foceiAnalyticJumpDiff(list(.at), .pair, .h0, .noise, sqrt(max(tol)))
       if (is.null(.d)) {
         return(NULL)
       }
@@ -3899,7 +3930,8 @@
         if (is.null(.s)) NULL else list(p = lapply(.s$Ep, .flat), m = lapply(.s$Em, .flat))
       },
       h,
-      .noise
+      .noise,
+      sqrt(max(tol))
     )
     if (is.null(.d)) {
       return(NULL)

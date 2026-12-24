@@ -15130,10 +15130,12 @@ static int foceiCalcRAnalytic(Environment e) {
   std::string why = e.exists(".analyticReasonShort")
                         ? as<std::string>(e[".analyticReasonShort"])
                         : as<std::string>(nlmixr2est[".foceiAnalyticNoReason"]);
-  int slot = covAnalyticFallbackSlot(e, rung);
+  // .covCrosses: the differences of the objective cross the same event times
+  const bool crosses = e.exists(".covCrosses");
+  int slot = crosses ? 0 : covAnalyticFallbackSlot(e, rung);
   if (slot == 0) {
-    RSprintf("\rcovType=\"analytic\" not used (%s), and covFallback lists no fallback for it.\n",
-             why.c_str());
+    RSprintf("\rcovType=\"analytic\" not used (%s), and %s.\n", why.c_str(),
+             crosses ? "no difference serves instead" : "covFallback lists no fallback for it");
     Function notUsable = as<Function>(nlmixr2est[".covNotUsableMsg"]);
     std::string w = e.exists(".analyticWarnNoFallback")
                         ? as<std::string>(e[".analyticWarnNoFallback"])
@@ -15658,6 +15660,7 @@ static int foceiCovSelect(Environment e, int req, int rState, int sState,
 }
 
 NumericMatrix foceiCalcCov(Environment e){
+  if (e.exists(".covCrosses")) e.remove(".covCrosses");
   std::string boundStr = "";
   std::vector<std::string> boundNames;
   CharacterVector thetaNames=as<CharacterVector>(e["thetaNames"]);
@@ -15910,6 +15913,11 @@ NumericMatrix foceiCalcCov(Environment e){
         // covFull: the full stage gives the theta-only R and S too (needs no theta-only
         // step search, stencil or S legs), also when a declined analytic R falls back
         bool fullMerged = !analyticR && foceiFdFullMerge(e);
+        if (e.exists(".covCrosses")) {
+          warning(_("covariance step failed"));
+          NumericMatrix ret;
+          return ret;
+        }
         if (!analyticR && !fullMerged && foceiThetaFromStore(e, theta)) gillDone = true;
         if ((!analyticR && !fullMerged) || !covReuseOn()) runGill();
 
@@ -16623,6 +16631,8 @@ static bool foceiFdFullSubJump(const arma::mat &centre, const arma::mat &p, cons
   }
   return false;
 }
+// the subject that left the last exact-gradient differences without a side
+static int _covCrossSub = -1;
 // What the one-sided rules add to the central column, one side per subject as for ll(); false when both
 // sides of a subject hold a jump
 static bool foceiFdFullSideFix(const arma::mat &centre, const arma::mat &p, const arma::mat &m, const arma::mat &p2,
@@ -16634,7 +16644,10 @@ static bool foceiFdFullSideFix(const arma::mat &centre, const arma::mat &p, cons
     for (arma::uword j = 0; j < centre.n_cols; ++j)
       scan.add(centre(i, j), p(i, j), m(i, j), p2(i, j), m2(i, j), scale[j]);
     const DiffSide one = scan.side(noise);
-    if (one == DiffSide::both) return false;
+    if (one == DiffSide::both) {
+      _covCrossSub = (int)i;
+      return false;
+    }
     if (one == DiffSide::central) continue;
     for (arma::uword j = 0; j < centre.n_cols; ++j)
       fix[j] += diffSideRule(one, centre(i, j), p(i, j), m(i, j), p2(i, j), m2(i, j), h) -
@@ -16649,8 +16662,11 @@ static bool foceiFdFullGradSides(const FdFullCtx &c, const std::vector<int> &row
                                  bool pred, int k, double &h, const arma::mat &ebes0, const arma::cube &etaP0,
                                  arma::mat &centre, arma::vec &col) {
   const double noise = diffFitNoise(1e3), size = std::max(std::fabs(x0[k]), foceiFdFullStepFloor(c, k));
+  // below this step the solves' own error is what is differenced
+  const double least = std::sqrt(std::max(op_focei.fitAtol, op_focei.fitRtol)) * size;
   arma::vec g, fix;
-  for (int attempt = 0; attempt < 2; ++attempt, h /= 16) {
+  // the step, 16 times smaller once, and again while it stays above `least`
+  for (int attempt = 0; attempt < 2 || h >= least; ++attempt, h /= 16) {
     arma::mat p, m, p2, m2;
     if (!foceiFdFullGradStep(c, row, x0, pred, k, h, ebes0, etaP0, g, p)) return false;
     col = g;
@@ -16759,7 +16775,14 @@ static bool foceiFdFullTryGrad(Environment e, const FdFullCtx &c, const std::vec
   CovStageScope _st(covStFullR);
   arma::mat Rg, Sg;
   std::vector<double> hg(c.nth + c.nom, NA_REAL);
-  if (!foceiFdFullGradRS(c, x0, hg, needS, Rg, Sg)) return false;
+  _covCrossSub = -1;
+  if (!foceiFdFullGradRS(c, x0, hg, needS, Rg, Sg)) {
+    if (_covCrossSub >= 0) {
+      Environment est = Environment::namespace_env("nlmixr2est");
+      as<Function>(est[".foceiCovCrosses"])(e, _covCrossSub + 1);
+    }
+    return false;
+  }
   res.R = Rg;
   res.h = hg;
   if (needS) { res.S = Sg; res.okS = true; }
@@ -16790,6 +16813,7 @@ static bool foceiFdFullCompute(Environment e, bool covKnobs, bool needS, FdFullR
   }
   bool ok = R_FINITE(f0);
   if (ok && (foceiFdFullTrySweep(e, c, x0, needS, res) || foceiFdFullTryGrad(e, c, x0, needS, res))) return true;
+  if (e.exists(".covCrosses")) return false;   // the objective's stencil crosses them too
   // A hint R0 seeds each step search with its diagonal (the objective's Hessian is 2 R0).
   // With covShortcut, the full R it predicts from the measured diagonal D and its own
   // correlations, D^1/2 rho0 D^1/2, is checked along fixed directions after the

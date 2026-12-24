@@ -298,6 +298,30 @@
   invisible(.installed)
 }
 
+#' No covariance: every route left differences across a moving event
+#'
+#' Called by the C++ covariance step when both sides of an observation hold a moving
+#' event at every step of the exact gradient's differences.  The differences of the
+#' objective cross the same event times, so what they gave is removed too.
+#' @param .ret focei fit environment
+#' @param id index of the subject
+#' @return invisibly TRUE
+#' @noRd
+.foceiCovCrosses <- function(.ret, id) {
+  .why <- paste0(
+    "subject ",
+    rxode2::.getLastIdLvl()[id],
+    ": an observation lies between two event times that move with an eta, too close to difference on either side"
+  )
+  message("covariance: ", .why, "; no covariance")
+  .covWarn("no covariance: an observation between two moving event times")
+  rm(list = intersect(c("cov", "covR", "covS", "covRS"), ls(.ret)), envir = .ret)
+  .covTriedNote(.ret, "r", .why)
+  assign("covMethod", "failed", envir = .ret)
+  assign(".covCrosses", .why, envir = .ret)
+  invisible(TRUE)
+}
+
 #' Say once when `covGrad` did not serve
 #'
 #' The exact-gradient covariance (`fit$env$covRGrad`) covers a `fast = TRUE`
@@ -313,7 +337,8 @@
 #' @return invisibly TRUE when a message was given
 #' @noRd
 .foceiCovGradNote <- function(.ret, .control) {
-  if (!isTRUE(.control$covGrad) || isTRUE(.ret$covRGrad)) {
+  # (.covCrosses: already said, and nothing else is used)
+  if (!isTRUE(.control$covGrad) || isTRUE(.ret$covRGrad) || !is.null(.ret$.covCrosses)) {
     return(invisible(FALSE))
   }
   if (is.character(.control$muModel) && !identical(.control$muModel, "none")) {
