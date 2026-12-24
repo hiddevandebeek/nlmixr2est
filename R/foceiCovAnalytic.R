@@ -2482,6 +2482,9 @@
     if (!is.null(.hit)) return(.hit)
   }
   .foceiAnalyticNote(NULL)
+  if (.modelDoseDepends(ui)) {
+    return(.foceiAnalyticNote("a dose the model gives whose amount or time depends on a parameter"))
+  }
   .res <- tryCatch(
     {
       # dnorm/t/cauchy on the ll() route: rx_pred_ is the closed-form log-density
@@ -3362,6 +3365,9 @@
         # joined here so a failed background build takes this tryCatch's fallback
         .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui))
       })
+      if (.foceiStateLag(.augMod) && .foceiRxSortsAgain()) {
+        return(.foceiAnalyticNote("an alag() reads a state"))
+      }
       # a layout rxode2's dose jumps refuse: use the full grid instead
       if (minimal && .dosed && !.foceiSymGuardOk(.augMod)) {
         return(.foceiAnalyticAugModelDirs(ui, dirs, order, third, llik, minimal = FALSE, adj = adj))

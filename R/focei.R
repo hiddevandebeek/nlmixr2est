@@ -3158,7 +3158,8 @@ rxUiGet.foceiEtaS <- function(x, ..., theta = FALSE) {
   .dl <- .foceiDelayLagParams(.s)
   if (
     isTRUE(rxode2::rxGetControl(x[[1]], "combSens", FALSE)) &&
-      length(.dl$theta) + length(.dl$eta) == 0L # #1300: no delay() lag sensitivities
+      length(.dl$theta) + length(.dl$eta) == 0L && # #1300: no delay() lag sensitivities
+      !.modelDoseDepends(x[[1]]) # nor of a dose the model gives
   ) {
     # combined eta+theta sensitivity build (#958): the inner model also
     # carries d/d(theta) forward sensitivities for the estimated non-mu
@@ -5127,18 +5128,42 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     .eventTheta[] <- 0L
     .eventEtaAll[] <- NA_integer_
   }
+  .eventThetaAll <- .eventTheta
   if (identical(.eventSens, "jump")) {
     .eventEta[] <- 0L
     .eventTheta[] <- 0L
+    if (.modelDoseModified(ui)) {
+      .eventEta[which(.eventEtaAll == 1L)] <- 1L
+      .eventTheta[which(.eventThetaAll == 1L)] <- 1L
+    }
   }
   ## A delay() duration's parameters are finite-differenced in every mode (#1300)
   .delayLag <- .foceiDelayLagParams(s)
+  ## nor through the value or time of a dose the model itself gives
+  .dose <- .modelDoseEventPar(ui, "rxInner", length(.eventEta), length(.eventTheta))
+  .eventEta[.dose$eta[.dose$eta <= length(.eventEta)]] <- 1L
+  .eventTheta[.dose$theta[.dose$theta <= length(.eventTheta)]] <- 1L
+  if (.modelDoseDepends(ui)) {
+    .minfo("the model's own doses depend on parameters or lag: sensitivities by finite differences")
+  }
   .eventEta[.delayLag$eta[.delayLag$eta <= length(.eventEta)]] <- 1L
   .eventTheta[.delayLag$theta[.delayLag$theta <= length(.eventTheta)]] <- 1L
   pred.opt <- NULL
   ## Build the inner (sensitivity) model with the requested event-sensitivity
   ## method.  "jump" enables rxode2's analytic dosing-parameter sensitivities.
   inner <- .toRx(s$..inner, "compiling inner model...", eventSens = .compileEventSens, role = "rxInner", ui = ui)
+  ## rxode2 has no jump for an alag() that reads a state: every eta and theta moves that state, so all of
+  ## them are finite-differenced and the analytic second-order and outer models are not built
+  ## Only with an rxode2 that sorts again (.foceiRxSortsAgain()): a difference step moves the dose past other
+  ## records, so without it the models stay as for any other lag (.stateLagNoFd, said by .foceiFamilyReturn())
+  .stateLag <- .foceiStateLag(inner)
+  .stateLagNoFd <- .stateLag && !.foceiRxSortsAgain()
+  .stateLag <- .stateLag && !.stateLagNoFd
+  if (.stateLag) {
+    .eventEta[] <- 1L
+    .eventTheta[] <- 1L
+    skip <- c(skip, "innerHess2", "outer")
+  }
   .foceiNoteLinCmtCarryN(ui, inner)
   # fast=TRUE ll(): the separate 2nd-order inner model (exact-Hessian re-solve at eta*).
   innerHess2 <- if (!is.null(s$..innerHess2) && !("innerHess2" %in% skip)) {
@@ -5328,6 +5353,9 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
     eventEta = .eventEta,
     ## which etas enter a dosing expression, regardless of eventSens mode (#1016)
     eventEtaAll = .eventEtaAll,
+    ## an alag() reads a state (.foceiStateLag()) and the etas are differenced for it, or cannot be
+    stateLag = .stateLag,
+    stateLagNoFd = .stateLagNoFd,
     ## an estimated parameter reaches a delay() duration (#1300)
     delayLag = length(.delayLag$eta) + length(.delayLag$theta) > 0L
     ## ,
@@ -5686,8 +5714,10 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 26: an mtime() declared after its use is hoisted above it, so the switch moves with it (#2290).
   ## Version 27: the models of a fit with a shared outer model write the constant pi as M_PI (no pi parameter).
   ## Version 28: a linCmt() ll() outer model leaves out the third-order block (dH/dX is differenced).
-  ## Version 29: a bundle without the second-order model says why, and its reason covers the dosing modifiers.
-  .cacheFormat <- 29L
+  ## Version 36 (29-35: other open pull requests): an adjoint model is kept only for checked dosing modifiers,
+  ## and the bundle gained stateLag / stateLagNoFd (an alag() that reads a state); a bundle without the
+  ## second-order model says why.
+  .cacheFormat <- 36L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -5728,6 +5758,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     .optExpression,
     .predMinusDv,
     .eventSens,
+    # an alag() that reads a state is differenced only with such an rxode2 (.foceiRxSortsAgain())
+    if (.foceiRxSortsAgain()) "rxSortsAgain",
     .sensMethod,
     .rxMethod,
     .fast,
@@ -7350,6 +7382,65 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   invisible(TRUE)
 }
 
+#' Does this rxode2 sort a subject's records again after a lag moved them (`.rxSortsAfterNaAlag`)?
+#'
+#' The record order is then restored with the saved states (`nmKeepRecordOrder` in `src/inner.cpp`).
+#' @return `TRUE` or `FALSE`
+#' @noRd
+.foceiRxSortsAgain <- function() {
+  exists(".rxSortsAfterNaAlag", envir = asNamespace("rxode2"), inherits = FALSE)
+}
+
+#' Take back what a fit with differenced etas cannot do, for an `alag()` that reads a state
+#'
+#' There is no analytic outer gradient (`fast`), and the conditional inner and determinant Hessians need
+#' analytic eta sensitivities.  The requests are changed in the `ui` control; the caller then fits again.
+#' @param ui rxode2 ui with the control
+#' @param why the reason said with each change
+#' @return `TRUE` when the control changed
+#' @noRd
+.foceiStateLagRestart <- function(ui, why) {
+  .old <- get("control", envir = ui)
+  .new <- .old
+  if (isTRUE(.new$fast)) {
+    .minfo(paste0(why, ": the analytic 'fast' gradient does not apply -- using fast = FALSE"))
+    .new <- .foceiDowngradeFast(.new)
+  }
+  .hess <- c(
+    if (identical(.new$innerHessian, "conditional")) "innerHessian",
+    # (detHessFd takes that curvature from differences where the second-order model cannot give it)
+    if (identical(.new$detHessian, "conditional") && !isTRUE(.new$detHessFd)) "detHessian"
+  )
+  for (.n in .hess) {
+    .minfo(paste0(why, ": the conditional Hessian does not apply -- using ", .n, ' = "focei"'))
+    .new[[.n]] <- "focei"
+  }
+  .changed <- names(.new)[!vapply(names(.new), function(.n) identical(.new[[.n]], .old[[.n]]), logical(1))]
+  for (.n in .changed) {
+    rxode2::rxAssignControlValue(ui, .n, .new[[.n]])
+  }
+  length(.changed) > 0L
+}
+
+#' Did rxode2 give up the jump sensitivities of this model because an `alag()` reads a state?
+#'
+#' The dose's time then moves with the state at the time the lag is read, which the jump does not have, so rxode2
+#' builds the model with `eventSens = "fd"` whatever was asked for.
+#' @param model a compiled sensitivity model
+#' @return `TRUE` or `FALSE`
+#' @noRd
+.foceiStateLag <- function(model) {
+  if (is.null(model) || !identical(tryCatch(model$eventSens, error = function(e) NULL), "fd")) {
+    return(FALSE)
+  }
+  .ns <- asNamespace("rxode2")
+  if (!exists(".rxEventSensStateLag", envir = .ns, inherits = FALSE)) {
+    return(FALSE)
+  }
+  .map <- get(".rxEventSensMap", .ns)(model)
+  !is.null(.map) && isTRUE(as.logical(get(".rxEventSensStateLag", .ns)(model, .map)))
+}
+
 #' Background model compiles during a fit's setup (rxode2's `.rxCompileAsyncBegin()`)
 #'
 #' One scope per fit; a nested begin is a no-op.  rxode2 compiles in the background
@@ -7436,15 +7527,16 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   if (exists("model", .ret) && is.list(.ret$model)) {
     .nlmixr2estSetModelBand(.ret$model, .ret$control$rxControl)
   }
-  if (
-    identical(.eventSens, "jump") &&
-      !is.null(.esInner)
-  ) {
+  ## (also under "fd": rxode2 then installs only the resets of replace / multiply / turn-off records)
+  if (!is.null(.esInner)) {
     .esLoaded <- tryCatch(
       rxode2::rxEventSensLoadModel(.esInner),
       error = function(e) FALSE
     )
-    .foceiEventSensWarn(.esLoaded, .ret$model, .eventSens)
+    if (!isTRUE(.ret$model$stateLag) && !isTRUE(.ret$model$stateLagNoFd)) {
+      # (an inner model built under "fd" loads only the record resets, not the jumps)
+      .foceiEventSensWarn(isTRUE(.esLoaded) && !identical(.esInner$eventSens, "fd"), .ret$model, .eventSens)
+    }
     if (isTRUE(.esLoaded)) {
       ## Tell the C++ core which model the event path is now bound to.  handle_evid
       ## sizes its scratch from the effective neq but calls the INSTALLED model's
@@ -8530,12 +8622,37 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   .foceiSeed <- rxode2::rxGetControl(ui, "seed", 42L)
   # the model of an adjointGrad fit declined at build time: the fit starts again as the same call without the flag
   # (the fit of the forward model is not the plain fit: its control was defaulted by the flag)
+  .stateLagWhy <- "an alag() reads a state, so the sensitivities are finite differences"
+  if (isTRUE(.env$model$stateLagNoFd) && !restart) {
+    # under "jump" rxode2 has no sensitivity for the lag; under "fd" the differences move the record order
+    warning(
+      "the derivative of an alag() that reads a state is not available with this rxode2",
+      if (identical(rxode2::rxGetControl(ui, "eventSens", "jump"), "fd")) {
+        ": the differences of the etas on it may be wrong"
+      } else {
+        ", so the etas on it stay at 0"
+      },
+      call. = FALSE
+    )
+  }
   if (isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) && is.null(.env$model$outerMeta$adj)) {
     .foceiAdjointSay(
-      if (is.null(.env$model$outerMeta$adjWhy)) "the adjoint model did not build" else .env$model$outerMeta$adjWhy,
+      if (isTRUE(.env$model$stateLag)) {
+        .stateLagWhy
+      } else if (is.null(.env$model$outerMeta$adjWhy)) {
+        "the adjoint model did not build"
+      } else {
+        .env$model$outerMeta$adjWhy
+      },
       ui
     )
     .foceiAdjointUndo(ui)
+    return(.foceiFamilyReturn(env, ui, ..., method = method, est = est, addFoceiObjf = addFoceiObjf, restart = TRUE))
+  }
+  if (isTRUE(.env$model$stateLag) && !restart) {
+    .minfo(.stateLagWhy)
+  }
+  if (isTRUE(.env$model$stateLag) && .foceiStateLagRestart(ui, .stateLagWhy)) {
     return(.foceiFamilyReturn(env, ui, ..., method = method, est = est, addFoceiObjf = addFoceiObjf, restart = TRUE))
   }
   .probeSnap <- .foceiCollapseProbeSnapshot(.env, .control)

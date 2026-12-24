@@ -463,11 +463,11 @@
 #' @param evid numeric EVID column
 #' @return list: `cls`, the record is a classic one; `kind`, its 10000s digit (1 rate, 2 duration infusion,
 #'   4 replace, 5 multiply, 6-9 modeled rate / duration); `flag`, its last two digits (30 compartment off,
-#'   40 steady-state constant infusion).  Both are 0 for other records.
+#'   40 steady-state constant infusion; the SS = 3 forms as SS = 1).  Both are 0 for other records.
 #' @noRd
 .foceiClassicEvid <- function(evid) {
   .cls <- !is.na(evid) & evid > 100
-  list(cls = .cls, kind = ifelse(.cls, (evid %/% 10000) %% 10, 0), flag = ifelse(.cls, evid %% 100, 0))
+  list(cls = .cls, kind = ifelse(.cls, (evid %/% 10000) %% 10, 0), flag = ifelse(.cls, .foceiClassicDoseFlag(evid), 0))
 }
 
 #' Do the installed rxode2's pair rows cross event records (steady-state doses, replace / multiply,

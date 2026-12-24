@@ -15,6 +15,10 @@
   inner Hessian is used (before, such fits ran one subject at a time whatever `cores` was).  Each thread solves
   the second-order model under its own dose-event sensitivities; results are identical for any number of threads.
   Needs rxode2 with `rxode2EventSensThreadShape()`; with an older rxode2 the loop stays serial.
+- Fits now give the doses a model gives itself (`bolus()`, `evid_()`, `infuse()`, `reset()`, ...); before,
+  they were silently ignored.  A model that adds records which are no dose and no reset (`obs()`, `evid_()`
+  with evid 0 or 2) is refused: there is no data behind them.
+
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
@@ -260,6 +264,25 @@
 - With an indefinite full information matrix (an omega on its bound), the standard errors of the thetas with
   `covMethod = "analytic"` are those of `covMethod = "r"`, the inverse of the theta-only Hessian, not a block of the
   indefinite matrix's inverse.
+- A model whose `alag()` reads a state gave a silently wrong `focei` fit: the eta on the lag stayed 0 and the gradient of
+  the lag parameter was 0.  With the matching rxode2 every eta is now finite-differenced for such a model, with a message,
+  `fast = TRUE` and `adjointGrad = TRUE` run the fit of `fast = FALSE`, and a conditional inner or determinant Hessian
+  request is taken back to `"focei"`.  With an older rxode2 the fit is as before and warns that this derivative is not
+  available.  `nlm`-family fits finite-difference every theta with either.
+- `foceiControl(eventSens = "fd")`: a replace, multiply or compartment-off record now resets the inner model's
+  sensitivities (needs the matching rxode2).
+- A finite-difference step of an eta that moves a dose past another record (`foceiControl(eventSens = "fd")` with an
+  eta in `alag()`, and an `alag()` that reads a state) left the solved states in the step's record order, so the
+  objective could be silently wrong (also in FOCE, `npag`, `npb` and `vae`).  The record order is now restored with the
+  states (needs the matching rxode2; with an older one nothing changes).
+- `foceiControl(adjointGrad = TRUE)`: fixes a wrong outer gradient with the same eta in `f()` and `dur()` of a modeled-duration infusion, and with a `RATE` or `DUR` column beside a classic `EVID` (rxode2 does not read those).
+- `foceiControl(adjointGrad = TRUE)`: an eta in a dose modifier is served by the adjoint only for combinations of `f()`, `alag()`, `rate()` and `dur()` in one compartment that are checked against the forward gradient; the others (some gave a wrong gradient, e.g. a number as `f()` beside an eta in `alag()`) take the forward gradient, as do a reset (`EVID` 3 or 4) with infusions and such an eta in `f()` / `alag()`, and `rate()` with `dur()` on one compartment with modeled-duration doses.
+- `adjointGrad = TRUE` counts a steady-state constant infusion at a modeled rate (`AMT = 0`,
+  `RATE = -1`, `SS = 1` or `3`) as a dose, and not as a fixed-rate one.
+- `adjointGrad = TRUE`, the sweep Hessian and the Laplace adjoint read classic `EVID`
+  flags 11, 12 and 13 (`SS = 3`) as the steady-state doses they are.  Before, an eta in
+  `alag()` of a lagged `SS = 3` infusion written that way gave a silently wrong adjoint
+  gradient.  The adjoint also counts an `SS = 3` constant infusion (`AMT = 0`) as a dose.
 
 - The warning that a mixed `linCmt()` + ODE model is solved as ODEs no longer says this is slower: in timed
   FOCEi and Laplace fits the ODE form was the faster one.  Estimates and objective are unchanged.
