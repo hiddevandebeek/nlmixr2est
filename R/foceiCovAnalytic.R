@@ -2558,7 +2558,7 @@
       # right.  Bailing on the empty expansion made every such model fall back to finite
       # differences.
       .s1 <- .nmRxSens(.s, .tDirs, share = .foceiOuterShare(ui))
-      # (sensPrune leaves every state out when none of them depends on the directions: that expansion is
+      # (dropZeroSens leaves every state out when none of them depends on the directions: that expansion is
       # empty by design, and the symbolic derivatives below are then exact)
       if (length(.st) > 0L && length(.s1) == 0L && !(isTRUE(.s$..nmSensPrune) && length(.s$..sensZero) > 0L)) {
         return(.foceiAnalyticNote("no state sensitivities"))
