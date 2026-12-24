@@ -25102,11 +25102,14 @@ static void adjCbReadPop(int nPrev, const double *grad, int neta, int nAdj, int 
   S.dSth.set_size(neta, nAdj);
   for (int l = 0; l < neta; ++l) for (int r = 0; r < nAdj; ++r) S.dSth(l, r) = grad[(size_t)(1 + l) * np + r];
 }
-// G, the inner score at ehat (Omega^-1 eta + the observations' rho_f a + rho_R aR; FOCE: R frozen, no aR term)
-static arma::vec adjCbScore(const arma::vec &ehat, const arma::mat &Oi, const VaeOuterE &E, bool foce, const AdjSub &S) {
+// lambda = H^-1 u = mu - 2 H^-1 G, G the inner score at ehat (Omega^-1 eta + the observations' rho_f a + rho_R aR;
+// FOCE: R frozen, no aR term)
+static void adjCbLam(const arma::mat &H, const arma::vec &ehat, const arma::mat &Oi, const VaeOuterE &E, bool foce,
+                     AdjSub &S) {
   arma::vec Gs = Oi * ehat + E.a.t() * S.K.rf;
   if (!foce) Gs += E.aR.t() * S.K.rR;
-  return Gs;
+  arma::vec x;
+  if (Gs.is_finite() && arma::solve(x, H, Gs) && x.is_finite()) S.lam = S.K.mu - 2.0 * x;
 }
 // adjEta read: the exact Hessian H, the mode's sensitivity mu and the swept thetas from the sets' quadratures
 static void adjCbReadEta(int cSub, int nSet, int neta, int nAdj, int np, const double *grad, const AdjCtx &X,
@@ -25124,14 +25127,10 @@ static void adjCbReadEta(int cSub, int nSet, int neta, int nAdj, int np, const d
   if (nAdj > 0) S.dSth = Q.submat(0, 0, neta - 1, nAdj - 1); else S.dSth.reset();
   const arma::vec ehat = X.ebes->row(cSub).t();
   const arma::vec rhs = Q.row(neta).cols(nAdj, nAdj + neta - 1).t() + 2.0 * (*X.Oi) * ehat;
-  // lambda = H^-1 u = mu - 2 H^-1 G; foce+ evaluates at its own exact truncated-score root and takes no multiplier
-  arma::vec Gs;
-  bool lam = _lagMode > 0 && !M.focePlus;
-  if (lam) { Gs = adjCbScore(ehat, *X.Oi, E, M.foce, S); lam = Gs.is_finite(); }
-  if (!foceiAdjMu(S.K, E.a, E.aR, H, rhs, S.floored, M.foce, M.foce && M.E0 != nullptr, M.live, lam ? &Gs : nullptr))
-    return;
+  if (!foceiAdjMu(S.K, E.a, E.aR, H, rhs, S.floored, M.foce, M.foce && M.E0 != nullptr, M.live)) return;
   S.lam.reset();
-  if (lam && Gs.is_finite()) S.lam = S.K.mu - 2.0 * Gs;
+  // foce+ evaluates at its own exact truncated-score root and takes no multiplier
+  if (_lagMode > 0 && !M.focePlus) adjCbLam(H, ehat, *X.Oi, E, M.foce, S);
   // the swept thetas: A's quadratures less mu_l times the H sets'
   S.out.assign((size_t)nAdj, 0.0);
   for (int r = 0; r < nAdj; ++r) S.out[(size_t)r] = Q(neta, r) - arma::dot(S.K.mu, Q.col(r).head(neta));
@@ -25598,15 +25597,14 @@ static void adjSubjectEtaP(const FoceiGradPooledSetup &G, const AdjSub &S, const
     if (frozen) d += S.Ra.t() * R0.aR.col(k);
     return d;
   };
-  arma::mat D(neta, np);   // dS/dp, every column; foceiAdjMu's inverse of H serves them all
+  arma::mat D(neta, np);   // dS/dp, every column; one factorization of H serves them all
   D.fill(arma::datum::nan);
   adjEtaPThetaCols(G, S, pop, frozen, muCol, D);
   adjDyLamDs(G, S, D);
   adjEtaPSigOmCols(G, S, E, R0, foce, frozen, ehat, dOiEst, sigCol, D);
-  arma::mat Hi;   // foceiAdjMu's, else (the Laplace sets) from H
-  const bool kept = (int)S.K.Hi.n_rows == neta;
-  if (!kept && (!arma::inv(Hi, H) || !Hi.is_finite())) return;
-  etaP = -((kept ? S.K.Hi : Hi) * D);   // (a column whose dS/dp is not finite stays non-finite: unavailable)
+  arma::mat Hi;
+  if (!arma::inv(Hi, H) || !Hi.is_finite()) return;
+  etaP = -(Hi * D);   // (a column whose dS/dp is not finite stays non-finite: unavailable)
 }
 
 // the adjoint route covers FOCEI and FOCE with the (f, R) kernel only, on the inner's own etas
