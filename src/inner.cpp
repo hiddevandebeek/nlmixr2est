@@ -10313,6 +10313,12 @@ static bool analyticOuterGrad(double *theta, double *g) {
 // callback) evaluates no R.
 static bool _foceiProgInPlace = false;
 
+// Does numericGrad() search its steps at this evaluation?  Not when an observation lies between two moving
+// events: the objective's curvature jumps there, which misleads the search; the fixed step is used, as with
+// gillK = 0.
+static bool foceiGillSearchNow() {
+  return (op_focei.repeatGill == 1 || op_focei.nF == 1) && op_focei.gillK > 0 && foceiHessianWhy.empty();
+}
 void numericGrad(double *theta, double *g){
   op_focei.mixDeriv=0;
   op_focei.reducedTol2=0;
@@ -10429,9 +10435,7 @@ void numericGrad(double *theta, double *g){
     op_focei.calcGrad=0;
     op_focei.curGill=2;
     op_focei.slow = finalSlow;
-  } else if ((op_focei.repeatGill == 1 || op_focei.nF == 1) && op_focei.gillK > 0 && foceiHessianWhy.empty()) {
-    // (not when an observation lies between two moving events: the objective's curvature jumps there, which
-    // misleads the step search; the fixed step below is used, as with gillK = 0)
+  } else if (foceiGillSearchNow()) {
     clock_t t = clock() - op_focei.t0;
     int finalSlow = (op_focei.scale.every == 1) &&
       ((double)t)/CLOCKS_PER_SEC >= op_focei.gradProgressOfvTime;
@@ -15659,8 +15663,19 @@ static int foceiCovSelect(Environment e, int req, int rState, int sState,
   return as<int>(r["slot"]);
 }
 
-NumericMatrix foceiCalcCov(Environment e){
+// a covariance step's own record of crossed moving events (.foceiCovCrosses())
+static void foceiCovCrossesReset(Environment e) {
   if (e.exists(".covCrosses")) e.remove(".covCrosses");
+}
+
+// Did the covariance step give up: the analytic R's unrecoverable abort (rc = 0), or moving events that
+// every difference crosses?
+static bool foceiCovGaveUp(Environment e, int rc) {
+  return rc == 0 || e.exists(".covCrosses");
+}
+
+NumericMatrix foceiCalcCov(Environment e){
+  foceiCovCrossesReset(e);
   std::string boundStr = "";
   std::vector<std::string> boundNames;
   CharacterVector thetaNames=as<CharacterVector>(e["thetaNames"]);
@@ -15893,28 +15908,20 @@ NumericMatrix foceiCalcCov(Environment e){
             _["gillErr"] = NumericVector(op_focei.gillErr, op_focei.gillErr + np));
         };
         // covType="analytic": try the analytic R first; it needs no step search
-        bool analyticR = false, analyticDeclined = false;
+        // rc: -2 not tried, -1 declined, 0 abort, 1 analytic
+        int rc = -2;
         if ((op_focei.covMethod == 1 || op_focei.covMethod == 2) && !e.exists("cholR") &&
             foceiCovTypeAnalytic(e)) {
-          int rc;
-          {
-            CovStageScope _st(covStR);
-            rc = foceiCalcRAnalytic(e);
-          }
-          if (rc == 0) {
-            warning(_("covariance step failed"));
-            e["covMethod"] = CharacterVector::create("failed");
-            NumericMatrix ret;
-            return ret;
-          }
-          analyticR = (rc == 1);
-          analyticDeclined = (rc == -1);
+          CovStageScope _st(covStR);
+          rc = foceiCalcRAnalytic(e);
         }
+        const bool analyticR = (rc == 1), analyticDeclined = (rc == -1);
         // covFull: the full stage gives the theta-only R and S too (needs no theta-only
         // step search, stencil or S legs), also when a declined analytic R falls back
-        bool fullMerged = !analyticR && foceiFdFullMerge(e);
-        if (e.exists(".covCrosses")) {
+        bool fullMerged = rc < 0 && foceiFdFullMerge(e);
+        if (foceiCovGaveUp(e, rc)) {
           warning(_("covariance step failed"));
+          e["covMethod"] = CharacterVector::create("failed");
           NumericMatrix ret;
           return ret;
         }
@@ -16790,6 +16797,14 @@ static bool foceiFdFullTryGrad(Environment e, const FdFullCtx &c, const std::vec
 // or with covKnobs the covariance stage's), R = H/2 by the shared stencil (a coordinate
 // whose search fails takes the step-halving diagonal and its step), and S from the
 // per-subject values at the stencil's own x +/- h points.  The live state is restored.
+// R (and S) from the exact derivatives.  Clears `ok` when the differences crossed moving events on both sides
+// (.foceiCovCrosses()): the objective's stencil crosses them too, so nothing may follow.
+static bool foceiFdFullTryExact(Environment e, const FdFullCtx &c, const std::vector<double> &x0, bool needS,
+                                FdFullResult &res, bool &ok) {
+  if (foceiFdFullTrySweep(e, c, x0, needS, res) || foceiFdFullTryGrad(e, c, x0, needS, res)) return true;
+  ok = !e.exists(".covCrosses");
+  return false;
+}
 static bool foceiFdFullCompute(Environment e, bool covKnobs, bool needS, FdFullResult &res) {
   if (op_focei.neta <= 0) return false;
   FdFullCtx &c = res.c;
@@ -16809,8 +16824,7 @@ static bool foceiFdFullCompute(Environment e, bool covKnobs, bool needS, FdFullR
     f0 = foceiFdObjAt(c, x0.data());
   }
   bool ok = R_FINITE(f0);
-  if (ok && (foceiFdFullTrySweep(e, c, x0, needS, res) || foceiFdFullTryGrad(e, c, x0, needS, res))) return true;
-  if (e.exists(".covCrosses")) return false;   // the objective's stencil crosses them too
+  if (ok && foceiFdFullTryExact(e, c, x0, needS, res, ok)) return true;
   // A hint R0 seeds each step search with its diagonal (the objective's Hessian is 2 R0).
   // With covShortcut, the full R it predicts from the measured diagonal D and its own
   // correlations, D^1/2 rho0 D^1/2, is checked along fixed directions after the
