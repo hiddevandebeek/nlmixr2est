@@ -5701,7 +5701,6 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
       c(
         "adjointGrad",
         unlist(rxode2::rxGetControl(.ui, "adjointDataFacts", NULL)),
-        .foceiAdjointDoseCaps(),
         # (one compiled model for the inner solves and the gradient's recorded solve)
         if (.foceiUnifyInnerOn(.ui, .eventSens)) "unifyInner",
         # trust with the sweep Hessian derives no adjoint model (a custom optimizer with the same plan does)
@@ -7161,7 +7160,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   ## That is why no generated model re-emits splitBolus() -- a generated model
   ## that declares it splits the already-split doses a second time.
   .norm <- if (.foceiDataUsesMvL(ui)) ui$mvL$model["normModel"] else ui$mv0$model["normModel"]
-  .mod <- rxode2::rxModelVars(.foceiAdjointDoseSplit(.norm, .foceiToCmtLinesAndDvid(ui), env))
+  .mod <- rxode2::rxModelVars(paste0(.norm, "\n", .foceiToCmtLinesAndDvid(ui)))
   .strCmpP <- .mod$strCmpParams
   .strCmpPNames <- tolower(names(.strCmpP))
   .lvls <- NULL

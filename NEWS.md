@@ -21,6 +21,10 @@
   models a second time at the start of the fit, which also about halves the time of an `nlmixr2ObjGrad()`
   call on such a fit.
 
+- `adjointGrad = TRUE` serves every dosing record, steady states included, with `"liblsoda"`, `"dop853"`, `"ros4"` and
+  `"radauiia5"`: any mix of boluses and infusions, an eta in `f()`, `alag()`, `rate()` or `dur()`, replace, multiply,
+  compartment-off and EVID 7 records, and several endpoints.  It needs an rxode2 whose event jumps move the tangent
+  states of the adjoint model (nlmixr2/rxode2#2928); with an older one these fits use the forward gradient and say so.
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
@@ -718,29 +722,23 @@
 - `foceiControl(adjointGrad = TRUE)` forms the analytic gradient of FOCEi and
   FOCE with rxode2's discrete adjoint instead of forward sensitivities in the
   structural parameters (it implies `fast = TRUE`, `etaPolish = "none"` and the
-  `"nlminb"` outer optimizer unless given).  liblsoda solves the states and
+  `"nlminb"` outer optimizer unless given).  The fit's own solver (`rxControl(method = )`:
+  `"liblsoda"`, `"dop853"`, `"ros4"` or `"radauiia5"`; the others are declined by
+  name) solves the states and
   their random-effect sensitivities once with its steps recorded, and one
   backward sweep over exactly those steps gives the exact inner Hessian, the
   log-determinant derivative and the gradient of the structural parameters that
   have no random effect; mu-referenced parameters and covariate coefficients
   follow from the adjoint vector alone.  The gradient equals the forward one up
   to the solver tolerance; it pays off from about five states with several
-  non-mu-referenced parameters, and is not faster on small models.  Modeled
-  bioavailability, lag, rate and duration (an eta in a bioavailability or lag
-  for bolus and data-duration infusion records without steady state; no eta in
-  the rate or duration of an infusion), steady-state doses (`SS = 1`), several
+  non-mu-referenced parameters, and is not faster on small models.  Several
   endpoints, an eta in an initial condition, a fixed `mtime()` (constants or
   subject-constant covariates), FOCE+ and a transformed DV (`lnorm()`, or
   `boxCox()`/`yeoJohnson()` with a fixed or an estimated lambda, #1667) are
-  covered.  A fit the
-  route does not cover (another solver, `SS = 2`, a lag time with steady-state
-  or additional (`ADDL`) doses, a modeled rate or duration with steady-state
-  doses, replace/multiply records, `linCmt()`, `delay()`, an `mtime()` or time
-  switch that moves with a parameter (#1877), AGQ, `ll()`
-  endpoints, an estimated lambda with `LIMIT` (M2/M4) data, ...) says why once and runs on the forward gradient; an rxode2 that
-  reports the dose cases fixed (`rxode2:::.rxAdjointDoseFixes()`) covers `SS = 2`, a
-  lag time with steady-state or `ADDL` doses and a modeled rate or duration with
-  steady-state doses (without an eta) too.  A subject
+  covered.  A fit the route does not cover (another solver, `linCmt()`,
+  `delay()`, an `mtime()` or time switch that moves with a parameter (#1877),
+  AGQ, `ll()` endpoints, an estimated lambda with `LIMIT` (M2/M4) data, ...)
+  says why once and runs on the forward gradient.  A subject
   rxode2 declines
   at run time is said once and takes the per-subject finite difference of a
   failed subject (as on the forward route) while the other subjects keep the
@@ -756,7 +754,8 @@
   (needs rxode2's check slots; `options(nlmixr2est.adjointCheck = FALSE)`
   switches it off).  A subject that fails the check is solved again with the
   same solver at 10, 100, ... up to 100000 times tighter tolerance; only one that
-  still fails takes the per-subject finite difference.  The counts are said
+  still fails takes the per-subject finite difference (one the objective
+  penalizes is left out of the gradient and named as such).  The counts are said
   once per fit (`fit$env$nAdjCheck`).  Without the check slots such a subject
   is declined as before.
 
