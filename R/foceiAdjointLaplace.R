@@ -45,7 +45,10 @@ NULL
     lambda = function(x) if (length(x$dir$lamNames)) "an estimated boxCox/yeoJohnson lambda is not covered",
     events = function(x) {
       if (isTRUE(x$facts$evBad)) {
-        "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered"
+        paste0(
+          "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered",
+          if (.foceiAdjointDoseCaps()[["tanJump"]]) ", nor EVID = 7 records, by the Laplace adjoint"
+        )
       }
     },
     steady = function(x) if (isTRUE(x$facts$ss)) "steady-state doses are not covered",
@@ -374,7 +377,12 @@ NULL
   # the shared parameters in the solve pool's order, the weights LAST: they are set per subject in a private copy
   # of the subject's parameter vector (OdeSwapParScope)
   .modTxt <- .foceiPoolParamLine(.modTxt, .wNames)
-  .augMod <- .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui))
+  .augMod <- .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(
+    .modTxt,
+    "rxOuter",
+    eventSens = .foceiAdjointEventSens(split$facts),
+    ui = ui
+  ))
   if (!identical(utils::tail(rxode2::rxModelVars(.augMod)$params, length(.wNames)), .wNames)) {
     return(.foceiAnalyticNote("the weight parameters of the contracted model are not its last parameters"))
   }

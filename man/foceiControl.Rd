@@ -1688,18 +1688,23 @@ the structural parameters (`fast = TRUE` and `etaPolish = "none"` unless
 given; the default outer optimizer is then `"nlminb"`; `est = "afoceif"` is
 `est = "focei"` with this on, where a `fast` or `etaPolish` equal to its
 default also takes the adjoint default).  The model is
-solved once by liblsoda for the states and their random-effect sensitivities
+solved once by the fit's solver (`rxControl(method = )`: `"liblsoda"`, `"dop853"`,
+`"ros4"` or `"radauiia5"`) for the states and their random-effect sensitivities
 with the steps recorded; one backward sweep over exactly those steps (the
 reversal of the solver's own steps) gives the exact inner Hessian, the
 log-determinant derivative and the gradient of the structural parameters
 that have no random effect (mu-referenced parameters and covariate
 coefficients need none).  The gradient is the forward one up to the solver
 tolerance; it pays off for models with about five or more states and
-several structural parameters without a random effect.  A fit the route
-does not cover (another solver, an eta in a bioavailability or lag of a
-steady-state, rate-infusion or mixed bolus/infusion record, `SS = 2`, a
-lag time with steady-state or `ADDL` doses, a modeled rate or duration with
-steady-state doses or an eta, replace/multiply records,
+several structural parameters without a random effect.  Every
+dosing record without steady state is served, on each of these solvers (an
+eta in `f()`, `alag()`, `rate()` or `dur()`, replace, multiply and
+compartment-off records, any mix of dose kinds), with an rxode2 whose event
+jumps move the tangent states.  A fit the route does not cover (another
+solver; an eta in `f()` or `alag()` with steady-state doses, unless all
+doses are boluses and the solver is `"liblsoda"`; an eta in `rate()` or
+`dur()` with steady-state doses next to boluses; replace, multiply or
+compartment-off records next to steady-state doses;
 `linCmt()`, `delay()`, an `mtime()` or time switch that moves with a
 parameter, AGQ or `ll()` endpoints, an analytic outer Hessian, an
 estimated boxCox/yeoJohnson lambda with `LIMIT` (M2/M4) data, ...) says so

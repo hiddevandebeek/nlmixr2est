@@ -2,6 +2,11 @@
 
 ## New features
 
+- `adjointGrad = TRUE` serves every dosing record without steady state, with `"liblsoda"`, `"dop853"`, `"ros4"` and
+  `"radauiia5"`: boluses and infusions of any kind together, an eta in `f()`, `alag()`, `rate()` or `dur()` in any
+  combination, modifiers that read time, a covariate or the dose history, replace, multiply, compartment-off and EVID 7
+  records, and several endpoints.  Before, such fits used the forward gradient.  It needs an rxode2 whose event jumps
+  move the tangent states of the adjoint model; with an older one an eta in a dosing modifier uses the forward gradient.
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `sensPrune`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
@@ -694,7 +699,9 @@
 - `foceiControl(adjointGrad = TRUE)` forms the analytic gradient of FOCEi and
   FOCE with rxode2's discrete adjoint instead of forward sensitivities in the
   structural parameters (it implies `fast = TRUE`, `etaPolish = "none"` and the
-  `"nlminb"` outer optimizer unless given).  liblsoda solves the states and
+  `"nlminb"` outer optimizer unless given).  The fit's own solver (`rxControl(method = )`:
+  `"liblsoda"`, `"dop853"`, `"ros4"` or `"radauiia5"`; the others are declined by
+  name) solves the states and
   their random-effect sensitivities once with its steps recorded, and one
   backward sweep over exactly those steps gives the exact inner Hessian, the
   log-determinant derivative and the gradient of the structural parameters that
@@ -732,7 +739,8 @@
   (needs rxode2's check slots; `options(nlmixr2est.adjointCheck = FALSE)`
   switches it off).  A subject that fails the check is solved again with the
   same solver at 10, 100, ... up to 100000 times tighter tolerance; only one that
-  still fails takes the per-subject finite difference.  The counts are said
+  still fails takes the per-subject finite difference (one the objective
+  penalizes is left out of the gradient and named as such).  The counts are said
   once per fit (`fit$env$nAdjCheck`).  Without the check slots such a subject
   is declined as before.
 

@@ -145,6 +145,8 @@ nmTest({
   })
 
   test_that("without rxode2's dose tangents an eta in a bioavailability is declined and named, as before", {
+    # the dosed copies of the tangent states, which an rxode2 with `tanJump` needs for steady state only
+    withr::local_options(nlmixr2est.adjointDoseCaps = c(tanJump = FALSE))
     .skipDisc()
     # (an rxode2 that has .rxAdjointDoseTangents() is made to look like one that has not)
     .nmRxFunOrig <- .nmRxFun
@@ -251,8 +253,8 @@ nmTest({
     .declined(
       .mRe,
       .doseCols(.sim(.mRe), RATE = -1),
-      "an eta in a modeled rate or duration of an infusion is not covered",
-      "etaRateDur"
+      "an eta in a dosing modifier needs an rxode2 whose event jumps move the tangent states",
+      "tanJump"
     )
     # with steady-state doses an eta in a rate or duration is served when rxode2 reports ssInfusionThreads and etaRateDurSs
     # (and etaRateDurSs2 for SS = 2 doses), else declined
@@ -272,8 +274,8 @@ nmTest({
     .declined(
       .mDe,
       .doseCols(.sim(.mDe), RATE = -2),
-      "an eta in a modeled rate or duration of an infusion is not covered",
-      "etaRateDur"
+      "an eta in a dosing modifier needs an rxode2 whose event jumps move the tangent states",
+      "tanJump"
     )
   })
 
@@ -386,7 +388,8 @@ nmTest({
     .mv <- rxode2::rxModelVars(.am$augMod)
     # the engine forms covers and explicit terms from the output seeds: no covector or Jacobian lhs
     expect_length(grep("^rx_cv[yp]_", .mv$lhs), 0L)
-    expect_lte(length(grep("^rx__adj", .mv$lhs)), 1L)
+    # (rx__adjTan__ = 0 is rxode2's mark of a model with tangent states, not a table)
+    expect_lte(length(grep("^rx__adj(?!Tan(Plain)?__$)", .mv$lhs, perl = TRUE)), 1L)
     expect_length(.mv$state, 2L * (2L + 1L))
     expect_lt(length(.mv$lhs), 25L)
   })
@@ -462,6 +465,8 @@ nmTest({
   })
 
   test_that("replace and multiply records keep the forward gradient", {
+    # the dosed copies of the tangent states, which an rxode2 with `tanJump` needs for steady state only
+    withr::local_options(nlmixr2est.adjointDoseCaps = c(tanJump = FALSE))
     .skipDisc()
     .m <- .pk("")
     .d <- .sim(.m)
@@ -477,6 +482,8 @@ nmTest({
   })
 
   test_that("several endpoints with an eta in a bioavailability keep the forward gradient", {
+    # the dosed copies of the tangent states, which an rxode2 with `tanJump` needs for steady state only
+    withr::local_options(nlmixr2est.adjointDoseCaps = c(tanJump = FALSE))
     .skipDisc()
     .m <- function() {
       ini({ tka <- 0.3; tcl <- -1; tv <- 1.5; tf <- 0.4; te <- 1
