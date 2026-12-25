@@ -43,6 +43,7 @@
 #' @return list(evBad, ss, tv), or NULL when the data cannot be read
 #' @noRd
 .foceiAdjointFacts <- function(ui, data) {
+  data <- .foceiDoseData(ui, data)
   .f <- .foceiHessianSweepFacts(ui, data)
   if (is.null(.f)) {
     return(NULL)
@@ -60,7 +61,9 @@
     "LIMIT" %in% names(.d) &&
     any(is.finite(suppressWarnings(as.numeric(.d[["LIMIT"]]))) & .foceiAdjointObsRows(.d))
   # replace / multiply records set a state and its tangents (rx_as_*, base states of the adjoint model)
-  if (any(.rxFoceiCarryPlainEvid(data)$EVID %in% c(5, 6))) {
+  .ev <- .rxFoceiCarryPlainEvid(data)$EVID
+  .f$reset <- any(.ev %in% c(3, 4))
+  if (any(.ev %in% c(5, 6))) {
     .f$evBad <- TRUE
   }
   # (the event jumps do not move the second-order states of the Laplace model)
@@ -375,12 +378,28 @@
   modTxt
 }
 
-#' Is a line's right-hand side a number?  (rxode2 applies such an `x(0)` once, not at a steady-state dose)
-#' @param lines model lines
-#' @return logical, one per line
+#' Zero initial values of the tangent states of the states with an assigned initial value
+#'
+#' A steady-state dose assigns the initial values again before its search, but only those written as an
+#' expression.  The tangents (`rx_as_<x>_<eta>`, and the second-order states `rx_sg_<x>`) of such a state
+#' start again with it: a tangent that is zero there needs its own line (`0*THETA_1_`, not a numeric 0).
+#' @param ic the initial-value lines of the base states
+#' @param base all base states
+#' @param st model states
+#' @return character, the lines to add
 #' @noRd
-.foceiAdjointIsNumIc <- function(lines) {
-  !is.na(suppressWarnings(as.numeric(sub(";?\\s*$", "", sub("^[^=]*=", "", lines)))))
+.foceiAdjointIcZero <- function(ic, base, st) {
+  .lhs <- sub("^\\s*([A-Za-z0-9_.]+)\\(0\\).*$", "\\1", ic)
+  .rhs <- trimws(sub(";\\s*$", "", sub("^[^=]*=", "", ic)))
+  .x <- intersect(st, .lhs[is.na(suppressWarnings(as.numeric(.rhs)))])
+  .copy <- unlist(lapply(.x, function(.s) {
+    .b <- base[startsWith(base, paste0("rx_as_", .s, "_")) | base == paste0("rx_sg_", .s)]
+    # (`rx_as_r_c_ETA_1_` belongs to state `r_c`, not to `r`)
+    .long <- st[nchar(st) > nchar(.s) & startsWith(st, paste0(.s, "_"))]
+    .b[!vapply(.b, function(.n) any(startsWith(.n, paste0("rx_as_", .long, "_"))), logical(1))]
+  }))
+  .copy <- setdiff(.copy, .lhs)
+  if (length(.copy) == 0L) character(0) else paste0(.copy, "(0)=0*THETA_1_")
 }
 
 #' Replace the augmented model by its adjoint expansion
@@ -451,13 +470,7 @@
   # lambda(t0)' dX0/dtheta term
   .icState <- sub("^\\s*([A-Za-z0-9_.]+)\\(0\\).*$", "\\1", .lines)
   .isIcBase <- .isIc & .icState %in% .base
-  # A state whose x(0) is an expression is set again at a steady-state dose, and so must its tangents be (rxode2 does
-  # this for rx__sens_ states only): a tangent without a line of its own starts at zero, written as an expression
-  .noIc <- unlist(lapply(intersect(st, .icState[.isIcBase & !.foceiAdjointIsNumIc(.lines)]), function(.x) {
-    paste0("rx_as_", .x, "_", mfDirs)
-  }))
-  .noIc <- setdiff(intersect(.noIc, .base), .icState[.isIc])
-  .rev <- c(.lines[.isOde], .lines[.isDose], .lines[.isIcBase], sprintf("%s(0)=0+0", .noIc))
+  .rev <- c(.lines[.isOde], .lines[.isDose], .lines[.isIcBase], .foceiAdjointIcZero(.lines[.isIcBase], .base, st))
   # the sweep's quadrature parameters: the swept thetas, then the eta directions
   .cs <- c(split$adjTheta, mfDirs)
   # a quadrature parameter that only the outputs read has no reverse term, only its explicit
