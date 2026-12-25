@@ -496,7 +496,8 @@
   .rm <- any(.evid %in% c(5, 6)) || any(.whI %in% c(4, 5))
   .evPairs <- .foceiHessianSweepEvents()
   if (.evPairs && .ss) {
-    .ss <- !.foceiAdjointDoseCaps()[["sweepLagSs"]] && .foceiLaggedSsDose(.rd, ui)
+    .fix <- .nmRxFun(".rxAdjointDoseFixes")
+    .ss <- !(!is.null(.fix) && isTRUE(unname(.fix()["sweepLagSs"]))) && .foceiLaggedSsDose(.rd, ui)
   }
   list(
     evBad = if (.evPairs) any(.evid == 7) || .cmtOff else any(.evid %in% c(2, 7)) || .noObs || .rm || .cmtOff,
