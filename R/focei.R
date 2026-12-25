@@ -4385,7 +4385,7 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
       .foceiAddHdEta2(
         .s,
         .conditional,
-        pred = .foceiHdEta2Pred(x),
+        pred = if (.ll) .foceiHdEta2Pred(x),
         fallback = .fallback
       )
     } else if (.foceiCarryHasHdEta2(.ui, .s$..linCmtCarryPairs)) {
@@ -6089,6 +6089,7 @@ rxUiGet.foceiModel <- function(x, ...) {
     .why <- attr(.ret, "hess2Why")
     if (!is.null(.why)) {
       .foceiLlHess2Decline(x[[1]], .why)
+    }
     # and why the sweep Hessian is not used
     .hs <- attr(.ret, "hsDecline")
     if (!is.null(.hs)) {
