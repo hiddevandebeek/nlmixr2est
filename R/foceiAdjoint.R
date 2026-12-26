@@ -61,9 +61,7 @@
     "LIMIT" %in% names(.d) &&
     any(is.finite(suppressWarnings(as.numeric(.d[["LIMIT"]]))) & .foceiAdjointObsRows(.d))
   # replace / multiply records set a state and its tangents (rx_as_*, base states of the adjoint model)
-  .ev <- .rxFoceiCarryPlainEvid(data)$EVID
-  .f$reset <- any(.ev %in% c(3, 4))
-  if (any(.ev %in% c(5, 6))) {
+  if (any(.rxFoceiCarryPlainEvid(data)$EVID %in% c(5, 6))) {
     .f$evBad <- TRUE
   }
   # (the event jumps do not move the second-order states of the Laplace model)
