@@ -1,5 +1,13 @@
 # nlmixr2est (development version)
 
+## Bug fixes
+
+- The FOCEi family no longer reports standard errors for thetas that the data cannot tell apart, for example clearance,
+  volume and bioavailability estimated together.  Round-off or finite-difference noise could make the singular
+  information matrix invertible, with `sensScale` or without.  Such a relation is now read from the model itself: no
+  covariance is computed and a warning names the thetas (#2663).  Models that `sensScale` does not cover (`linCmt()`,
+  `matExp()`, `delay()`, `mtime()`, ...) are not checked.
+
 ## New features
 
 - `foceiControl(sensScale = TRUE)` (off by default) computes a sensitivity direction from the others when the model has
