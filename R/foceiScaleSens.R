@@ -557,6 +557,56 @@
   s$..scaleRel[[.key]]
 }
 
+#' The estimated thetas that the data cannot tell apart
+#'
+#' A scale relation among them that leaves the prediction and the residual variance as they are moves the population
+#' without moving the likelihood: the information matrix is singular along it.  This is read from the model, so it
+#' does not depend on how accurately that matrix is computed, and holds with `sensScale` or without.
+#' @param ui rxode2 ui
+#' @param data fit data
+#' @return names of the thetas of the first relation, `NULL` when none is found (also for a model that is not covered,
+#'   see `.scaleSensSetup()`)
+#' @noRd
+.scaleUnidentified <- function(ui, data) {
+  .find <- function() {
+    s <- ui$loadPruneSens
+    .st <- rxode2::rxStateOde(s)
+    if (
+      length(.st) == 0L ||
+        length(c(s$..delayedStates, s$..mtimeOrd, s$..mtimeVars)) ||
+        any(grepl(
+          "^(THETA|ETA)_",
+          unlist(lapply(s$..tswVal, function(.e) as.character(symengine::free_symbols(.e))))
+        )) ||
+        grepl("\\bevid_\\(", ui$mv0$model["normModel"])
+    ) {
+      return(NULL)
+    }
+    .dosed <- .scaleSensDosed(ui, data)
+    if (is.null(.dosed)) {
+      .dosed <- list(cmt = .st, rate = .st)
+    }
+    if (anyNA(.dosed$cmt)) {
+      return(NULL)
+    }
+    # the prediction and the variance must not scale
+    .out <- lapply(c("rx_pred_", "rx_r_"), function(.n) list(state = NA_character_, expr = get(.n, envir = s)))
+    .terms <- c(.scaleTerms(s, .st, .dosed$cmt, .dosed$rate), .out)
+    .ini <- ui$iniDf
+    .ini <- .ini[!is.na(.ini$ntheta) & !.ini$fix, ]
+    .vars <- paste0("THETA_", .ini$ntheta, "_")
+    .rel <- .scaleRelations(.scaleEquations(.terms, .st), .st, .vars, positive = .scaleSensPositive(ui))
+    for (.r in .rel) {
+      if (.scaleHolds(.r, .terms)) {
+        return(.ini$name[.vars %in% c(.r$drop, names(.r$e))])
+      }
+    }
+    NULL
+  }
+  # what cannot be read (linCmt(), matExp(), events, ...) is not judged here
+  tryCatch(suppressMessages(.find()), error = function(e) NULL)
+}
+
 #' Lines that define the sensitivities of the dropped directions from the integrated ones
 #'
 #' @param s symengine environment
