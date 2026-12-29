@@ -8185,13 +8185,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
       rxode2::rxAssignControlValue(ui, "sensScaleDosed", .scaleSensDosed(ui, env$data))
     }
   }
-  if (!identical(as.integer(rxode2::rxGetControl(ui, "covMethod", 0L)), 0L)) {
-    .same <- .scaleUnidentified(ui, env$data)
-    if (length(.same)) {
-      rxode2::rxAssignControlValue(ui, "covMethod", 0L)
-      .covWarn(paste0("no covariance: ", .covSingularWhy(list(kind = "collinear", names = .same))))
-    }
-  }
+  .foceiCovSkipUnidentified(ui, env$data)
   # linCmt() sensitivity carry (3b): the carry recurrence steps once per
   # dose/observation row and does not model the steady-state fixed-point
   # reset, and likInner0's lhs walk skips evid=2 rows (unlike the solve),

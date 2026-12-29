@@ -106,7 +106,7 @@ nmTest({
       ))
     }
     for (on in c(FALSE, TRUE)) {
-      f <- fit(m, on)
+      f <- .covSite(".foceiCovSkipUnidentified", fit(m, on))
       expect_null(f$cov, info = on)
       expect_true(any(grepl("tcl, tv, tf collinear", f$runInfo, fixed = TRUE)), info = on)
     }

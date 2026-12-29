@@ -607,6 +607,22 @@
   tryCatch(suppressMessages(.find()), error = function(e) NULL)
 }
 
+#' No covariance for a fit whose thetas cannot be told apart, and a warning that names them
+#' @inheritParams .scaleUnidentified
+#' @return nothing, `ui`'s control is changed
+#' @noRd
+.foceiCovSkipUnidentified <- function(ui, data) {
+  if (identical(as.integer(rxode2::rxGetControl(ui, "covMethod", 0L)), 0L)) {
+    return(invisible(NULL))
+  }
+  .same <- .scaleUnidentified(ui, data)
+  if (length(.same)) {
+    rxode2::rxAssignControlValue(ui, "covMethod", 0L)
+    .covWarn(paste0("no covariance: ", .covSingularWhy(list(kind = "collinear", names = .same))))
+  }
+  invisible(NULL)
+}
+
 #' Lines that define the sensitivities of the dropped directions from the integrated ones
 #'
 #' @param s symengine environment
