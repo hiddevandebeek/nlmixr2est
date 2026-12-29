@@ -847,6 +847,9 @@
     return(list(what = .what, error = conditionMessage(attr(.fit2, "condition"))))
   }
   if (is.null(.fit2$cov)) {
+    if (.foceiCovUnidentifiedCarry(fit, .fit2$env)) {
+      return(NULL)
+    }
     return(list(what = .what))
   }
   .env2 <- .fit2$env

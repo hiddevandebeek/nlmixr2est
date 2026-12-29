@@ -550,7 +550,7 @@ nlmixr2Est0 <- function(env, ...) {
       .covSameName(.def, tryCatch(ret$covMethod, error = function(e) NULL)) &&
       is.matrix(.curCov) &&
       all(is.finite(.curCov))
-    if (!.installed) {
+    if (!.installed && !.foceiCovUnidentifiedDeferred(ret)) {
       .rEnv <- if (is.environment(ret)) ret else tryCatch(ret$env, error = function(e) NULL)
       if (is.environment(.rEnv)) {
         .cc <- .covRecomputeControlOf(ret, .def)

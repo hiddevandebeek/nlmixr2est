@@ -19,6 +19,7 @@
 #include "nmSeqSeed.h"
 #include "nmProgress.h"
 #include <algorithm>
+#include <set>
 #include <cfloat>
 #include <cstdio>
 #include <cstring>
@@ -15817,6 +15818,74 @@ static int foceiCovSelect(Environment e, int req, int rState, int sState,
   return as<int>(r["slot"]);
 }
 
+// Thetas that the data cannot tell apart.  R reads directions from the model (e$.covScaleFind, .scaleUnidentified());
+// one is real when the objective at the ETAs of the estimates does not change along it.
+// the objective at theta with every subject solved again
+static double foceiCovObjAt(arma::vec theta) {
+  updateTheta(theta.memptr());
+  for (int id = 0; id < getRxNsubAndMix(rx); ++id) inds_focei[id].setup = 0;
+  return foceiOfv0(theta.memptr());
+}
+
+// Is the objective the same both ways along this direction?  (Both: a prior can give the same value at theta and at
+// one point on the other side of its mean.)  The limit is far above the round-off of the solves (5e-6 at sigdig = 2,
+// 2e-7 at the default) and means a standard error of 10 along a 10% change.
+static bool foceiCovFlat(List dir, const arma::vec &theta, const std::vector<int> &at, double f0) {
+  for (const char *way : {"up", "down"}) {
+    List to = as<List>(dir[way]);
+    NumericVector mult = as<NumericVector>(to["mult"]), shift = as<NumericVector>(to["shift"]);
+    arma::vec th = theta;
+    for (size_t i = 0; i < at.size(); ++i) th[at[i]] = th[at[i]] * mult[i] + shift[i];
+    if (!(std::fabs(foceiCovObjAt(th) - f0) <= 1e-4)) return false;
+  }
+  return true;
+}
+
+// The names of the thetas of the flat directions go to e$covUnidentified
+static bool foceiCovUnidentified(Environment e, const arma::vec &theta) {
+  if (!e.exists(".covScaleFind")) return false;
+  IntegerVector vars;
+  std::vector<int> at;
+  for (unsigned int k = 0; k < op_focei.npars; ++k) {
+    if (op_focei.fixedTrans[k] >= (int)op_focei.ntheta) continue;
+    vars.push_back(op_focei.fixedTrans[k] + 1);
+    at.push_back(k);
+  }
+  List dirs = as<List>(as<Function>(e[".covScaleFind"])(vars));
+  if (dirs.size() == 0) return false;
+  struct HeldEtas {
+    int saved;
+    HeldEtas() : saved(op_focei.maxInnerIterations) { op_focei.maxInnerIterations = 0; }
+    ~HeldEtas() { op_focei.maxInnerIterations = saved; }
+  } _held;
+  const double f0 = foceiCovObjAt(theta);
+  std::set<std::string> same;
+  for (int d = 0; d < dirs.size(); ++d) {
+    List dir = as<List>(dirs[d]);
+    if (!foceiCovFlat(dir, theta, at, f0)) continue;
+    for (const std::string &n : as<std::vector<std::string> >(dir["names"])) same.insert(n);
+  }
+  foceiCovObjAt(theta);
+  if (same.empty()) return false;
+  e["covUnidentified"] = CharacterVector(same.begin(), same.end());
+  return true;
+}
+
+// Does the covariance step end at its centre f0?  NULL to go on, otherwise the covMethod that says why
+static const char *foceiCovStop(Environment e, double f0, const arma::vec &theta) {
+  // foceiOfv0() reports a failed evaluation as 5e100; as a stencil centre it
+  // would make every R diagonal about -1e100
+  if (!R_FINITE(f0) || f0 >= 5e100) {
+    warning(_("covariance failed: objective not evaluable at its tolerances"));
+    return "failed";
+  }
+  if (!foceiCovUnidentified(e, theta)) return NULL;
+  Environment nlmixr2est = Environment::namespace_env("nlmixr2est");
+  as<Function>(nlmixr2est[".foceiCovUnidentifiedWarn"])(e["covUnidentified"]);
+  op_focei.covMethod = 0;
+  return "";
+}
+
 NumericMatrix foceiCalcCov(Environment e){
   std::string boundStr = "";
   std::vector<std::string> boundNames;
@@ -15988,11 +16057,9 @@ NumericMatrix foceiCalcCov(Environment e){
           CovStageScope _st(covStCenter);
           f0 = covEtaStartF0(theta.memptr());
         }
-        // foceiOfv0() reports a failed evaluation as 5e100; as a stencil centre it
-        // would make every R diagonal about -1e100
-        if (!R_FINITE(f0) || f0 >= 5e100) {
-          warning(_("covariance failed: objective not evaluable at its tolerances"));
-          e["covMethod"] = CharacterVector::create("failed");
+        const char *stopped = foceiCovStop(e, f0, theta);
+        if (stopped != NULL) {
+          e["covMethod"] = CharacterVector::create(stopped);
           NumericMatrix ret;
           return ret;
         }

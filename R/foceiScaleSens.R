@@ -419,10 +419,11 @@
 #' write a dose is what rxode2 makes of it.
 #' @param ui rxode2 ui
 #' @param data fit data
+#' @param rateKind kinds of infusion in `rate` (1: fixed rate, 2: fixed duration)
 #' @return list of `cmt` and `rate` (names of states; `NA`: a compartment that is no state), `NULL` when the data
 #'   could not be translated (then every state may be dosed with a rate)
 #' @noRd
-.scaleSensDosed <- function(ui, data) {
+.scaleSensDosed <- function(ui, data, rateKind = 1:2) {
   .ev <- tryCatch(
     suppressWarnings(suppressMessages({
       .in <- .foceiTransInput(ui, as.data.frame(data))
@@ -439,7 +440,7 @@
   .cmt <- .st[(.ev %/% 100) %% 100 + 100 * (.ev %/% 1e5)]
   # (kind 0 with 40 at the end: a constant infusion at steady state, its rate in AMT)
   .inf <- (.ev %/% 1e4) %% 10
-  list(cmt = unique(.cmt), rate = unique(.cmt[.inf %in% 1:2 | (.inf == 0 & .ev %% 100 == 40)]))
+  list(cmt = unique(.cmt), rate = unique(.cmt[.inf %in% rateKind | (.inf == 0 & .ev %% 100 == 40)]))
 }
 
 #' Thetas with a lower bound above 0
@@ -555,6 +556,88 @@
     s$..scaleRel <- c(s$..scaleRel, stats::setNames(list(.rel[.ok]), .key))
   }
   s$..scaleRel[[.key]]
+}
+
+#' Directions along which the data may not tell the thetas apart
+#'
+#' A scale relation read from the model (see the head of this file) is only a suspicion: priors, penalties, `ar()`,
+#' other endpoints and events are not looked at.  The covariance step tests each direction on its objective.
+#' @param ui rxode2 ui
+#' @param data fit data
+#' @param vars numbers (`ntheta`) of the thetas in the covariance
+#' @return list of directions, each with the `names` of the thetas that move and the two ways `up` and `down` along
+#'   it, `mult` and `shift` (`theta * mult + shift`, in the order of `vars`); empty when none is read from the model
+#' @noRd
+.scaleUnidentified <- function(ui, data, vars) {
+  .find <- function() {
+    s <- ui$loadPruneSens
+    .st <- rxode2::rxStateOde(s)
+    if (length(.st) == 0L) {
+      return(list())
+    }
+    # (a fixed-duration infusion scales with f(), only a fixed rate does not)
+    .dosed <- .scaleSensDosed(ui, data, rateKind = 1L)
+    if (is.null(.dosed)) {
+      .dosed <- list(cmt = .st, rate = .st)
+    }
+    # the prediction and the variance must not scale
+    .out <- lapply(c("rx_pred_", "rx_r_"), function(.n) list(state = NA_character_, expr = get(.n, envir = s)))
+    .terms <- c(.scaleTerms(s, .st, .dosed$cmt, .dosed$rate), .out)
+    .vars <- paste0("THETA_", vars, "_")
+    # (nothing is divided by here, so every factor counts as positive)
+    .rel <- .scaleRelations(.scaleEquations(.terms, .st), .st, .vars, positive = .vars)
+    lapply(.rel, function(.r) {
+      .e <- c(.r$e, stats::setNames(1, .r$drop))[.vars]
+      .e[is.na(.e)] <- 0
+      .fac <- .vars %in% .r$factor
+      .way <- function(c) list(mult = unname(ifelse(.fac, c^.e, 1)), shift = unname(ifelse(.fac, 0, .e * log(c))))
+      list(
+        up = .way(1.1),
+        down = .way(1 / 1.1),
+        names = ui$iniDf$name[match(vars[.e != 0], ui$iniDf$ntheta)]
+      )
+    })
+  }
+  # what cannot be read is not suspected
+  tryCatch(suppressMessages(.find()), error = function(e) list())
+}
+
+#' The warning of a covariance that is left out because thetas cannot be told apart
+#' @param names the thetas
+#' @return nothing
+#' @noRd
+.foceiCovUnidentifiedWarn <- function(names) {
+  .covWarn(paste0("no covariance: ", .covSingularWhy(list(kind = "collinear", names = names))))
+  invisible()
+}
+
+#' Carries the verdict of a nested covariance step over to the fit it was run for, and says it
+#' @param fit fit or its environment
+#' @param from environment of the nested fit
+#' @return `TRUE` when there was such a verdict
+#' @noRd
+.foceiCovUnidentifiedCarry <- function(fit, from) {
+  .names <- from$covUnidentified
+  if (length(.names) == 0L) {
+    return(FALSE)
+  }
+  assign("covUnidentified", .names, envir = if (is.environment(fit)) fit else fit$env)
+  .foceiCovUnidentifiedWarn(.names)
+  TRUE
+}
+
+#' The same verdict for a covariance that runs no native covariance step ("sa", "imp")
+#' @param fit fit
+#' @return `TRUE` when its thetas cannot be told apart (and it was said)
+#' @noRd
+.foceiCovUnidentifiedDeferred <- function(fit) {
+  .ini <- fit$ui$iniDf
+  .vars <- .ini$ntheta[!is.na(.ini$ntheta) & !.ini$fix]
+  if (length(.scaleUnidentified(fit$ui, getData(fit), .vars)) == 0L) {
+    return(FALSE)
+  }
+  # only a suspicion so far: the covariance step of an "r" refit asks the objective
+  .foceiCovUnidentifiedCarry(fit, suppressWarnings(.setCovRefit(fit, covMethod = "r"))$env)
 }
 
 #' Lines that define the sensitivities of the dropped directions from the integrated ones
