@@ -4022,15 +4022,13 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
     return(list(est = FALSE))
   }
   .const <- tryCatch(rxode2::rxGetControl(ui, "foceiConstCovs", NULL), error = function(e) NULL)
-  # rxode2 compares every covariate between a dose and its landing, and the linCmt() parameters must be constant too
-  .cov <- setdiff(ui$allCovs, .const)
-  .vary <- union(.cov, intersect(attr(.dep, "reads"), .foceiVaryNames()))
+  .vary <- intersect(.dep$lag, .foceiVaryNames(setdiff(ui$allCovs, .const)))
   .why <- if (!.foceiLinCmtHasLagChain()) {
     "an estimated lag needs an rxode2 with rxS(linCmtLag=)"
   } else if (length(attr(.dep, "cmt")$lag) > 1L) {
     "both the depot and the central compartment have a lag"
   } else if (length(.vary) > 0L) {
-    paste0("an estimated lag beside '", paste(.vary, collapse = "', '"), "', which may change within a subject")
+    paste0("an estimated lag depends on '", paste(.vary, collapse = "', '"), "', which may change within a subject")
   }
   list(est = TRUE, why = .why)
 }

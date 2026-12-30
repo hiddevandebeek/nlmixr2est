@@ -23,8 +23,7 @@
 #' @param cmt only the modifiers of these compartments; `NULL`: all
 #' @return named list with, for each of `"f"`, `"lag"`, `"rate"` and `"dur"`
 #'   in the model, the names as [.foceiExprNames()] writes them; attribute
-#'   `"cmt"` has the compartments in the same way, `"reads"` the names that
-#'   the lines of the model read
+#'   `"cmt"` has the compartments in the same way
 #' @noRd
 .linCmtDoseDepends <- function(ui, cmt = NULL) {
   .acc <- new.env(parent = emptyenv())
@@ -71,7 +70,6 @@
     }
   })
   attr(.ret, "cmt") <- .acc$cmt
-  attr(.ret, "reads") <- unique(unlist(c(.dep, .acc$dose)))
   .ret
 }
 
