@@ -580,6 +580,12 @@
   already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
+- The bounds of a `mix()` proportion (`p1 <- c(0, 0.5, 1)`) were applied to `mlogit(p1)`, which held
+  `p1` inside [0.5, 0.731] without saying so; the fit ended "Boundary issue" with no covariance.  With
+  two components the bounds are now on the probability.  `saem` no longer errors on a bounded proportion.
+  `saem`, `imp`, `impmap`, `its`, `qrpem`, `npag`, `npb` and `vae` set the proportion themselves: they
+  now warn that narrower bounds are not used.  When the estimate ends
+  outside bounds that were not used, the fit shows the bounds [0, 1] instead.
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
