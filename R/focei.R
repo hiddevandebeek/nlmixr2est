@@ -5723,7 +5723,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 28: a linCmt() ll() outer model leaves out the third-order block (dH/dX is differenced).
   ## Version 29: a Laplace fit's Gaussian endpoints keep the zero-variance guard under propZero = "legacy".
   ## Version 35: the outer model and the exact ll() inner Hessian of a linCmt() model carry the estimated lag.
-  .cacheFormat <- 35L
+  ## Version 41: the dose terms beside the linCmt() eta carry; ar() from the residual's own line.
+  .cacheFormat <- 41L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -5746,7 +5747,7 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     rxode2::rxGetControl(.ui, "detHessian", "focei") == "conditional"
   digest::digest(c(
     if (.conditional) "conditionalInner1",
-    if (.rxFoceiLinCmtDoseDirs()) "linCmtDoseDirs3",
+    if (.rxFoceiLinCmtDoseDirs()) "linCmtDoseDirs2",
     .ui$predDfFocei$distribution,
     all(is.na(.iniDf$neta1)),
     .combSens,
