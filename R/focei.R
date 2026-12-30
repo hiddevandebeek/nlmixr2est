@@ -8389,7 +8389,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     if (is.null(.pairs) || nrow(.pairs) == 0L) {
       return(invisible(NULL))
     }
-    .why <- .linCmtCarryDataWhy(ui, .pairs, .rd)
+    .why <- .linCmtCarryDataWhy(.pairs, .rd)
     if (!is.null(.why)) {
       rxode2::rxAssignControlValue(ui, "linCmtSensCarry", "none")
       warning(.why, ": linCmt() carry gradient off for this fit", call. = FALSE)

@@ -157,12 +157,11 @@
 #' Why the eta carry of the `linCmt()` parameters does not follow these data
 #'
 #' The one answer for the choice between `linCmt()` and ODEs and for the fit that keeps `linCmt()`.
-#' @param ui rxode2 ui
 #' @param pairs `.foceiLinCmtCarryPairs()`
 #' @param data the fit's data
 #' @return the reason, or `NULL`
 #' @noRd
-.linCmtCarryDataWhy <- function(ui, pairs, data) {
+.linCmtCarryDataWhy <- function(pairs, data) {
   .d <- .rxFoceiCarryPlainEvid(data)
   if (any(.d$SS != 0 | .d$EVID == 2)) {
     return("ss/evid=2 rows")
@@ -170,8 +169,8 @@
   if (.linCmtDoseUnusual(.d)) {
     return("unusual dose records")
   }
-  # an older kernel advances the carry over a replaced or multiplied amount; f() scales the factor, not in the carry
-  if (any(.d$EVID == 6 & "f" %in% names(.linCmtDoseDepends(ui)) | .d$EVID %in% 5:6 & !.rxFoceiLinCmtDoseDirs())) {
+  # the carry advances over a multiplied amount with the wrong covariates or f(), an older kernel over a replaced one too
+  if (any(.d$EVID == 6 | .d$EVID == 5 & !.rxFoceiLinCmtDoseDirs())) {
     return("replace or multiply records")
   }
   .rxFoceiCarryJumpDataProblem(pairs, data, attr(pairs, "oral0"))
@@ -211,7 +210,7 @@
   if (nrow(.row) == 0L && !(length(cmt) > 1L && any(depends %in% .foceiVaryNames(.varies)))) {
     return(NULL)
   }
-  if (nrow(.row) == 0L || any(.kinds != "bolus") || !is.null(.linCmtCarryDataWhy(ui, .pairs, data))) {
+  if (nrow(.row) == 0L || any(.kinds != "bolus") || !is.null(.linCmtCarryDataWhy(.pairs, data))) {
     return("a covariate changes within a subject")
   }
   NULL
@@ -260,7 +259,8 @@
   .slot <- any(.linCmtDoseSlotNames(.extra) %in% .varies)
   # past the kernel's number of directions the inner model reads one derivative for all doses
   .one <- mod != "f" || !isTRUE(attr(.extra, "dirs"))
-  if ((any(depends %in% .varies) || .slot) && (.one || any(.inf | .ss))) {
+  # (an infusion by its rate that lasts over a change of such a parameter reads NA, and its subject takes differences)
+  if ((any(depends %in% .varies) && (.one || any(.inf | .ss))) || (.slot && (.one || any(.ss)))) {
     return("it changes within a subject, or a linCmt() parameter does")
   }
   NULL
@@ -367,7 +367,7 @@
   # the etas whose part through a changing parameter the build carries; the previous residual of ar() has no carry
   .carried <- if (.on && !.foceiUsesAr(ui)) {
     .pairs <- .foceiLinCmtCarryPairs(ui)
-    .ok <- isTRUE(attr(.pairs, "modelOk")) && is.null(.linCmtCarryDataWhy(ui, .pairs, data))
+    .ok <- isTRUE(attr(.pairs, "modelOk")) && is.null(.linCmtCarryDataWhy(.pairs, data))
     .pairs$etaName[.ok & !is.na(.pairs$slot)]
   }
   for (.n in .p) {
