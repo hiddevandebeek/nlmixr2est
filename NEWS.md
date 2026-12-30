@@ -55,6 +55,13 @@
   inner Hessian is used (before, such fits ran one subject at a time whatever `cores` was).  Each thread solves
   the second-order model under its own dose-event sensitivities; results are identical for any number of threads.
   Needs rxode2 with `rxode2EventSensThreadShape()`; with an older rxode2 the loop stays serial.
+- With `fast = TRUE` the covariance step takes R from the exact outer Hessian of one backward sweep when the
+  installed rxode2 has the sweep engine and the fit is one it serves (FOCEi/FOCE on an error-controlled ODE solver;
+  not a `linCmt()`, mixture or prior model, an estimated lambda, compartment-off or `EVID = 7` records, or a lagged
+  steady-state dose on an rxode2 that does not report `sweepLagSs`).  The optimizer does not change: `outerTrustHessian = "auto"` stays the
+  damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
+  `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
+  `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
 
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
@@ -530,6 +537,10 @@
 - The published FOCEi objective of `est = "imp"`, `"impmap"`, `"qrpem"` and `"its"` fits, and `setOfv(fit, "imp")`, are
   evaluated with the fit's own `rxControl()`, `addProp` and `propZero`.  They used the defaults, so a fit with
   `rxControl(covsInterpolation = "nocb")` reported the objective of a `locf` solve.  Estimates are unchanged.
+- The outer Hessian sweep declines lagged steady-state doses written with an `SS` column, as it
+  already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
+  period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
+  The fit keeps the other exact Hessian.
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
