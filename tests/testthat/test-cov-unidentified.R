@@ -103,10 +103,12 @@ nmTest({
     expect_true(.said %in% f$runInfo, info = info)
   }
   # the model reads as if the thetas scaled together, the objective says they do not
-  .expectKept <- function(f) {
+  .expectKept <- function(f, suspected = TRUE) {
     .ini <- f$ui$iniDf
     .vars <- .ini$ntheta[!is.na(.ini$ntheta) & !.ini$fix]
-    expect_gt(length(.scaleUnidentified(f$ui, getData(f), .vars)), 0)
+    if (suspected) {
+      expect_gt(length(.scaleUnidentified(f$ui, getData(f), .vars)), 0)
+    }
     expect_null(f$env$covUnidentified)
     expect_true(is.matrix(f$cov))
   }
@@ -206,7 +208,8 @@ nmTest({
     .d6$DV <- NA_real_
     .d6$DV[.d6$evid == 0] <-
       rxode2::rxWithSeed(7, rxode2::rxSolve(.iv, .d6, addDosing = FALSE, returnType = "data.frame"))$sim
-    .expectKept(.fit(.lag, d))
+    # (an rxode2 with nlmixr2/rxode2#2679 binds the lagged variable to its value: nothing to suspect)
+    .expectKept(.fit(.lag, d), suspected = FALSE)
     .expectKept(.fit(.matExp, d))
     .expectKept(.fit(.iv, .d6))
   })

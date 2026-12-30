@@ -16459,7 +16459,7 @@ NumericMatrix foceiCalcCov(Environment e){
         double f0 = NA_REAL;
         // options(nlmixr2est.outerHessianSweep = TRUE): the sweep (exact R and S at the estimates' own modes) needs
         // no centre value of a step search, so it runs ahead of the centre's two solves; the step goes on from
-        // the centre when the sweep does not serve, or its R is singular (foceiCovStop() names the parameters)
+        // the centre when the sweep does not serve, or foceiCovStop() has parameters to test
         const bool earlyMerged = covEarlySweepMerge(e);
         if (!earlyMerged) {
           {
@@ -18103,13 +18103,21 @@ static void foceiFdFullInstallTheta(Environment e, const FdFullResult &res, cons
 // .fdFullCov/.fdFullS; false (nothing installed) when it does not apply.
 // An error in the full stage (it moves Omega, which the theta-only stage does not) leaves
 // the theta-only route to run, as when the stages were separate.
-// Has an exact R a positive diagonal, and with that scaled to 1 a condition number below 1e8 (the limit the fit's
-// note on a singular sweep R uses, R/foceiCovFdFull.R)?
-static bool foceiFdFullIdentified(const arma::mat &R) {
-  if (!R.is_finite() || R.diag().min() <= 0.0) return false;
-  const arma::vec d = 1.0 / arma::sqrt(R.diag());
-  arma::vec s;
-  return arma::svd(s, R % (d * d.t())) && s.min() * 1e8 > s.max();
+// May the sweep's R stand without foceiCovStop()'s search for thetas that move nothing?  Not when the model has a scale
+// direction to test (read from its equations, no solve), nor when R says that a theta's own probe step
+// (foceiCovSingle()) leaves the objective within that search's limit.  R itself does not show a combination that
+// moves nothing: the solver's noise hides it.
+static bool foceiFdFullIdentified(Environment e, const FdFullResult &res) {
+  if (!e.exists(".covScaleFind")) return true;
+  IntegerVector vars;
+  for (int i = 0; i < res.c.nth; ++i) {
+    const double th = op_focei.fullTheta[res.c.thPos[i]], h = 0.1 * std::max(std::fabs(th), 1.0);
+    if (!(res.R(i, i) * h * h > 1e-4)) return false;
+    vars.push_back(res.c.thPos[i] + 1);
+  }
+  RObject found = as<Function>(e[".covScaleFind"])(vars);
+  if (found.isNULL()) throw Rcpp::internal::InterruptedException(); // R caught it
+  return Rf_length(found) == 0;
 }
 static bool foceiFdFullMerge(Environment e, bool early) {
   if (!covReuseOn()) return false;
@@ -18136,8 +18144,8 @@ static bool foceiFdFullMerge(Environment e, bool early) {
   }
   arma::uvec idx;
   arma::mat cov;
-  // ahead of the centre a singular exact R is not taken: the step looks for the parameters that move nothing first
-  if (early && !foceiFdFullIdentified(res.R)) {
+  // ahead of the centre: not when the step has to look for parameters that move nothing first
+  if (early && !foceiFdFullIdentified(e, res)) {
     for (const char *n : {"covRGrad", "covRSweep"}) if (e.exists(n)) e.remove(n);
     return false;
   }
