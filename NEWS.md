@@ -36,6 +36,11 @@
   dose parameter, may differ between the doses.  The derivative is taken on the row where the dose acts, so such a
   covariate must not change between a lagged dose's data time and the time it is given.
 
+## Held ETAs: covariance after the fit
+
+- `setCov(fit, "analytic")` on a fit with `maxInnerIterations = 0` gives the covariance at the held ETAs, as
+  `covMethod = "analytic"` of the fit does; it gave the one for re-optimized ETAs.
+
 ## New features
 
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
