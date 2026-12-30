@@ -406,7 +406,8 @@ NULL
     .dose,
     .pastLines,
     split,
-    outs = names(.outs)
+    outs = names(.outs),
+    contracted = .sg(.st)
   )
   if (is.character(.adj)) {
     return(.foceiAnalyticNote(.adj))
