@@ -441,10 +441,6 @@
   above 99, a classic constant infusion with `SS = 3`, and data with `MDV` but no `EVID` as rxode2 does.
 - `adjointGrad = TRUE` counts a steady-state constant infusion at a modeled rate (`AMT = 0`,
   `RATE = -1`, `SS = 1` or `3`) as a dose, and not as a fixed-rate one.
-- `adjointGrad = TRUE`, the sweep Hessian and the Laplace adjoint read classic `EVID`
-  flags 11, 12 and 13 (`SS = 3`) as the steady-state doses they are.  Before, an eta in
-  `alag()` of a lagged `SS = 3` infusion written that way gave a silently wrong adjoint
-  gradient.  The adjoint also counts an `SS = 3` constant infusion (`AMT = 0`) as a dose.
 - `fast = TRUE` with a dot in a state name (`d/dt(cen.tral)`): the analytic outer gradient and `covMethod = "analytic"`
   are used, as with an underscore.  The fit fell back to a derivative-free outer search and to `covMethod = "r,s"`.
 
@@ -550,12 +546,6 @@
   observation now uses its own side of the stop.  The covariance from differences of the exact gradient
   (`covGrad`) takes each subject's side of the stop.  Where an observation lies between two stops
   too close for either side, the analytic covariance differences across them, subject by subject, and says so.
-- `est = "saem"` took the first output of its model for the prediction.  In a model that reads `lag()`, `lag0()`
-  or `diff()` of a calculated variable that output is the calculated variable, so the estimates were wrong
-  without a message.  The prediction is now found by name, and such a variable is also evaluated at the dose and
-  `EVID = 2` records, as `rxSolve()` does.  A `tte()` endpoint with a covariate on the hazard had the same fault.
-  Fits of other models are unchanged.
-- `est = "nlme"` now defines such a variable in its model instead of stopping with "required for solving".
 - `est = "laplace"` with `fast = TRUE`, and other fits whose inner search is `n1qn1` with an exact or
   finite-difference eta Hessian: where that Hessian is not positive definite at the start of a subject's
   search, the starting matrix now keeps the size of the curvature.  It had eigenvalues near 0, so the first
@@ -572,14 +562,6 @@
 - The published FOCEi objective of `est = "imp"`, `"impmap"`, `"qrpem"` and `"its"` fits, and `setOfv(fit, "imp")`, are
   evaluated with the fit's own `rxControl()`, `addProp` and `propZero`.  They used the defaults, so a fit with
   `rxControl(covsInterpolation = "nocb")` reported the objective of a `locf` solve.  Estimates are unchanged.
-- `adjointGrad = TRUE`, the sweep Hessian and the Laplace adjoint read classic `EVID`
-  flags 11, 12 and 13 (`SS = 3`) as the steady-state doses they are.  Before, an eta in
-  `alag()` of a lagged `SS = 3` infusion written that way gave a silently wrong adjoint
-  gradient.  The adjoint also counts an `SS = 3` constant infusion (`AMT = 0`) as a dose.
-- The outer Hessian sweep declines lagged steady-state doses written with an `SS` column, as it
-  already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
-  period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
-  The fit keeps the other exact Hessian.
 - The bounds of a `mix()` proportion (`p1 <- c(0, 0.5, 1)`) were applied to `mlogit(p1)`, which held
   `p1` inside [0.5, 0.731] without saying so; the fit ended "Boundary issue" with no covariance.  With
   two components the bounds are now on the probability.  `saem` no longer errors on a bounded proportion.
@@ -6136,30 +6118,6 @@
 
 ### Other
 
-- An omega block declaring one of its covariances at exactly `0` (for example
-  `eta.ka + eta.cl + eta.v ~ c(0.1, 0.01, 0.1, 0, 0.01, 0.1)`) no longer aborts
-  the fit with `theta has to have N elements`.  The block's cholesky factor is
-  dense, so that `0` cannot be held; it is now estimated from ~0, as a `0`
-  element of a NONMEM `$OMEGA BLOCK` is, and `$runInfo` names the random
-  effects involved.  The same applies to a correlated pair that is not adjacent
-  in eta order (`eta.a` with `eta.c`, `eta.b` between them), which used to be
-  refused as well.  The FOCEi family, `est="vae"` and the general-likelihood
-  inner driver all took the same route (#1079, rxode2#1365).  A covariance
-  declared at `0` in a two-eta block is unchanged: it leaves the two etas
-  uncorrelated, as it always has.
-- `foceiControl(warm="save")` now restarts the n1qn1 inner problem from the
-  curvature the subject's previous inner solve left, as it was always meant
-  to.  It reconstructed that Hessian from a buffer it had just zeroed, so
-  n1qn1 was handed an all-zero factorization and self-initialized on every
-  inner solve -- the option reused nothing since FOCEi was first imported
-  (#1043).  A single-eta model was additionally unseedable because the
-  one-by-one case multiplied the factorization back out as a zero matrix.
-  With `mceta` sampling the `eta=0` floor pass now gets that same seed rather
-  than self-initializing, so it stays the run `mceta=0` would have made.  The
-  previous self-initialized behavior is available as the new
-  `foceiControl(warm="none")`, and `warm="save"` reuse is reported in the fit's
-  `$nWarmSave`.
-
 - `nlmixr2()` names a model the way `rxode2()` does, through
   `rxode2::rxModelNameFromExpr()`: a symbol keeps its name, a call becomes its
   text or the name its `rxModelName()` method gives, and an anonymous model
@@ -9337,11 +9295,6 @@
 - The model to calculate the residuals more closely matches the model
   used for estimation to remove small rounding differences that may
   occur in the models.
-
-- Different types of additive and proportional errors can be used for
-  each endpoint using ` + combined1()` or `+ combined2()` otherwise it
-  takes the supplied `addProp` option to figure out which type of
-  combined model is run (by default `combined2()`)
 
 - Parameter history and printout now uses standard deviation for
   additive only components, matching the estimation of the components.
