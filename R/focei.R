@@ -3262,14 +3262,26 @@ attr(rxUiGet.foceiThetaS, "rstudio") <- emptyenv()
   .lag <- .s$..lagEta
   .eta <- sub("^.*_BY_(ETA_[0-9]+_)__$", "\\1", .grd[, "dfe"])
   .sn <- lapply(seq_along(.arEp), function(.i) paste0("rx_arSn_", .i, "_", seq_along(.eta), "_"))
+  .call <- attr(extraPred, "call")
+  .callTxt <- paste(.call)
+  if (length(.callTxt) == 1L) {
+    .callTxt <- rxode2::rxFromSE(.callTxt)
+  }
   .lines <- lapply(seq_along(.arEp), function(.i) {
     # (read from the model line: an older rxode2 keeps only the symbol of a variable that lag0() reads)
     .e <- paste0("^", sub("^rx_arEp_", "rx_arE_", .arEp[.i]), "=")
     .txt <- sub(.e, "", grep(.e, .s$..lhs, value = TRUE)[1])
+    if (length(.callTxt) == 1L) {
+      .txt <- gsub(.callTxt, "rx_arCall_", .txt, fixed = TRUE)
+    }
     .resid <- symengine::S(rxode2::rxToSE(.txt))
+    if (length(.callTxt) == 1L) {
+      # the call as the terms below find it
+      .resid <- symengine::subs(.resid, symengine::S("rx_arCall_"), .call)
+    }
     assign("rx_arResid_", .resid, envir = .s)
     .obs <- .s[[sub("^rx_arEp_", "rx_arO_", .arEp[.i])]]
-    .extra <- .rxFoceiLinCmtEventChain(.resid, attr(extraPred, "call"), attr(extraPred, "callExtra"))
+    .extra <- .rxFoceiLinCmtEventChain(.resid, .call, attr(extraPred, "callExtra"))
     vapply(
       seq_along(.eta),
       function(.n) {
