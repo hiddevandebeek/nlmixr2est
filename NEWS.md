@@ -41,6 +41,12 @@
 - `setCov(fit, "analytic")` on a fit with `maxInnerIterations = 0` gives the covariance at the held ETAs, as
   `covMethod = "analytic"` of the fit does; it gave the one for re-optimized ETAs.
 
+## `foceiLikLoad()` and fits
+
+- Calling `foceiLikLoad()` or `foceiLikUnload()` while a fit is running (for example from an `outerOpt`
+  function) is an error; it crashed R.  A fit replaces a system loaded before it, so `foceiLikRun()` after a fit
+  now stops and asks for a reload; it crashed R or evaluated the fit's problem.
+
 ## New features
 
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
