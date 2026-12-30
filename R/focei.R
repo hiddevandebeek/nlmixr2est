@@ -6094,7 +6094,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 37 (30-36: other open pull requests): extended mu-referencing expands inside exponents, so more
   ## thetas reuse an eta's sensitivity states.
   ## Version 33 (29-32: other open pull requests): the linCmt() carry reads a steady state's own part.
-  .cacheFormat <- 38L
+  ## Version 39 (30 in its pull request): the adjoint set-ups carry the blocks of their base states.
+  .cacheFormat <- 39L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
