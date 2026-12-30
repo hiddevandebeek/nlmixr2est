@@ -305,6 +305,10 @@
   the minimal second-order model and the call failed with status -4.  Register it with the new argument
   `hessian = TRUE` to get the exact outer Hessian; without it the error now says so.
 
+- The exact outer Hessian of a fit with held etas, and `covMethod = "analytic"` (also with `nAGQ > 1` or
+  inter-occasion variability), are now those of the objective at those etas too; before, they were those of the
+  mode-based objective.  Such a covariance is reported as conditional on the etas (#2510).
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
