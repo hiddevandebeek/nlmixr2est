@@ -6028,6 +6028,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 31: a bundle without the second-order model says why, and its reason covers the dosing modifiers.
   ## Version 36 (29-35: other open pull requests): an adjoint model is kept only for checked dosing modifiers,
   ## and the bundle gained stateLag and fdWhy.
+  ## Version 37 (30-36: other open pull requests): extended mu-referencing expands inside exponents, so more
+  ## thetas reuse an eta's sensitivity states.
   .cacheFormat <- 38L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
