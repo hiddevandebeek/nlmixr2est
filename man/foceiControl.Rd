@@ -564,7 +564,7 @@ with different values is an error.}
 \code{fast=TRUE} gradient writes each repeated sub-expression once, which
 shortens the set-up of large models; the gradient is the same to round-off.
 It needs an rxode2 whose \code{.rxSens()} has \code{share=}, and has no
-effect with \code{adjointGrad=TRUE} or for a \code{linCmt()} model.}
+effect for a \code{linCmt()} model.}
 
 \item{sensScale}{When \code{TRUE}, a sensitivity direction that follows from
 the others by a scale symmetry of the model is computed from them instead
