@@ -169,7 +169,7 @@
   if (.linCmtDoseUnusual(.d)) {
     return("unusual dose records")
   }
-  # the carry advances over a multiplied amount with the wrong covariates or f(), an older kernel over a replaced one too
+  # it advances over a multiplied amount with the wrong covariates or f(), an older kernel over a replaced one too
   if (any(.d$EVID == 6 | .d$EVID == 5 & !.rxFoceiLinCmtDoseDirs())) {
     return("replace or multiply records")
   }

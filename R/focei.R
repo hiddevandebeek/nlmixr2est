@@ -3259,14 +3259,12 @@ attr(rxUiGet.foceiThetaS, "rstudio") <- emptyenv()
   .phiBasic <- lapply(.arEp, function(.ep) {
     eval(parse(text = paste0("assign(\"rxArDmpVar\", with(.s, D(rx_pred_, ", .ep, ")), envir=.s)")))
   })
-  .lag <- .s$..lagEta
-  .eta <- sub("^.*_BY_(ETA_[0-9]+_)__$", "\\1", .grd[, "dfe"])
-  .sn <- lapply(seq_along(.arEp), function(.i) paste0("rx_arSn_", .i, "_", seq_along(.eta), "_"))
   .call <- attr(extraPred, "call")
   .callTxt <- paste(.call)
   if (length(.callTxt) == 1L) {
     .callTxt <- rxode2::rxFromSE(.callTxt)
   }
+  .sn <- lapply(seq_along(.arEp), function(.i) paste0("rx_arSn_", .i, "_", seq_len(nrow(.grd)), "_"))
   .lines <- lapply(seq_along(.arEp), function(.i) {
     # (read from the model line: an older rxode2 keeps only the symbol of a variable that lag0() reads)
     .e <- paste0("^", sub("^rx_arEp_", "rx_arE_", .arEp[.i]), "=")
@@ -3276,29 +3274,12 @@ attr(rxUiGet.foceiThetaS, "rstudio") <- emptyenv()
     }
     .resid <- symengine::S(rxode2::rxToSE(.txt))
     if (length(.callTxt) == 1L) {
-      # the call as the terms below find it
+      # the call as the linCmt() terms find it
       .resid <- symengine::subs(.resid, symengine::S("rx_arCall_"), .call)
     }
-    assign("rx_arResid_", .resid, envir = .s)
     .obs <- .s[[sub("^rx_arEp_", "rx_arO_", .arEp[.i])]]
-    .extra <- .rxFoceiLinCmtEventChain(.resid, .call, attr(extraPred, "callExtra"))
-    vapply(
-      seq_along(.eta),
-      function(.n) {
-        # (or chained through lagged calculated variables, #1176)
-        .d <- if (is.null(.lag)) {
-          eval(parse(text = gsub("rx_pred_", "rx_arResid_", .grd[.n, "calc"], fixed = TRUE)))
-        } else {
-          .lag$dfe(.resid, .eta[.n])
-        }
-        if (!is.null(.extra[[.eta[.n]]])) {
-          .d <- .d + .extra[[.eta[.n]]]
-        }
-        .o <- rxode2::rxFromSE(.obs)
-        paste0(.sn[[.i]][.n], "=", .foceiLagTxt(.lag, .d, .grd[.n, "dfe"]), "+(1-", .o, ")*lag0(", .sn[[.i]][.n], ",1)")
-      },
-      character(1)
-    )
+    .obs <- rxode2::rxFromSE(.obs)
+    paste0(.sn[[.i]], "=", .foceiEtaText(.s, .grd, .resid, extraPred), "+(1-", .obs, ")*lag0(", .sn[[.i]], ",1)")
   })
   assign("..arEtaSens", unlist(.lines), envir = .s)
   # phi contains lag0()/lag(), so its rxFromSE poisons later get()/[[ -- do it
@@ -3324,40 +3305,39 @@ attr(rxUiGet.foceiThetaS, "rstudio") <- emptyenv()
 #'   `character(0)` when the model has no `rx_pred_f_`
 #' @noRd
 #' @author Matthew L. Fidler
-.foceiPredFEtaSens <- function(.s, .grd, extraF = NULL) {
+.foceiPredFEtaSens <- function(.s, .grd, extraPred = NULL) {
   if (!.foceiCensLlikOn(.s)) {
     return(character(0))
   }
-  .nms <- character(nrow(.grd))
-  .txt <- character(nrow(.grd))
-  .lag <- .s$..lagEta
-  for (.n in seq_len(nrow(.grd))) {
-    .nms[.n] <- gsub("rx_pred_", "rx_pred_f_", .grd[.n, "dfe"], fixed = TRUE)
-    if (is.null(.lag)) {
-      .calc <- gsub("rx_pred_", "rx_pred_f_", .grd[.n, "calc"], fixed = TRUE)
-      .basic <- eval(parse(text = .calc))
-    } else {
-      .basic <- .lag$dfe(get("rx_pred_f_", envir = .s), sub("^.*_BY_(ETA_[0-9]+_)__$", "\\1", .nms[.n]))
-    }
-    .basic <- .foceiAddExtraF(.basic, extraF, .nms[.n])
-    .txt[.n] <- .foceiLagTxt(.lag, .basic, .nms[.n])
-  }
-  paste0(.nms, "=", .txt)
+  .nms <- gsub("rx_pred_", "rx_pred_f_", .grd[, "dfe"], fixed = TRUE)
+  paste0(.nms, "=", .foceiEtaText(.s, .grd, get("rx_pred_f_", envir = .s), extraPred))
 }
 
-#' Add the linCmt() alag()/f() correction to a d(rx_pred_f_)/d(eta) row
-#'
-#' @param basic symengine d(rx_pred_f_)/d(eta_n)
-#' @param extraF named list from `.rxFoceiLinCmtEventPredFExtra()`, or NULL
-#' @param nm the row's `rx__sens_rx_pred_f__BY_ETA_n___` name
-#' @return `basic` plus the eta's correction, if any
+#' Model text of the eta derivatives of an expression of the prediction
+#' @param .s symengine environment
+#' @param .grd `rxExpandFEta_()` grid (one row per eta)
+#' @param expr symengine expression
+#' @param extraPred `.rxFoceiLinCmtEventPredExtra()`, the `linCmt()` terms symengine does not see
+#' @return character, one per row of `.grd`
 #' @noRd
-.foceiAddExtraF <- function(basic, extraF, nm) {
-  if (is.null(extraF)) {
-    return(basic)
-  }
-  .e <- extraF[[sub("^.*_BY_(ETA_[0-9]+)___$", "\\1_", nm)]]
-  if (is.null(.e)) basic else basic + .e
+.foceiEtaText <- function(.s, .grd, expr, extraPred = NULL) {
+  .lag <- .s$..lagEta
+  .extra <- .rxFoceiLinCmtEventChain(expr, attr(extraPred, "call"), attr(extraPred, "callExtra"))
+  assign("rx_etaExpr_", expr, envir = .s)
+  vapply(
+    seq_len(nrow(.grd)),
+    function(.n) {
+      .eta <- sub("^.*_BY_(ETA_[0-9]+_)__$", "\\1", .grd[.n, "dfe"])
+      .d <- if (is.null(.lag)) {
+        eval(parse(text = gsub("rx_pred_", "rx_etaExpr_", .grd[.n, "calc"], fixed = TRUE)))
+      } else {
+        # chained through lagged calculated variables (#1176)
+        .lag$dfe(expr, .eta)
+      }
+      .foceiLagTxt(.lag, if (is.null(.extra[[.eta]])) .d else .d + .extra[[.eta]], .grd[.n, "dfe"])
+    },
+    character(1)
+  )
 }
 
 #' @export
@@ -3386,14 +3366,13 @@ rxUiGet.foceiHdEta <- function(x, ...) {
   # corrections emit; pure symengine, so before anything renders.
   .linCmtEtaVars <- paste0("ETA_", seq_len(.s$..maxEta), "_")
   .linCmtExtraPred <- .rxFoceiLinCmtEventPredExtra(x, .s, .linCmtEtaVars)
-  .linCmtExtraF <- .rxFoceiLinCmtEventPredFExtra(.s, .linCmtExtraPred)
   .arCorr <- NULL
   if (isTRUE(rxode2::rxHasAr(x[[1]]))) {
     .arCorr <- .rxFoceiArEtaCorrect(.s, .grd, .linCmtExtraPred)
   }
   # M2/M3/M4 censoring for a llik-forced endpoint (#992) needs the STRUCTURAL
   # d(f)/d(eta) as well; same pre-apply ordering as the AR(1) correction.
-  .s$..predFEtaSens <- .foceiPredFEtaSens(.s, .grd, .linCmtExtraF)
+  .s$..predFEtaSens <- .foceiPredFEtaSens(.s, .grd, .linCmtExtraPred)
   rxode2::rxProgress(dim(.grd)[1])
   # The bar is closed on any exit that did not stop it, without the abort's
   # own error, so the caller gets the error that ended the loop or the one
