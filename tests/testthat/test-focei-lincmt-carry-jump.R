@@ -146,11 +146,12 @@ test_that("a model with no jump channel emits no pin or trackers", {
   expect_false(grepl("rx_lcCarryA0_", txt, fixed = TRUE))
 })
 
-# exact, or NA for eta.lag alone where the kernel refuses: by direction it has no derivative for a dose whose landing
-# reads other covariates than its record (a fit solves such a model as ODEs, .linCmtDoseDirsWhy())
+# exact, or NA for both etas of the dose (eta.f and eta.lag) where the kernel refuses: by direction it has no
+# derivative for a dose whose landing reads other covariates than its record (a fit solves such a model as ODEs,
+# .linCmtDoseDirsWhy())
 .expectLagErr <- function(err, label) {
-  if (.rxFoceiLinCmtDoseDirs() && is.na(err[3])) {
-    err <- err[-3]
+  if (.rxFoceiLinCmtDoseDirs() && all(is.na(err[2:3]))) {
+    err <- err[1]
   }
   expect_false(anyNA(err), label = label)
   expect_lt(max(err), 1e-6, label = label)
