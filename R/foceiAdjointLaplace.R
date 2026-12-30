@@ -123,6 +123,10 @@ NULL
 #' @noRd
 .foceiLapSweepDecline <- function(x) {
   .why <- .foceiHessianSweepSolverWhy(rxode2::rxGetControl(x$ui, "rxControl", rxode2::rxControl()))
+  # (the table's adjoint gradient covers quadrature, the sweep does not)
+  if (is.null(.why) && as.integer(rxode2::rxGetControl(x$ui, "nAGQ", 1L)) > 1L) {
+    .why <- "adaptive quadrature (nAGQ > 1) is not covered"
+  }
   if (is.null(.why)) .foceiLapAdjDecline(x, skip = c("trustHessian", "etaPolish", "solver")) else .why
 }
 
