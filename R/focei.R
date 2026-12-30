@@ -3265,7 +3265,8 @@ attr(rxUiGet.foceiThetaS, "rstudio") <- emptyenv()
   .lines <- lapply(seq_along(.arEp), function(.i) {
     # (read from the model line: an older rxode2 keeps only the symbol of a variable that lag0() reads)
     .e <- paste0("^", sub("^rx_arEp_", "rx_arE_", .arEp[.i]), "=")
-    .resid <- symengine::S(rxode2::rxToSE(sub(.e, "", grep(.e, .s$..lhs, value = TRUE)[1])))
+    .txt <- sub(.e, "", grep(.e, .s$..lhs, value = TRUE)[1])
+    .resid <- symengine::S(rxode2::rxToSE(.txt))
     assign("rx_arResid_", .resid, envir = .s)
     .obs <- .s[[sub("^rx_arEp_", "rx_arO_", .arEp[.i])]]
     .extra <- .rxFoceiLinCmtEventChain(.resid, attr(extraPred, "call"), attr(extraPred, "callExtra"))
