@@ -880,6 +880,8 @@
   .log$w <- c(.log$w, grep("covariance|eta Hessian|eta finite differences", .fit2$runInfo, value = TRUE))
   .env2 <- .fit2$env
   if (length(.env2$.covFlat) > 0L) {
+    # (kept with the fit: this can be the exact recompute of a refit, whose own fit says it again)
+    assign(".covFlat", .env2$.covFlat, envir = if (is.environment(fit)) fit else fit$env)
     .foceiCovFlatWarn(.env2$.covFlat)
   }
   # The base-model re-fit rendered a correct parameter table (SEs computed from its
