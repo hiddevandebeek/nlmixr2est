@@ -259,8 +259,8 @@
   .slot <- any(.linCmtDoseSlotNames(.extra) %in% .varies)
   # past the kernel's number of directions the inner model reads one derivative for all doses
   .one <- mod != "f" || !isTRUE(attr(.extra, "dirs"))
-  # (an infusion by its rate that lasts over a change of such a parameter reads NA, and its subject takes differences)
-  if ((any(depends %in% .varies) && (.one || any(.inf | .ss))) || (.slot && (.one || any(.ss)))) {
+  # (an infusion that lasts over the change of a linCmt() parameter reads NA: its stop moves with f())
+  if ((any(depends %in% .varies) || .slot) && (.one || any(.inf | .ss))) {
     return("it changes within a subject, or a linCmt() parameter does")
   }
   NULL

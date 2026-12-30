@@ -622,9 +622,10 @@ test_that("a kernel with every dose derivative keeps linCmt(), except for the ro
     expect_false(.ode(.u, .d(.rate[[.p]], evid = 4)), info = .p)
     # a compartment turned off
     expect_true(.ode(.u, transform(.d(.rate[[.p]]), evid = c(1, 2, 0), cmt = c(1, -1, 1))), info = .p)
-    # a covariate that nothing of the linCmt() call reads does not matter; one of the clearance only f() can take
+    # a covariate that nothing of the linCmt() call reads does not matter; one of the clearance only f() of a bolus
+    # can take
     expect_false(.ode(.u, .d(.rate[[.p]], wt = .tv)), info = .p)
-    expect_equal(.ode(.ui(.p, "cl"), .d(.rate[[.p]], wt = .tv)), .p != "f", info = .p)
+    expect_true(.ode(.ui(.p, "cl"), .d(.rate[[.p]], wt = .tv)), info = .p)
     expect_false(.ode(.ui(.p, "cl"), .d(.rate[[.p]])), info = .p)
     expect_true(.ode(.ui(.p, "p"), .d(.rate[[.p]], wt = .tv)), info = .p)
   }
@@ -636,6 +637,7 @@ test_that("a kernel with every dose derivative keeps linCmt(), except for the ro
     expect_true(.ode(.u, .d(.rate[[.p]], 2), "laplace"), info = .p)
   }
   expect_false(.ode(.ui("f", "p"), .d(wt = .tv)))
+  expect_false(.ode(.ui("f", "cl"), .d(wt = .tv)))
   expect_true(.ode(.ui("f", "cl"), .d(ss = 1, wt = .tv)))
   for (.p in c("f", "alag")) {
     expect_false(.ode(.ui(.p), .d(ss = 1)))
@@ -838,6 +840,7 @@ test_that("an eta in a changing linCmt() parameter and in a dose parameter equal
   }
   .same("f(), bolus", .f, .rec())
   .same("f(), infusion by rate", .f, .rec(rate = 35))
+  .same("f() with an eta of its own, infusion by rate", "f(central) <- exp(-0.3 + eta.v)", .rec(rate = 35), "exp(tv)")
   .same("f(), multiply", .f, .rec(6, amt = 1.7))
   .same("f(), replace", .f, .rec(5))
   .same("f(), EVID 2", .f, .rec(2, amt = 0))
