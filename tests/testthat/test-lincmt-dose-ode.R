@@ -712,7 +712,13 @@ test_that("a reset, replace or multiply record beside an estimated f() or rate()
   )
   .d
 }
-.lcVaryModel <- function(cl, v = "exp(tv + eta.v)", dose = "", lin = TRUE) {
+.lcVaryModel <- function(
+  cl,
+  v = "exp(tv + eta.v)",
+  dose = "",
+  lin = TRUE,
+  ode = "d/dt(central) <- -cl / v * central"
+) {
   eval(parse(
     text = paste0(
       "function() {\n ini({ tcl <- -0.1; tv <- 2.3; tp <- 0.1; eta.cl ~ 0.1; eta.v ~ 0.05; add.sd <- 0.4 })\n",
@@ -723,7 +729,7 @@ test_that("a reset, replace or multiply record beside an estimated f() or rate()
       "\n ",
       dose,
       "\n ",
-      if (lin) "cp <- linCmt(cl, v)" else "d/dt(central) <- -cl / v * central\n cp <- central / v",
+      if (lin) "cp <- linCmt()" else paste0(ode, "\n cp <- central / v"),
       "\n cp ~ add(add.sd) })\n}"
     )
   ))
@@ -761,6 +767,8 @@ test_that("a linCmt() parameter an eta moves differently from record to record e
     # a function of the dose history, alone and beside a covariate the carry follows
     list(.num, "exp(tv + eta.v)", .d, FALSE),
     list(sub("eta.cl", "eta.cl + 0.75 * log(WT / 70)", .num, fixed = TRUE), "exp(tv + eta.v)", .tv, FALSE),
+    # the one name that rxode2 reads without parentheses too
+    list("exp(tcl + eta.cl) * (1 + 0.03 * tlast)", "exp(tv + eta.v)", .d, FALSE),
     # one eta in two parameters that change with a covariate: no carry pair
     list(
       "exp(tcl + 0.75 * log(WT / 70)) * exp(eta.cl)",
@@ -796,6 +804,73 @@ test_that("a linCmt() parameter an eta moves differently from record to record e
   expect_named(.linCmtDoseNoSens(.ui("exp(tcl) * (1 + 0.3 * (dosenum() > 1))"), "nlm", .d), "'tcl'")
   expect_null(.linCmtDoseNoSens(.ui("exp(tcl) * (1 + 0.3 * (DN > 1))"), "nlm", .d))
   expect_null(.linCmtDoseNoSens(.ui("exp(tcl) * (1 + 0.3 * (dosenum() > 1))"), "bobyqa", .d))
+})
+
+test_that("an eta in a changing linCmt() parameter and in a dose parameter equals the ODE model", {
+  skip_on_cran()
+  .cl <- "exp(tcl + eta.cl + 0.75 * log(WT / 70))"
+  .f <- "f(central) <- exp(-0.3 + eta.cl)"
+  .fw <- "f(central) <- expit(0.3 + eta.cl + 0.02 * (WT - 70))"
+  .ka <- "exp(tv + eta.v); ka <- 0.9"
+  .oral <- "d/dt(depot) <- -ka * depot\n d/dt(central) <- ka * depot - cl / v * central"
+  .two <- "f(depot) <- exp(-0.3 + eta.cl)\n f(central) <- exp(-0.1 + eta.v)"
+  .rec <- function(evid = 1, rate = 0, amt = 80, cmt = c("central", "central")) {
+    .d <- .lcVaryData(wt = TRUE)
+    .d$CMT <- "central"
+    .d$RATE <- 0
+    .d$RATE[.d$EVID == 1] <- rate
+    .d$CMT[.d$TIME == 0] <- cmt[1]
+    .w <- .d$TIME == 12
+    .d$CMT[.w] <- cmt[2]
+    .d$EVID[.w] <- evid
+    .d$AMT[.w] <- amt
+    if (evid != 1) {
+      .d$RATE[.w] <- 0
+    }
+    .d
+  }
+  .same <- function(name, dose, d, v = "exp(tv + eta.v)", ode = "d/dt(central) <- -cl / v * central", cl = .cl) {
+    .l <- .lcVaryFit(.lcVaryModel(cl, v, dose), d)
+    .o <- .lcVaryFit(.lcVaryModel(cl, v, dose, FALSE, ode), d)
+    expect_equal(.l$objf, .o$objf, tolerance = 1e-6, info = name)
+    expect_equal(as.matrix(.l$eta[, -1]), as.matrix(.o$eta[, -1]), tolerance = 1e-4, info = name)
+    expect_gt(max(abs(.o$eta$eta.cl)), 0.01, label = name)
+  }
+  .same("f(), bolus", .f, .rec())
+  .same("f(), infusion by rate", .f, .rec(rate = 35))
+  .same("f(), multiply", .f, .rec(6, amt = 1.7))
+  .same("f(), replace", .f, .rec(5))
+  .same("f(), EVID 2", .f, .rec(2, amt = 0))
+  .same("f() of a covariate, multiply", .fw, .rec(6, amt = 1.7))
+  .same("f() on two compartments", .two, .rec(cmt = c("depot", "central")), .ka, .oral)
+  .same("f() on two compartments, doses into one", .two, .rec(cmt = c("depot", "depot")), .ka, .oral)
+  .same("an initial amount", "central(0) <- exp(3 + eta.cl)", .rec())
+  # the carry alone beside a replaced and a multiplied amount
+  .same("no dose parameter, replace", "", .rec(5))
+  .same("no dose parameter, multiply", "", .rec(6, amt = 1.7))
+})
+
+test_that("an eta with a fixed variance in a dose parameter keeps the analytic gradient of `fast = TRUE`", {
+  .ui <- suppressMessages(rxode2::rxode2(.lcVaryModel("exp(tcl + eta.cl)", "exp(tv)", "rate(central) <- exp(3.4 + eta.v)")))
+  .ui <- suppressMessages(rxode2::ini(.ui, eta.v = fix(0.05)))
+  .d <- .lcVaryData()
+  .d$RATE <- -.d$EVID
+  expect_named(.linCmtDoseNoSens(.ui, "foceif", .d, list(fast = TRUE)), "rate")
+})
+
+test_that("the Newton step of saem follows a linCmt() parameter that changes within a subject", {
+  skip_on_cran()
+  .m <- function(lin) .lcVaryModel("exp(tcl) * (WT / 70)^0.75", "exp(tv + eta.v)", lin = lin)
+  .fit <- function(lin, data) {
+    suppressMessages(suppressWarnings(nlmixr2(
+      .m(lin),
+      data,
+      "saem",
+      saemControl(print = 0L, seed = 99, nBurn = 30L, nEm = 20L, calcTables = FALSE, covMethod = "")
+    )))$theta
+  }
+  .d <- .lcVaryData(wt = TRUE)
+  expect_equal(.fit(TRUE, .d), .fit(FALSE, .d), tolerance = 1e-4)
 })
 
 test_that("time and dose-history functions in a dose parameter or beside one need the ODEs", {
