@@ -3263,8 +3263,10 @@ attr(rxUiGet.foceiThetaS, "rstudio") <- emptyenv()
   .eta <- sub("^.*_BY_(ETA_[0-9]+_)__$", "\\1", .grd[, "dfe"])
   .sn <- lapply(seq_along(.arEp), function(.i) paste0("rx_arSn_", .i, "_", seq_along(.eta), "_"))
   .lines <- lapply(seq_along(.arEp), function(.i) {
-    .e <- sub("^rx_arEp_", "rx_arE_", .arEp[.i])
-    .resid <- .s[[.e]]
+    # (read from the model line: an older rxode2 keeps only the symbol of a variable that lag0() reads)
+    .e <- paste0("^", sub("^rx_arEp_", "rx_arE_", .arEp[.i]), "=")
+    .resid <- symengine::S(rxode2::rxToSE(sub(.e, "", grep(.e, .s$..lhs, value = TRUE)[1])))
+    assign("rx_arResid_", .resid, envir = .s)
     .obs <- .s[[sub("^rx_arEp_", "rx_arO_", .arEp[.i])]]
     .extra <- .rxFoceiLinCmtEventChain(.resid, attr(extraPred, "call"), attr(extraPred, "callExtra"))
     vapply(
@@ -3272,7 +3274,7 @@ attr(rxUiGet.foceiThetaS, "rstudio") <- emptyenv()
       function(.n) {
         # (or chained through lagged calculated variables, #1176)
         .d <- if (is.null(.lag)) {
-          eval(parse(text = gsub("rx_pred_", .e, .grd[.n, "calc"], fixed = TRUE)))
+          eval(parse(text = gsub("rx_pred_", "rx_arResid_", .grd[.n, "calc"], fixed = TRUE)))
         } else {
           .lag$dfe(.resid, .eta[.n])
         }
@@ -8376,7 +8378,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     if (is.null(.pairs) || nrow(.pairs) == 0L) {
       return(invisible(NULL))
     }
-    .why <- .linCmtCarryDataWhy(.pairs, .rd)
+    .why <- .linCmtCarryDataWhy(ui, .pairs, .rd)
     if (!is.null(.why)) {
       rxode2::rxAssignControlValue(ui, "linCmtSensCarry", "none")
       warning(.why, ": linCmt() carry gradient off for this fit", call. = FALSE)
