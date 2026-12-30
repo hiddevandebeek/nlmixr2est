@@ -52,7 +52,7 @@ nmTest({
   )
 
   test_that("a data column that the model assigns again starts from the data (rxode2#3212)", {
-    skip_if_not(exists(".rxInputAliasUi", envir = asNamespace("rxode2"), inherits = FALSE))
+    skip_if_not(exists(".rxDeclareInputs", envir = asNamespace("rxode2"), inherits = FALSE))
     for (.est in names(.control)) {
       for (.n in names(.models)) {
         .m <- .models[[.n]]
@@ -64,10 +64,10 @@ nmTest({
         )
       }
     }
-    .ui <- .preProcessInputAlias(rxode2::rxode2(.mk(.models$cap[[1]], "WT")), "focei", nlmixr2data::theo_sd, NULL)$ui
+    .ui <- .preProcessDeclareInputs(rxode2::rxode2(.mk(.models$cap[[1]], "WT")), "focei", nlmixr2data::theo_sd, NULL)$ui
     expect_equal(.ui$covariates, "WT")
     # no such column: the model is not changed
     .ui <- rxode2::rxode2(.mk("", "WT"))
-    expect_identical(.preProcessInputAlias(.ui, "focei", nlmixr2data::theo_sd, NULL)$ui, .ui)
+    expect_identical(.preProcessDeclareInputs(.ui, "focei", nlmixr2data::theo_sd, NULL)$ui, .ui)
   })
 })
