@@ -858,6 +858,21 @@ test_that("an eta with a fixed variance in a dose parameter keeps the analytic g
   expect_named(.linCmtDoseNoSens(.ui, "foceif", .d, list(fast = TRUE)), "rate")
 })
 
+test_that("the Newton step of saem follows a linCmt() parameter that changes within a subject", {
+  skip_on_cran()
+  .m <- function(lin) .lcVaryModel("exp(tcl) * (WT / 70)^0.75", "exp(tv + eta.v)", lin = lin)
+  .fit <- function(lin, data) {
+    suppressMessages(suppressWarnings(nlmixr2(
+      .m(lin),
+      data,
+      "saem",
+      saemControl(print = 0L, seed = 99, nBurn = 30L, nEm = 20L, calcTables = FALSE, covMethod = "")
+    )))$theta
+  }
+  .d <- .lcVaryData(wt = TRUE)
+  expect_equal(.fit(TRUE, .d), .fit(FALSE, .d), tolerance = 1e-4)
+})
+
 test_that("time and dose-history functions in a dose parameter or beside one need the ODEs", {
   .d <- .lcVaryData()
   .ui <- function(cl, dose) suppressMessages(rxode2::rxode2(.lcVaryModel(cl, "exp(tv)", dose)))
