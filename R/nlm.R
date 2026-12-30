@@ -1022,6 +1022,9 @@ attr(rxUiGet.nlmHdTheta, "rstudio") <- emptyenv()
     }
     # matExp-native sensitivities (#860): see focei.R's .rxFinalizeInner()
     .lhs <- .rxDropMatExpNativeLhs(.lhs, .s)
+    # these lines precede the ODEs and rx_pred_, which read a covariate's own
+    # value, so a line that redefines the covariate is left out
+    .lhs <- .lhs[!(sub("=.*$", "", .lhs) %in% .s$..mv$params)]
   }
   .sens <- .s$..sens
   if (is.null(.sens)) {
