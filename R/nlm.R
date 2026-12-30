@@ -905,6 +905,16 @@ attr(rxUiGet.nlmHdTheta, "rstudio") <- emptyenv()
   # wholesale; everything else is byte-identical (foceiLinCmtCarryTheta.R)
   .thetaVars <- paste0("THETA_", seq_len(.s$..maxTheta), "_")
   .carry <- .rxCarryThetaPairsForBuild(x, .s, .thetaVars)
+  if (!is.null(.carry) && isTRUE(rxode2::rxGetControl(x[[1]], "linCmtSsFd", FALSE))) {
+    # the carry cannot follow the data's steady-state records: .nlmFamilyEnv()
+    # finite-differences the thetas
+    .carry <- NULL
+    .s$..linCmtSsFd <- TRUE
+    warning(
+      "steady-state rows need a newer rxode2 or rxode2lincmt for linCmt() sensitivities: finite differences used",
+      call. = FALSE
+    )
+  }
   .ret <- apply(.grd, 1, .nlmFamilyHdThetaLine, .s = .s, .carry = .carry, .predMinusDv = .predMinusDv, .zero = .zero)
   .s$..lagSens <- NULL
   if (length(.foceiLagDefs(.s)) > 0L) {
@@ -1153,8 +1163,9 @@ attr(rxUiGet.nlmEnv, "rstudio") <- emptyenv()
     role = paste0("rx", .nlmFamilySpec(type)$role)
   )
   ## A lagged calculated variable the analytic sensitivities cannot follow
-  ## (.nlmFamilyLagFd()): finite-difference every theta
-  if (length(.foceiLagDefs(.s)) > 0L && .nlmFamilyLagFd(.s)) {
+  ## (.nlmFamilyLagFd()), or steady-state records its linCmt() carry cannot:
+  ## finite-difference every theta
+  if (isTRUE(.s$..linCmtSsFd) || (length(.foceiLagDefs(.s)) > 0L && .nlmFamilyLagFd(.s))) {
     .s$.eventTheta[] <- 1L
   }
   .s
@@ -1312,6 +1323,7 @@ nlmObjectiveSetup <- function(
     .ctl$scaleType <- 5L
     .ctl$normType <- 6L
   }
+  .nlmFamilyLinCmtSs(.ui, data)
   .ret <- new.env(parent = emptyenv())
   .foceiPreProcessData(data, .ret, .ui, .ctl$rxControl)
   .p <- setNames(.ui$nlmParIni, .ui$nlmParName)
