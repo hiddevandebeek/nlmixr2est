@@ -459,7 +459,10 @@ test_that("laplace with an iterated steady state and a changing weight: the ODE 
   expect_equal(fit[[1]]$objf, fit[[2]]$objf, tolerance = 1e-4)
   # the exact Hessian was asked for and could not be used: the fit stayed fast and says so
   expect_true(fit[[1]]$foceiControl$fast)
-  expect_match(paste(fit[[1]]$runInfo, collapse = "\n"), "exact eta Hessian not finite for 4 subjects")
+  # (nlmixr2/rxode2lincmt#107 follows such a steady state: the exact Hessian is used)
+  .follows <- exists(".linCmtCapabilities", envir = asNamespace("rxode2lincmt"), inherits = FALSE)
+  .said <- any(grepl("exact eta Hessian not finite for 4 subjects", unlist(fit[[1]]$runInfo)))
+  expect_identical(.said, !.follows)
 })
 
 test_that("with the carry, a Hessian that is not finite for another reason is not replaced", {
