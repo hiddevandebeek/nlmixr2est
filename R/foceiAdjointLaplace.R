@@ -577,15 +577,14 @@ NULL
       ))
     }
   }
-  # what the engine's pair rows get wrong (an event time that moves with a parameter, a lag or a modeled rate or
-  # duration with additional or steady-state doses) is declined here as it is for the adjoint expansion
-  for (.row in c("mtime", "lagSs", "lagAddl", "rateDur")) {
-    .why <- .foceiAdjointTable$text[[.row]](
-      list(dose = .foceiUnbracket(.dose), facts = split$facts, mtime = as.character(s$..mtime))
-    )
-    if (!is.null(.why)) {
-      return(.foceiAnalyticNote(.why))
-    }
+  # an event time that moves with a parameter is declined here as it is for the adjoint expansion; so is a lag or a
+  # modeled rate or duration with an rxode2 whose engine has no one rule for every dosing record
+  .why <- .foceiAdjointTable$text$mtime(list(facts = split$facts, mtime = as.character(s$..mtime)))
+  if (is.null(.why) && !.foceiAdjointTanJump() && any(grepl("^\\s*(alag|lag|rate|dur)\\(", .dose))) {
+    .why <- "a lag or a modeled rate or duration needs an rxode2 with one jump rule for every dosing record"
+  }
+  if (!is.null(.why)) {
+    return(.foceiAnalyticNote(.why))
   }
   .sens <- function(.x, ...) paste0("rx__sens_", .x, "_BY_", paste(c(...), collapse = "_BY_"), "__")
   .sg <- paste0("rx_sg_", .st)
