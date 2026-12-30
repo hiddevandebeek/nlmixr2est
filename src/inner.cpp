@@ -290,6 +290,7 @@ extern "C" {
   nmAdjJac2Set_t nmAdjJac2Set = NULL;
   nmAdjPairSet_t nmAdjPairSet = NULL;
   nmAdjXComb_t nmAdjXComb = NULL;
+  nmAdjKeepCtl_t nmAdjKeepCtl = NULL;
   nmAdjSeedKSet_t nmAdjSeedKSet = NULL;
   nmAdjCheckSet_t nmAdjCheckSet = NULL;
   nmAdjCheckStat_t nmAdjCheckStat = NULL;
@@ -333,6 +334,7 @@ extern "C" {
     {"adjCheckSet", 138, "rxode2AdjCheckSet", (DL_FUNC *) &nmAdjCheckSet},
     {"adjCheckStat", 139, "rxode2AdjCheckStat", (DL_FUNC *) &nmAdjCheckStat},
     {"adjXComb", nmSlotAdjXComb, "rxode2AdjXComb", (DL_FUNC *) &nmAdjXComb},
+    {"adjKeepCtl", nmSlotAdjKeepCtl, "rxode2AdjKeepCtl", (DL_FUNC *) &nmAdjKeepCtl},
     // remove with test-dependency-workarounds.R's slot-146 block
     {"peerSolvable", 146, "rxPeerSolvable", (DL_FUNC *) &nmPeerSolvable},
     // remove with test-dependency-workarounds.R's slot-147 block
@@ -3656,6 +3658,38 @@ static inline int likInner0ScopedRetry(rx_solving_options *op, rx_solving_option
                            foceiRetryOpts(odeRelaxInd), hk);
 }
 
+// adjKeepLast: the inner solves of an adjointGrad fit keep their forward record (rxode2AdjKeepCtl), one slot per
+// subject, for the gradient's solve to replay.  rxode2 replays it only for a solve with the same parameters (thetas and
+// etas) and tolerances, and once
+struct AdjKeepLast {
+  bool on = false;
+  std::vector<double> lastEta;  // per subject: the eta of its last inner solve of this objective
+  std::vector<int> nSolve;      // per subject: its inner solves so far in this objective (empty: nothing is kept)
+  double stepTol = 1e-3;        // a solve is kept when it moves the etas less than this from the last one
+  int nKept = 0, nReplay = 0;   // records kept at the end of an objective, and replayed by a gradient
+};
+static AdjKeepLast _akl;
+// the stash flag of this thread's inner solve
+struct AdjKeepStashScope {
+  bool on;
+  explicit AdjKeepStashScope(bool on_) : on(on_) { if (on) nmAdjKeepCtl(2, 1, NULL); }
+  ~AdjKeepStashScope() { if (on) nmAdjKeepCtl(2, 0, NULL); }
+};
+// Only a solve that makes a small move from the subject's last one is kept: the final solve of an inner problem is a
+// polishing step (its move is ~1e-4 where the others are ~1e-2); the first solve of an objective is never kept
+static inline bool adjKeepWant(int id, const double *eta) {
+  if (!_akl.on || id < 0 || id >= (int)_akl.nSolve.size() || _akl.nSolve[(size_t)id] == 0) return false;
+  double st = 0.0;
+  for (int j = 0; j < op_focei.neta; ++j)
+    st = std::max(st, fabs(eta[j] - _akl.lastEta[(size_t)id * (size_t)op_focei.neta + j]));
+  return st < _akl.stepTol;
+}
+static void adjKeepNote(int id, const double *eta) {
+  if (!_akl.on || id < 0 || id >= (int)_akl.nSolve.size()) return;
+  _akl.nSolve[(size_t)id]++;
+  std::copy(eta, eta + op_focei.neta, _akl.lastEta.begin() + (size_t)id * (size_t)op_focei.neta);
+}
+
 // The inner-model solve.  A trial point's retry must not loosen the tolerances
 // the rest of the fit solves at (#1940), so it is scoped to the subject.
 static inline int likInner0InnerSolve(rx_solving_options *op, rx_solving_options_ind *ind,
@@ -3834,7 +3868,11 @@ double likInner0(double *eta, int id) {
       _likDensityOnlyN.fetch_add(1, std::memory_order_relaxed);
     } else if (fInd->doFD == 0) {
       neqGuard.reset(new OdeSwapScope(odeSlotInner, ind, op));
-      j = likInner0InnerSolve(op, ind, fInd, _rxId);
+      {
+        AdjKeepStashScope stashOn(adjKeepWant(_rxId, eta));
+        j = likInner0InnerSolve(op, ind, fInd, _rxId);
+      }
+      adjKeepNote(_rxId, eta);
     } else {
       // Inner sensitivity solve failed; fall back to perturbing the simpler
       // prediction model, keeping the neq override alive through likInner0's
@@ -8171,7 +8209,21 @@ static void innerOptOmegaRefresh() {
   if (trust) op_focei.omega = m.omega;
 }
 
+static void adjKeepBegin();
+static void adjKeepEnd();
+static void adjKeepRelease();
+// no kept record survives the outer optimizer (over when the final objective starts) or the fit
+struct AdjKeepReleaseScope {
+  AdjKeepReleaseScope() { adjKeepRelease(); }
+  ~AdjKeepReleaseScope() { adjKeepRelease(); }
+};
+struct AdjKeepScope {
+  AdjKeepScope() { adjKeepBegin(); }
+  ~AdjKeepScope() { adjKeepEnd(); }
+};
+
 void innerOpt() {
+  AdjKeepScope adjKeep;
   _foceiLik0Theta.clear();
   rx = getRxSolve_();
   lhsStoreFoceiEnsure(rx);
@@ -14209,6 +14261,7 @@ static double foceiEbeRestart(double *x, double fmin, const std::vector<double> 
 }
 
 void foceiOuterFinal(double *x, Environment e){
+  AdjKeepReleaseScope adjKeepFree;
   // reset the optimal step size to have reproducible likelihoods with
   // generalized log-likelihood focei
   std::fill_n(op_focei.getahh, op_focei.gEtaGTransN, 0.0);
@@ -14955,6 +15008,7 @@ Environment foceiOuter(Environment e){
   op_focei.nOuterFdInd=0;
   op_focei.nOuterFdFitTol=0;
   op_focei.nAdjSeeded=0;
+  _akl.nKept = 0; _akl.nReplay = 0;
   op_focei.nAdjSolve=0;
   op_focei.nShareGrad=0; op_focei.nShareHess=0;
   op_focei.nAdjBlock=0;
@@ -18328,6 +18382,7 @@ static void adjChkWarnCost() {
 // the adjoint route's counters: subjects seeded, and rxode2's reversal check
 static void foceiFinalizeAdjCounts(Environment e) {
   e["nAdjSeeded"] = IntegerVector::create(op_focei.nAdjSeeded);
+  e["nAdjKeep"] = IntegerVector::create(_["kept"] = _akl.nKept, _["replayed"] = _akl.nReplay);
   e["nAdjSolve"] = IntegerVector::create(op_focei.nAdjSolve);
   e["nShareGrad"] = IntegerVector::create(op_focei.nShareGrad);
   e["nShareHess"] = IntegerVector::create(op_focei.nShareHess);
@@ -20339,6 +20394,7 @@ static void foceiWarnEtaSlopes() {
 //[[Rcpp::export]]
 Environment foceiFitCpp_(Environment e){
   FoceiFitRunning fitRunning;
+  AdjKeepReleaseScope adjKeepFree;   // (also when the fit stops with an error)
   focei_wall_clock::time_point wallT0 = focei_wall_clock::now();
   _foceiProgInPlace = nmProgressInPlace();
   _etaPolish = 0;
@@ -20352,8 +20408,9 @@ Environment foceiFitCpp_(Environment e){
       _etaPolish = m == "newton" ? 1 : m == "newton1" ? 2 : 0;
     }
   }
-  // no analytic-gradient setup (and so no in-inner eta polish) carried over from another fit
-  if (_etaPolish != 0) _gradPooled.clear();
+  // no analytic-gradient setup carried over from another fit (the in-inner eta polish and the kept inner records
+  // would read it before this fit loads its own)
+  _gradPooled.clear();
   struct EtaPolishScope {
     ~EtaPolishScope() { etaPolishReset(); }
   } _etaPolishScope;
@@ -26596,6 +26653,98 @@ static int adjCb(int cSub, int pass, int nPrev, const double *grad, const double
     return adjCb0(cSub, pass, nPrev, grad, nobs, nBase, np, outSeed, X);
   });
 }
+// the seed callback the inner solves are registered with: only the forward record depends on the registration (its
+// passes, the pair tangents); no sweep runs there
+static int adjKeepCbNone(int, int, int, const double *, const double *, const double *, int, const double *,
+                         const double *, int, int, int, double *, double *, int *, void *) { return 1; }
+static bool adjKeepOptionOff() {
+  SEXP o = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepLast"));   // (unset: on)
+  return TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 0;
+}
+// one compiled model serves the inner solves and the adjoint
+static bool adjKeepOneModel() {
+  return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
+    rxInner.calc_lhs == rxVaeOuter.calc_lhs;
+}
+// is the fit of the kind whose inner solves can keep their forward record for the gradient's solve: the adjoint
+// route on liblsodaadj, one model serving both, options(nlmixr2est.adjKeepLast) not FALSE
+static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
+  if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
+  // only the outer optimizer asks for gradients: not the final objective, nor the covariance step
+  if (!op_foceiUseAnalyticGrad || _finalObfCalc || _covStage >= 0) return false;
+  if (!G.ok || !G.adjOn || G.adjSweepOnly || G.isLL || G.adjMethod != 202) return false;
+  // (the kept arrays are sized from the setup and filled with the fit's etas)
+  if (G.neta <= 0 || G.neta != op_focei.neta || op_focei.covFdDirect) return false;
+  return adjKeepOneModel();
+}
+// Output seeds, no pair rows; with the blocks of the base states (hess = 3) the engine sweeps adjoints of the states
+// alone (an engine with that sweep has rxode2AdjXComb; an older one takes the seeds alone)
+static bool adjPairSetBlocks(const FoceiGradPooledSetup &G) {
+  if (G.adjBlk.empty() || nmAdjXComb == NULL) {
+    nmAdjPairSet(NULL, NULL, NULL, 0, G.adjNbase, G.adjNbase, 0, G.adjNout, 2);
+    return false;
+  }
+  nmAdjPairSet(G.adjBlk.data(), NULL, NULL, (int)(G.adjBlk.size() / (size_t)G.adjNbase), G.adjNbase, G.adjNbase, 0,
+               G.adjNout, 3);
+  return true;
+}
+// the engine's registrations of a seeded solve (true: with the blocks), and their end
+static bool adjRegister(const FoceiGradPooledSetup &G, nmAdjSeedKFn_t cb, void *ctx) {
+  nmAdjSeedKSet(cb, ctx, G.neta + 1);
+  nmAdjJacSet(G.adjJacFn, G.adjJacN, (int)G.adjJacRow.size(), G.adjJacRow.data(), G.adjJacCol.data());
+  nmAdjJac2Set(G.adjJacVal.data(), (int)G.adjH2.size() / 4, G.adjH2.data(), G.adjH2Dim[0], G.adjH2Dim[1],
+               G.adjH2Dim[2], 0);
+  return adjPairSetBlocks(G);
+}
+static void adjUnregister() {
+  nmAdjSeedKSet(NULL, NULL, 0);
+  nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
+  nmAdjJacSet(NULL, 0, 0, NULL, NULL);
+  if (nmAdjCheckSet != NULL) nmAdjCheckSet(NULL, NULL, 0, 0);
+}
+// forgets the kept records and frees rxode2's slots
+static void adjKeepRelease() {
+  _akl.nSolve.clear();
+  if (nmAdjKeepCtl != NULL) nmAdjKeepCtl(0, 0, NULL);
+}
+// options(nlmixr2est.adjKeepLast): this objective's inner solves keep their forward record for the gradient
+static void adjKeepBegin() {
+  _akl.on = false;
+  const FoceiGradPooledSetup &G = _gradPooled;
+  int lay[ODESWAP_ADJ_LAY_N];
+  if (!adjKeepEligible(G) || !odeSwapAdjLay(odeSlotOuter, G.adjMethod, lay)) {
+    adjKeepRelease();
+    return;
+  }
+  rx = getRxSolve_();
+  const int nsub = (int)getRxNsub(rx);
+  _akl.lastEta.assign((size_t)nsub * (size_t)G.neta, 0.0);
+  _akl.nSolve.assign((size_t)nsub, 0);
+  SEXP st = Rf_GetOption1(Rf_install("nlmixr2est.adjKeepStep"));
+  _akl.stepTol = TYPEOF(st) == REALSXP && Rf_length(st) == 1 ? REAL(st)[0] : 1e-3;
+  nmAdjKeepCtl(0, nsub, NULL);   // (nothing kept by an earlier objective or fit may be replayed)
+  nmAdjKeepCtl(1, 0, lay);
+  adjRegister(G, adjKeepCbNone, NULL);   // (the record has the form the gradient's solve asks for)
+  _akl.on = true;
+}
+static void adjKeepEnd() {
+  if (!_akl.on) return;
+  _akl.on = false;
+  nmAdjKeepCtl(1, 0, NULL);
+  adjUnregister();
+  for (size_t i = 0; i < _akl.nSolve.size(); ++i) _akl.nKept += nmAdjKeepCtl(5, (int)i, NULL);
+}
+// the solve at the modes may replay every subject's kept record
+static void adjKeepAllow(const AdjMode &mode) {
+  const int one = 1;
+  if (mode.kind != adjEta) return;
+  for (size_t i = 0; i < _akl.nSolve.size(); ++i) nmAdjKeepCtl(3, (int)i, &one);
+}
+// the subjects whose kept record the solve took
+static void adjKeepCount(const AdjMode &mode) {
+  if (mode.kind != adjEta) return;
+  for (size_t i = 0; i < _akl.nSolve.size(); ++i) _akl.nReplay += nmAdjKeepCtl(7, (int)i, NULL);
+}
 // A refused subject is left flagged (Es.ok false): the caller serves it like a subject whose solve failed.
 static void adjFlagRefused(const std::vector<int> &ok, std::vector<VaeOuterE> &Es) {
   int refused = 0;
@@ -26610,17 +26759,6 @@ static void adjFlagRefused(const std::vector<int> &ok, std::vector<VaeOuterE> &E
 // (theta, ebes) with the user's solver, and between each forward solve and its backward sweep adjCb, which reads
 // the outputs, hands the engine its seed sets and takes the quadratures of every set.
 // 0, or the decline site (a subject rxode2 refused is counted in adjRefusedSubjects).
-// Output seeds, no pair rows; with the blocks of the base states (hess = 3) the engine sweeps adjoints of the states
-// alone (an engine with that sweep has rxode2AdjXComb; an older one takes the seeds alone)
-static void adjPairSetBlocks(const FoceiGradPooledSetup &G) {
-  if (G.adjBlk.empty() || nmAdjXComb == NULL) {
-    nmAdjPairSet(NULL, NULL, NULL, 0, G.adjNbase, G.adjNbase, 0, G.adjNout, 2);
-    return;
-  }
-  nmAdjPairSet(G.adjBlk.data(), NULL, NULL, (int)(G.adjBlk.size() / (size_t)G.adjNbase), G.adjNbase, G.adjNbase, 0,
-               G.adjNout, 3);
-  op_focei.nAdjBlock++;
-}
 static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &ebes,
                     const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                     std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, const AdjMode &mode) {
@@ -26630,36 +26768,28 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   std::vector<char> pre((size_t)nsub, 0);
   std::vector<int> ok((size_t)nsub, 0);
   AdjCtx X{&G, &ebes, &Oi, op, &Es, &pre, &S, &ok, mode};
-  struct Reg {   // the engine's registrations, cleared at scope exit
-    ~Reg() {
-      nmAdjSeedKSet(NULL, NULL, 0);
-      nmAdjPairSet(NULL, NULL, NULL, 0, 0, 0, 0, 0, 0);
-      nmAdjJacSet(NULL, 0, 0, NULL, NULL);
-      if (nmAdjCheckSet != NULL) nmAdjCheckSet(NULL, NULL, 0, 0);
-    }
-  } reg;
+  struct Reg { ~Reg() { adjUnregister(); } } reg;   // the engine's registrations, cleared at scope exit
   arma::mat W;   // adjLap: the weights of the contracted model, private parameters of each subject's solve
   if (mode.kind == adjLap && mode.lapW == nullptr && !lapWeights(G, thVals, ebes, Oi, nsub, neta, S, W)) return 40;
   const arma::mat *priv = mode.kind != adjLap ? nullptr : (mode.lapW != nullptr ? mode.lapW : &W);
-  nmAdjSeedKSet(adjCb, &X, neta + 1);
-  nmAdjJacSet(G.adjJacFn, G.adjJacN, (int)G.adjJacRow.size(), G.adjJacRow.data(), G.adjJacCol.data());
-  nmAdjJac2Set(G.adjJacVal.data(), (int)G.adjH2.size() / 4, G.adjH2.data(), G.adjH2Dim[0], G.adjH2Dim[1],
-               G.adjH2Dim[2], 0);
-  adjPairSetBlocks(G);
+  if (adjRegister(G, adjCb, &X)) op_focei.nAdjBlock++;
   OdeSwapAdjScope lay(odeSlotOuter, op, G.adjMethod);
   if (!lay.on()) return 34;
   // rxode2's check of the reversal: with the tangent map a subject that needs it is verified (else it comes back
   // refused)
   const bool chkOn = nmAdjCheckSet != NULL && nmAdjCheckStat != NULL && !G.adjChkTan.empty();
   if (chkOn) nmAdjCheckSet(G.adjChkTan.data(), G.adjChkPar.data(), (int)G.adjChkPar.size(), G.adjNbase);
+  adjKeepAllow(mode);
   if (chkOn) {
     OuterTolTightScope tightOn(op_focei.adjTolTight[mode.kind == adjPop ? 1 : 0], nsub);
     const double fMin = adjChkMinFactor();
     op_focei.nAdjChkSolve += nsub;
     adjChkFirstFill(G, thVals, ebes, cores, op, nsub, neta, Es, pre, fMin, tightOn.tight, priv);
+    adjKeepCount(mode);
     adjChkLadder(G, thVals, ebes, cores, op, nsub, neta, Es, S, pre, ok, fMin, tightOn.tight, priv);
   } else {
     outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, ebes, G, cores, op, nsub, neta, Es, -1, &pre, nullptr, priv);
+    adjKeepCount(mode);
   }
   adjFlagRefused(ok, Es);
   return 0;
