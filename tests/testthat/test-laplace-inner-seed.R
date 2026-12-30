@@ -51,6 +51,7 @@ nmTest({
     })
   )
 
+  .fdSteps <- eval(formals(foceiControl)$shi21maxInner) + 1L
   .fit <- function(..., mod = .mod, covMethod = "") {
     suppressMessages(suppressWarnings(nlmixr2(
       mod,
@@ -92,14 +93,21 @@ nmTest({
 
   test_that("the n1qn1 search ends at the mode from an indefinite finite-difference eta Hessian", {
     .modLl <- suppressMessages(rxode2::model(rxode2::rxode2(.mod), cp ~ add(add.sd) + dnorm()))
-    .f <- .fit(mod = .modLl, fast = FALSE, innerOpt = "n1qn1")
+    # (a setting of the differences keeps them: by default this fit has the exact eta Hessian, #2423)
+    .f <- .fit(mod = .modLl, fast = FALSE, innerOpt = "n1qn1", shi21maxInner = .fdSteps)
     expect_gt(.f$env$nInnerSolves[["hessFd"]], 0)
     .expectModes(.f)
   })
 
   test_that("a repaired Hessian is not kept as the seed of the covariance step's searches", {
     # one inner iteration leaves subject 1 where its Hessian is indefinite
-    .f <- .fit(fast = FALSE, innerOpt = "n1qn1", maxInnerIterations = 1L, covMethod = "r")
+    .f <- .fit(
+      fast = FALSE,
+      innerOpt = "n1qn1",
+      maxInnerIterations = 1L,
+      covMethod = "r",
+      shi21maxInner = .fdSteps
+    )
     expect_match(.f$runInfo, "singular inner Hessian (*indefinite), 1 ID(s): 1*", fixed = TRUE, all = FALSE)
     # each leg computes a fresh seed for it; from the kept Hessian there are only the first ones
     expect_gt(.f$env$nInnerSolves[["seed"]], 50L)
