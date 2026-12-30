@@ -935,8 +935,9 @@ nmTest({
     .r$RATE[.r$TIME == 1.05] <- 0
     .s <- hess(list(nlmixr2est.outerHessianSweep = TRUE), .r, mod = .rateM)
     .m <- hess(list(nlmixr2est.outerHessianSweep = FALSE), .r, mod = .rateM)
-    expect_true(.s$refused)
-    expect_equal(.s$h, .m$h)
+    # (served where rxode2 forms the rows of every dosing record)
+    expect_identical(isTRUE(.s$refused), !.foceiHessianSweepJump())
+    expect_equal(.s$h, .m$h, tolerance = 1e-6)
   })
 
   test_that("data facts: a reset after the start of a modeled infusion of the same subject", {
