@@ -65,7 +65,8 @@ nmTest({
     # a trust fit and the covariance step read it: the same objective and standard errors, and the step used the sweep
     .a <- fit(TRUE, TRUE, "trust", "r")
     .b <- fit(FALSE, TRUE, "trust", "r")
-    expect_gt(.a$f$env$nAdjSeeded, 0L)
+    # (the sweep's own solve serves the trust fit's gradients too, #2199: no adjoint solve)
+    expect_identical(.a$f$env$nAdjSeeded, 0L)
     expect_true(.a$f$env$covRSweep)
     expect_gt(.a$f$env$nHessSweep, 0L)
     expect_equal(.a$f$objf, .b$f$objf, tolerance = 1e-6)
