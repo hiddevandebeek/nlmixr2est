@@ -595,6 +595,10 @@
   `saem`, `imp`, `impmap`, `its`, `qrpem`, `npag`, `npb` and `vae` set the proportion themselves: they
   now warn that narrower bounds are not used.  When the estimate ends
   outside bounds that were not used, the fit shows the bounds [0, 1] instead.
+- The observation count the VAE/VI data preps and `augPred()` take from data
+  not yet through `etTrans()` follows the installed rxode2 on `NaN` again: with
+  current rxode2 an `EVID` 0 record with a `NaN` `DV` and a dose amount is an
+  observation, and one with a missing `DV` and a `NaN` amount is not.
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
