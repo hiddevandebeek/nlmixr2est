@@ -509,6 +509,12 @@
   `EVID = 2` records, as `rxSolve()` does.  A `tte()` endpoint with a covariate on the hazard had the same fault.
   Fits of other models are unchanged.
 - `est = "nlme"` now defines such a variable in its model instead of stopping with "required for solving".
+- `est = "laplace"` with `fast = TRUE`, and other fits whose inner search is `n1qn1` with an exact or
+  finite-difference eta Hessian: where that Hessian is not positive definite at the start of a subject's
+  search, the starting matrix now keeps the size of the curvature.  It had eigenvalues near 0, so the first
+  step was very long and a subject could end at a wrong eta.  An oral and IV model with an eta on
+  `alag(central)` had an objective of 5508 instead of -88 at the same parameters.
+  Such a Hessian is also no longer kept to start the searches of the finite-difference gradient and covariance.
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
