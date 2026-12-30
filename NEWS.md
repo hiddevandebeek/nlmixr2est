@@ -301,6 +301,9 @@
 - With `foceiControl(maxInnerIterations = 0)` the etas are held at the ones given, and every analytic outer
   gradient (and `nlmixr2ObjGrad()`) is now the derivative of the objective at those etas.  Before, it added
   `d eta-hat / d theta` as if they were the conditional modes and could be far off, for the omega entries too.
+- A gradient optimizer added with `foceiOuterOptRegister()` could not use `control$hessian`: the fit built
+  the minimal second-order model and the call failed with status -4.  Register it with the new argument
+  `hessian = TRUE` to get the exact outer Hessian; without it the error now says so.
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
