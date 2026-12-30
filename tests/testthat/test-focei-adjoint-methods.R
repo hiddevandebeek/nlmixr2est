@@ -149,7 +149,9 @@ nmTest({
     )
     eval(parse(text = paste0("function() {\n", paste(.src, collapse = "\n"), "\n}")))
   }
-  .infData <- function(mod, ev, n = 6L, tobs = c(0.25, 0.5, 1, 2, 4, 8, 11, 13, 20, 26)) {
+  # (no observation at 2: an infusion of a modeled rate ends there at eta.f = -0.02, where the likelihood of a subject
+  # has a mode on either side)
+  .infData <- function(mod, ev, n = 6L, tobs = c(0.25, 0.5, 1, 1.6, 4, 8, 11, 13, 20, 26)) {
     set.seed(5)
     .s <- as.data.frame(suppressWarnings(suppressMessages(rxode2::rxSolve(
       mod,
