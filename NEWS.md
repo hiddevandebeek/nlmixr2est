@@ -2,6 +2,11 @@
 
 ## New features
 
+- A data column that the model assigns again starts from the data in every
+  estimation method: `if (WT > 70) WT <- 70`, or `WT` assigned in both branches
+  or twice, gave a wrong objective function without a message (rxode2#3212;
+  needs the rxode2 that has it).
+
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
 
