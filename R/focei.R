@@ -4167,6 +4167,19 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   .foceiLinCmtDoseModeled(ui, c("alag", "lag", "rate", "dur"))
 }
 
+#' The dosing modifiers a `linCmt()` model assigns, as `alag(depot)`
+#' @param ui rxode2 ui
+#' @return character, empty without `linCmt()`
+#' @noRd
+.foceiLinCmtDoseLines <- function(ui) {
+  if (!.foceiUsesLinCmt(ui)) {
+    return(character(0))
+  }
+  .txt <- tryCatch(rxode2::rxModelVars(ui)$model[["normModel"]], error = function(e) "")
+  .l <- strsplit(.txt, "\n", fixed = TRUE)[[1]]
+  unique(regmatches(.l, regexpr("^(f|alag|lag|rate|dur)[(][^)]*[)]", .l)))
+}
+
 #' Does a `linCmt()` model assign one of these dosing modifiers?
 #' @param ui rxode2 ui
 #' @param fns modifier names as the normalized model writes them (`F()` is `f()`)
@@ -8597,6 +8610,9 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .control$covMethod <- 1L
   }
   .control <- .foceiEtaPriorWeightControl(.ui, .control, noOuter = noOuter)
+  if (!.foceiInvWishartPrior(.ui)) {
+    .control <- .foceiExactCovDefer(.control, type, noOuter = noOuter)
+  }
   assign("control", .control, envir = .ui)
 }
 
@@ -8847,6 +8863,16 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   # the adjoint first: a declined adjointGrad gives back the outer optimizer the sweep reads
   .foceiAdjointPrepare(ui, env$data)
   .foceiHessianSweepPrepare(ui, env$data)
+  # (a restart finds covGrad already FALSE on the ui, with covGradDefault still TRUE)
+  if (
+    isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
+      (isTRUE(rxode2::rxGetControl(ui, "covGrad", FALSE)) || isTRUE(rxode2::rxGetControl(ui, "covGradDefault", FALSE)))
+  ) {
+    env$covGradWhy <- .foceiExactScoresWhy(ui, env$data)
+    if (!is.null(env$covGradWhy)) {
+      rxode2::rxAssignControlValue(ui, "covGrad", FALSE)
+    }
+  }
   # data whose events need rxode2's full-grid event jumps stays unpruned
   if (isTRUE(rxode2::rxGetControl(ui, "dropZeroSens", FALSE))) {
     .foceiSensPruneDeclines(ui, env$data)
@@ -8965,6 +8991,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   .data <- env$data
   .env$ui <- ui
   .env$est <- est
+  .env$covGradWhy <- env$covGradWhy
   if (.asyncOwn) {
     .env$compileAsyncOwn <- TRUE
   }
@@ -9414,7 +9441,7 @@ attr(nlmixr2Est.focei, "iov") <- TRUE
     is.null(control$covMaxInnerIterations)
 }
 
-#' Warn that a fit's covariance held its ETAs fixed
+#' Warn that a fit's finite-difference covariance held its ETAs fixed
 #'
 #' With `maxInnerIterations = 0` a fit evaluates the ETAs it is given instead of
 #' optimizing them, and so do the legs of its finite-difference covariance;
