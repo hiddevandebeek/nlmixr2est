@@ -110,7 +110,7 @@
         }
       }
       # adjointGrad: the engine's columns and companion
-      .adjList <- if (!is.null(am[["adj"]])) .foceiAdjointSetup(am, ui, sweepOnly = .foceiAdjointSweepOnly(ui))
+      .adjList <- if (!is.null(am[["adj"]])) .foceiAdjointSetup(am, sweepOnly = .foceiAdjointSweepOnly(ui))
       if (!is.null(.adjList) && !is.null(am[["adj"]]$lap)) {
         .adjList <- c(.adjList, list(lapKap = am[["adj"]]$lap$kap, lapCens = am[["adj"]]$lap$cens))
       }
