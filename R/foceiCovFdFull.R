@@ -23,11 +23,13 @@
   isFix <- if (is.null(ini$fix)) rep(FALSE, nrow(ini)) else ini$fix
   isFix[is.na(isFix)] <- FALSE
   # structural + residual thetas, without those the covariance step found to move nothing
-  thRows <- which(!is.na(ini$ntheta) & !isFix & !(ini$name %in% get0(".covFlat", envir = e)))
+  thFree <- which(!is.na(ini$ntheta) & !isFix)
+  thRows <- thFree[!(ini$name[thFree] %in% get0(".covFlat", envir = e))]
   if (length(thRows) == 0L) {
     return(NULL)
   }
   thPos <- as.integer(ini$ntheta[thRows] - 1L) # 0-based position in fullTheta
+  thFree <- as.integer(ini$ntheta[thFree] - 1L) # of all free thetas: the order of the gradient's own map
   thNames <- ini$name[thRows]
   Om <- get("omega", e)
   pairs <- .omegaDeclaredPairs(Om, ini) # Omega lower-triangle (a>=b)
@@ -44,10 +46,11 @@
   )
   pairs <- pairs[tie$free, , drop = FALSE]
   if (nrow(pairs) == 0L) {
-    return(list(thPos = thPos, omA = integer(0), omB = integer(0), names = thNames))
+    return(list(thPos = thPos, thFree = thFree, omA = integer(0), omB = integer(0), names = thNames))
   }
   list(
     thPos = thPos,
+    thFree = thFree,
     omA = as.integer(pairs[, 1]),
     omB = as.integer(pairs[, 2]),
     cpA = tie$cpA,
