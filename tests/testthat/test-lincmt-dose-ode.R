@@ -851,6 +851,7 @@ test_that("an eta in a changing linCmt() parameter and in a dose parameter equal
   # the carry alone beside a replaced and a multiplied amount
   .same("no dose parameter, replace", "", .rec(5))
   .same("no dose parameter, multiply", "", .rec(6, amt = 1.7))
+  .same("a modeled rate without an eta", "rate(central) <- 5", .rec(rate = -1))
 })
 
 test_that("an eta with a fixed variance in a dose parameter keeps the analytic gradient of `fast = TRUE`", {
@@ -863,7 +864,20 @@ test_that("an eta with a fixed variance in a dose parameter keeps the analytic g
 
 test_that("the Newton step of saem follows a linCmt() parameter that changes within a subject", {
   skip_on_cran()
-  .m <- function(lin) .lcVaryModel("exp(tcl) * (WT / 70)^0.75", "exp(tv + eta.v)", lin = lin)
+  .m <- function(lin) {
+    eval(parse(
+      text = paste0(
+        "function() {\n ini({ tka <- 0; tcl <- -0.1; tv <- 2.3; eta.ka ~ 0.1; add.sd <- 0.4 })\n",
+        " model({ ka <- exp(tka + eta.ka); cl <- exp(tcl) * (WT / 70)^0.75; v <- exp(tv)\n ",
+        if (lin) {
+          "cp <- linCmt()"
+        } else {
+          "d/dt(depot) <- -ka * depot\n d/dt(central) <- ka * depot - cl / v * central\n cp <- central / v"
+        },
+        "\n cp ~ add(add.sd) })\n}"
+      )
+    ))
+  }
   .fit <- function(lin, data) {
     suppressMessages(suppressWarnings(nlmixr2(
       .m(lin),

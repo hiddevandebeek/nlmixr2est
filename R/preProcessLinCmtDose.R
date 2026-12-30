@@ -169,9 +169,10 @@
   if (.linCmtDoseUnusual(.d)) {
     return("unusual dose records")
   }
-  # it advances over a multiplied amount with the wrong covariates or f(), an older kernel over a replaced one too
-  if (any(.d$EVID == 6 | .d$EVID == 5 & !.rxFoceiLinCmtDoseDirs())) {
-    return("replace or multiply records")
+  # it advances over a multiplied amount with the wrong covariates or f(), an older kernel over a replaced one and a
+  # modeled infusion too
+  if (any(.d$EVID == 6 | (.d$EVID == 5 | .d$RATE < 0) & !.rxFoceiLinCmtDoseDirs())) {
+    return("replace or multiply records or modeled infusions")
   }
   .rxFoceiCarryJumpDataProblem(pairs, data, attr(pairs, "oral0"))
 }
