@@ -76,6 +76,22 @@
   damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
   `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
   `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
+- The FOCEi family no longer reports standard errors for thetas that cannot be told apart, for example clearance,
+  volume and bioavailability estimated together, where round-off made the singular information matrix invertible.
+  Directions are read from the model and then tested on the objective at the ETAs of the estimates: when it does not
+  change, no covariance is computed and a warning names the thetas (#2663, #2664).  Priors, penalties, `ar()`, other
+  endpoints and events are part of that objective.  `covMethod = "sa"` / `"imp"` are not checked.
+  Each theta is tested by itself too: one that moves nothing (an `mtime()` that nothing reads, the effect of a
+  covariate that is 0) is held out of the covariance, as a fixed theta is, and a warning names it; its standard
+  error is `NA` and the others are those of the model with it fixed.  This also comes before the step search of the
+  covariance, which doubled the step of such a parameter until a solve failed (8 minutes for 2 subjects).
+
+## New features
+
+- `foceiControl(sensScale = TRUE)` (off by default) computes a sensitivity direction from the others when the model has
+  a scale symmetry, instead of integrating it: with etas on clearance and volume of a one-compartment model the
+  sensitivity of the amounts to the volume is minus that to the clearance.  The inner and outer sensitivity
+  models get smaller; objective and gradient change at the level of the solver tolerance.
 
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
