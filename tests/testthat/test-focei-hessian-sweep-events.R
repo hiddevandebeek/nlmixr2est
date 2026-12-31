@@ -904,13 +904,14 @@ nmTest({
         info = paste(.msg, collapse = " | ")
       )
     }
-    # it takes this one: the sweep model is built for the sweep alone, and gives the same reason
+    # it takes this one: the sweep model is built for the sweep alone and gives the same reason, and the fit starts
+    # again as the forward fit, so this custom optimizer still reads an exact Hessian
     .msg <- .adj(
       .time |>
         model(k <- exp(tcl + eta.cl - tv)) |>
         model(d/dt(center) <- ka * depot - k * (1 + 0.05 * t) * center)
     )
-    expect_true(any(grepl(paste(.says, "the quasi-Newton"), .msg, fixed = TRUE)), info = paste(.msg, collapse = " | "))
+    expect_true(any(grepl(paste(.says, "the exact Hessian"), .msg, fixed = TRUE)), info = paste(.msg, collapse = " | "))
     expect_false(any(grepl("the sweep model did not build", .msg, fixed = TRUE)))
   })
 
