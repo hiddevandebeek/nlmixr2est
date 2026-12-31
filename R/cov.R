@@ -1131,11 +1131,6 @@
     return("")
   }
   .cm <- control$covMethod
-  if (identical(est, "laplace") && is.numeric(.cm) && !identical(as.integer(.cm), 0L)) {
-    # the exact Laplace covariance is the Laplace sweep Hessian (not in this build): the
-    # exact-gradient recompute is slower than the stencil here, so the stencil stays
-    return("Laplace has no exact route in this build")
-  }
   if (!is.numeric(.cm) || identical(as.integer(.cm), 0L) || identical(control$covType, "analytic")) {
     return("")
   }
@@ -1146,7 +1141,7 @@
   if (is.character(control$muModel) && !identical(control$muModel, "none")) {
     return("")
   }
-  if (!est %in% c("focei", "foce", "agq")) {
+  if (!est %in% c("focei", "foce", "laplace", "agq")) {
     return(paste0("est = \"", est, "\" has no exact route"))
   }
   if (isFALSE(control$covGradDefault) && isFALSE(control$covGrad)) {
@@ -1218,7 +1213,7 @@
 #' @return `control`, possibly with `covMethod = 0L` and `covExactSlot`
 #' @noRd
 .foceiExactCovDefer <- function(control, type, noOuter = FALSE) {
-  .est <- c(foceiControl = "focei", foceControl = "foce", agqControl = "agq")[type]
+  .est <- c(foceiControl = "focei", foceControl = "foce", laplaceControl = "laplace", agqControl = "agq")[type]
   # only nlmixr2Est0() runs the post-fit install: a direct nlmixr2Est() call keeps its in-fit step
   if (isTRUE(noOuter) || is.na(.est) || !isTRUE(.covExactBusy$postFit)) {
     return(control)

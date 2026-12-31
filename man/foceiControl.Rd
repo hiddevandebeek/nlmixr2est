@@ -500,7 +500,7 @@ model, a generalized log-likelihood, \code{gillKcov = 0} or
 \code{covDerivMethod = "forward"}.}
 
 \item{covExact}{\code{TRUE} (default; \code{options(nlmixr2est.covExact = FALSE)} changes
-the default): a \code{fast = FALSE} fit whose covariance
+the default): a \code{fast = FALSE} fit (FOCEi, FOCE, AGQ, Laplace and \code{ll()} models) whose covariance
 would come from the finite-difference stencil (\code{covMethod} \code{"r,s"},
 \code{"r"} or \code{"s"}, \code{covFull = TRUE}) gets its covariance from the
 exact route instead: after the fit, the covariance is recomputed at the
@@ -513,7 +513,7 @@ The recompute builds the analytic gradient model, a one-time compile.  A model
 the exact route does not cover (\code{covFull = FALSE}, an explicit
 \code{covGrad = FALSE}, an \code{invWishart()} omega prior, \code{fo = TRUE}, a model the gradient model
 declines such as a mixture, a \code{linCmt()} model with a steady-state infusion at least as long as its
-interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58, or Laplace) keeps the
+interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58) keeps the
 stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
 covariance of the fit itself.
 \code{fit$env$covExactNote} holds the reason when the exact route did not serve.}
