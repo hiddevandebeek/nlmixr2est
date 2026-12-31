@@ -867,6 +867,8 @@
     return(list(
       what = .what,
       why = .fit2$env$covExactWhy,
+      # what a step leaves when its matrices are rejected
+      extras = mget(c("R.0", "R.pd", "S0", "S.pd", .covRouteFields), envir = .fit2$env, ifnotfound = list(NULL)),
       covTried = if (is.data.frame(.fit2$env$covTried)) .fit2$env$covTried,
       covWarn = unique(.log$w)
     ))
@@ -1275,6 +1277,10 @@
     return(invisible(.foceiExactCovStencil(fit, est, .env, .control)))
   }
   .r <- .foceiExactCovRecompute(fit, est, .control)
+  if (.foceiExactCovRejected(.r)) {
+    # computed and not usable: differences of the objective would only repeat it
+    return(invisible(.foceiExactCovFailed(.env, .r)))
+  }
   if (is.null(.r$cov) || !isTRUE(.r$extras$covRGrad)) {
     .tried <- unique(.r$covTried$outcome[.r$covTried$outcome != "used"])
     .tried <- if (length(.tried) > 0L) paste(.tried, collapse = "; ")
@@ -1421,13 +1427,35 @@
   .ctl <- control
   .ctl$covExact <- FALSE
   .r <- tryCatch(.foceiRecomputeCov(fit, est, .ctl), error = function(e) list(error = conditionMessage(e)))
-  .foceiExactCovRecord(env, .r)
   if (is.null(.r$cov)) {
-    env$covMethod <- "failed"
-    .covWarn(paste(c("covariance step failed", .r$error), collapse = ": "))
-    return(FALSE)
+    return(.foceiExactCovFailed(env, .r))
   }
+  .foceiExactCovRecord(env, .r)
   .covInstall(env, .r$cov, .r$covMethod, what = .r$what, extras = .r$extras, refresh = "none")
+}
+
+#' Did a recompute form its matrices and reject them (rather than not serve)?
+#' @param r `.foceiRecomputeCov()`'s list
+#' @return single logical
+#' @noRd
+.foceiExactCovRejected <- function(r) {
+  is.null(r$cov) && is.null(r$error) && is.null(r$why) && !(is.null(r$extras$R.0) && is.null(r$extras$S0))
+}
+
+#' Leave a fit as an in-fit covariance step without a usable matrix does
+#' @param env fit environment
+#' @param r `.foceiRecomputeCov()`'s list
+#' @return `FALSE`
+#' @noRd
+.foceiExactCovFailed <- function(env, r) {
+  .said <- as.character(.foceiExactCovRecord(env, r))
+  env$covMethod <- "failed"
+  list2env(Filter(Negate(is.null), as.list(r$extras)), envir = env)
+  # (the step's own warning, when the recompute kept it, says why)
+  if (!any(startsWith(.said, "covariance step failed"))) {
+    .covWarn(paste(c("covariance step failed", r$error), collapse = ": "))
+  }
+  FALSE
 }
 
 #' Say once why the exact covariance was not used and the stencil was kept

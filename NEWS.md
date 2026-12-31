@@ -2,6 +2,9 @@
 
 ## Bug fixes
 
+- A covariance from the exact route that is computed and not usable is the fit's result (`covMethod = "failed"`
+  or the listed fallback); it was computed a second time by differences.
+- The "singular inner Hessian" warning of the final objective is no longer lost when a covariance is computed.
 - The covariance from the exact gradient (`covGrad`) now serves models with an estimated `boxCox()` or
   `yeoJohnson()` lambda; they used the finite-difference covariance before.
 - The covariance from the exact gradient (`covGrad`) now serves models with priors on `theta` or `omega`;

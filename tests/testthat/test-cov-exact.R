@@ -882,6 +882,8 @@ test_that("covExact: inter-occasion variability agrees with covExact = FALSE on 
   .d$occ <- 1L + as.integer(.d$TIME >= 100)
   .p <- .covExactPair(.iov, .d)
   .th <- c("tka", "tcl", "tv")
+  expect_true(isTRUE(.p$fe$env$covRGrad))
+  expect_false(isTRUE(.p$ff$env$covRGrad))
   expect_equal(.p$fe$objf, .p$ff$objf)
   expect_equal(sqrt(diag(.p$fe$cov))[.th], sqrt(diag(.p$ff$cov))[.th], tolerance = 0.1)
 })
@@ -1416,4 +1418,25 @@ test_that("linCmt() after a reset is exact only where rxode2lincmt is", {
   o <- .fit(ode)
   expect_true(isTRUE(o$env$covRGrad))
   expect_equal(sqrt(diag(f$cov)), sqrt(diag(o$cov)), tolerance = if (has) 1e-3 else 0.03)
+})
+
+test_that("covExact: a rejected exact covariance is the fit's result, not redone by differences", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .d <- nlmixr2data::theo_sd[nlmixr2data::theo_sd$ID <= 2, ]
+  .msg <- character(0)
+  f <- withCallingHandlers(
+    suppressWarnings(nlmixr2(.covExactOne, .d, "focei", foceiControl(print = 0L, covMethod = "s"))),
+    message = function(m) {
+      .msg <<- c(.msg, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_identical(f$env$covMethod, "failed")
+  expect_false(any(grepl("finite-difference covariance", .msg)))
+  expect_null(f$env$covExactNote)
+  # what an in-fit step leaves
+  expect_false(is.null(f$env$R.0))
+  expect_false(is.null(f$env$S0))
+  expect_length(grep("covariance step failed", unlist(strsplit(f$runInfo, "\n"))), 1L)
 })
