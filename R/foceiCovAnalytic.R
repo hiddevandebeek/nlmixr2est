@@ -1269,7 +1269,7 @@
       }
       # its pooled solve integrates the registered outer model, an adjoint expansion in an
       # adjointGrad fit, with a different column layout
-      if (!is.null(tryCatch(e$model$outerMeta$adj, error = function(err) NULL))) {
+      if (!is.null(tryCatch(e$model$outerMeta[["adj"]], error = function(err) NULL))) {
         return(.foceiAnalyticFallback("the adjoint gradient"))
       }
       # bounded thetas are estimated on a transformed scale and the pre-final Jacobian
@@ -2253,8 +2253,9 @@
   .covMap[vapply(
     .covMap,
     function(.m) {
-      .v <- all.vars(parse(text = .m$scale)[[1]])
-      length(.v) > 0L && all(.v %in% .constCovs)
+      .e <- str2lang(.m$scale)
+      .v <- all.vars(.e)
+      length(.v) > 0L && all(.v %in% .constCovs) && !.foceiVaries(.e)
     },
     logical(1)
   )]
@@ -2434,7 +2435,8 @@
   third = FALSE,
   llik = .foceiOuterLlik(ui),
   minimal = FALSE,
-  adj = NULL
+  adj = NULL,
+  unify = NULL
 ) {
   order <- as.integer(order)
   # the ll() route (third) has its own symmetric layout (.symL below): the minimal grid is for FOCEI / FOCE
@@ -2477,6 +2479,7 @@
           collapse = ","
         )
       },
+      if (!is.null(adj) && !is.null(unify)) paste0("|unify,", paste(unify$lhs, collapse = ",")),
       if (isTRUE(third) && .foceiLapCensOn(ui)) "|cens"
     ),
     error = function(e) NULL
@@ -2489,9 +2492,16 @@
   .res <- tryCatch(
     {
       # dnorm/t/cauchy on the ll() route: rx_pred_ is the closed-form log-density
-      .s <- if (isTRUE(llik)) .foceiWithLlik(ui$loadPruneSens) else ui$loadPruneSens
+      .s <- if (isTRUE(llik)) {
+        .foceiWithLlik(.foceiLoadPruneSens(list(ui), linCmtLag = TRUE))
+      } else {
+        .foceiLoadPruneSens(list(ui), linCmtLag = TRUE)
+      }
       .st <- rxode2::rxStateOde(.s)
-      .dl <- .foceiDelayLagParams(.s)
+      .dl <- .foceiFdParams(.s, ui)
+      if (.dl$dose) {
+        return(.foceiAnalyticNote("a dose the model gives whose amount or time depends on a parameter"))
+      }
       if (any(c(paste0("THETA_", .dl$theta, "_"), paste0("ETA_", .dl$eta, "_")) %in% dirs)) {
         return(.foceiAnalyticNote("a delay() duration parameter"))
       }
@@ -2746,7 +2756,8 @@
                 cmts = .foceiEndpointCmts(ui)
               ),
               ui,
-              .s
+              .s,
+              c(.st, dirs)
             )
             for (.cd in if (is.null(.sp)) character(0) else .covDirs) {
               .m <- .covMap[[.cd]]
@@ -3017,6 +3028,10 @@
         .lp <- .foceiLapPartials(.lapU, if (is.null(.P3)) 2L else 3L, .toRx)
         .lapCols <- .foceiLapCols(.nA, dirs, .ne, .P2, .P3, sub("=.*$", "", .lapL), names(.lp), .triv)
         .lapCols$cens <- .lapU$syms[.lapU$cens]
+        if (length(.lapU$censAux)) {
+          .lapL <- c(.lapL, paste0(names(.lapU$censAux), "=", vapply(.lapU$censAux, .toRx, character(1))))
+          .lapCols$censAux <- names(.lapU$censAux)
+        }
         .lapL <- c(.lapL, paste0(names(.lp), "=", .lp))
         # the first derivative of the log-density is the same chain: sum_k G_k u_k,p (a covariate direction
         # keeps its scaled line)
@@ -3353,7 +3368,18 @@
       # whole augmented model.  Renamed to match this model's THETA_#_/ETA_#_ form.
       .mtime <- gsub("ETA\\[([0-9]+)\\]", "ETA_\\1_", gsub("THETA\\[([0-9]+)\\]", "THETA_\\1_", .mtimeLinesStr(.s)))
       .cmtPre <- .addPreModelLines(.cmtPre, ui$interpLinesStr, .mtime)
-      .modTxt <- paste(c(.param, .cmtPre, .modTxt, .foceiToCmtLinesAndDvid(ui)), collapse = "\n")
+      .epi <- .foceiToCmtLinesAndDvid(ui)
+      .head <- c(.param, .cmtPre, .modTxt)
+      # the inner model's own statements in the adjoint model: one compiled model serves both
+      .unified <- FALSE
+      if (!is.null(adj) && !is.null(unify)) {
+        .body <- .foceiUnifyBody(unify, .modTxt, paste(c(.head, .epi), collapse = "\n"))
+        if (!is.null(.body)) {
+          .head <- c(.param, .cmtPre, .body)
+          .unified <- TRUE
+        }
+      }
+      .modTxt <- paste(c(.head, .epi), collapse = "\n")
       # (the forward model too: it can size the pool, and the peers it declares less than read by position)
       .modTxt <- .foceiPoolParamLine(.modTxt)
       # no splitBolus() in the augmented model -- it translates the already-split
@@ -3366,6 +3392,9 @@
         # joined here so a failed background build takes this tryCatch's fallback
         .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui))
       })
+      if (.foceiStateLag(.augMod) && .foceiRxSortsAgain()) {
+        return(.foceiAnalyticNote("an alag() reads a state"))
+      }
       # a layout rxode2's dose jumps refuse: use the full grid instead
       if (minimal && .dosed && !.foceiSymGuardOk(.augMod)) {
         return(.foceiAnalyticAugModelDirs(ui, dirs, order, third, llik, minimal = FALSE, adj = adj))
@@ -3401,6 +3430,7 @@
         minimal = minimal,
         adj = .adj,
         hs = .hs,
+        innerUnified = .unified,
         hsWhy = .hsWhy
       )
     },
