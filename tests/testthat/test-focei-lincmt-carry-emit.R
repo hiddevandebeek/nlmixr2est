@@ -73,6 +73,20 @@ test_that("the model cache digest keys the carry column count", {
   expect_identical(.carryUiCov()$foceiModelDigest, .d32)
 })
 
+test_that("the model cache digest keys the steady-state reads", {
+  # the inner model gets the which1 = -15 line only with an rxode2lincmt that
+  # has it, and the outer model depends on the direction carry
+  local_mocked_bindings(.rxFoceiLinCmtCarrySsPartCapable = function() FALSE)
+  .d0 <- .carryUiCov()$foceiModelDigest
+  local_mocked_bindings(.rxFoceiLinCmtCarrySsPartCapable = function() TRUE)
+  .d1 <- .carryUiCov()$foceiModelDigest
+  expect_false(identical(.d0, .d1))
+  .ui <- .carrySetControl(.carryUiCov(), "auto")
+  .d2 <- .ui$foceiModelDigest
+  rxode2::rxAssignControlValue(.ui, "foceiLinCmtSsNoGrad", TRUE)
+  expect_false(identical(.ui$foceiModelDigest, .d2))
+})
+
 test_that("more than four carry-eligible pairs fails loudly at model build", {
   skip_if_not(.rxFoceiLinCmtCarryCapable())
   # five pairs and their five trackers need 10 of an 8-column rxode2's
@@ -150,8 +164,13 @@ test_that("an eta that also drives a modeled alag() is carried with a lag channe
   # eta.cl (ETA_1_) drives the slot AND the lag: the #920 -3 term is gone,
   # the pair carries both channels (lag tracker + pin emitted)
   expect_false(any(grepl("-3, -3", l1, fixed = TRUE)))
-  expect_true(any(grepl("rx_lcCarryLg0_", l1, fixed = TRUE)))
-  expect_true(any(grepl("rx_lcCarryPin_", l1, fixed = TRUE)))
+  if (.rxFoceiLinCmtDoseDirs()) {
+    # the kernel's own dose sensitivity stands beside the slot's carry
+    expect_true(any(grepl(",-16,", gsub(" ", "", l1), fixed = TRUE)))
+  } else {
+    expect_true(any(grepl("rx_lcCarryLg0_", l1, fixed = TRUE)))
+    expect_true(any(grepl("rx_lcCarryPin_", l1, fixed = TRUE)))
+  }
   expect_true(any(grepl("rx__sens_rx_pred__BY_ETA_1___=rx_lcCarryS0r1_/", l1)))
   # eta.v (ETA_2_) is carried as before
   expect_true(any(grepl("rx_lcCarry", l2)))
