@@ -25,10 +25,8 @@
     return(NULL)
   }
   .txt <- vapply(seq_along(.a), function(i) .foceiEcSe(.a[[i]]), character(1))
-  .slotVars <- lapply(9:15, function(k) all.vars(str2lang(.txt[k])))
   .const <- tryCatch(rxode2::rxGetControl(ui, "foceiConstCovs", NULL), error = function(e) NULL)
-  .tvSyms <- c(setdiff(ui$allCovs, .const), "t", "time")
-  .tvSlot <- vapply(.slotVars, function(.v) any(.v %in% .tvSyms), logical(1))
+  .tvSlot <- vapply(9:15, function(k) .foceiVaries(str2lang(.txt[k]), setdiff(ui$allCovs, .const)), logical(1))
   if (!any(.tvSlot)) {
     return(NULL)
   }
@@ -37,6 +35,11 @@
   .etaIn <- function(k) any(grepl("^ETA_[0-9]+_$", .rxFoceiCarryFreeSyms(.a[[k]])))
   if (rxode2::rxGetControl(ui, "foceiLinCmtCarryN", 0L) == 0L && any(vapply((9:15)[.tvSlot], .etaIn, logical(1)))) {
     return("an eta on a time-varying linCmt() parameter without the carry")
+  }
+  if (isTRUE(rxode2::rxGetControl(ui, "foceiLinCmtSsNoGrad", FALSE))) {
+    return(
+      "steady-state doses with a time-varying linCmt() parameter: this rxode2lincmt's carry has no derivative for them"
+    )
   }
   if (any(grepl("^rx_(f|lag|alag|rate|dur)_.+_$", ls(envir = s, all.names = TRUE)))) {
     return("a modeled dose with a time-varying linCmt() parameter")

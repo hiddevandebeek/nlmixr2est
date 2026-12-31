@@ -182,7 +182,7 @@ nmTest({
   }
   # declined and named while the installed rxode2 lacks the fix of that case (`.foceiAdjointDoseCaps()`), served by the adjoint
   # with the forward gradient's value once it has it
-  .declined <- function(mod, dat, why, cap) {
+  .declined <- function(mod, dat, why, cap, tol = 1e-10) {
     if (all(.foceiAdjointDoseCaps()[cap])) {
       return(.check(mod, dat, tol = 1e-12))
     }
@@ -273,7 +273,9 @@ nmTest({
       .mDe,
       .doseCols(.sim(.mDe), RATE = -2),
       "an eta in a modeled rate or duration of an infusion is not covered",
-      "etaRateDur"
+      "etaRateDur",
+      # at 1e-10 the forward reference itself is off by 1.5e-7
+      tol = 1e-12
     )
   })
 
@@ -386,7 +388,8 @@ nmTest({
     .mv <- rxode2::rxModelVars(.am$augMod)
     # the engine forms covers and explicit terms from the output seeds: no covector or Jacobian lhs
     expect_length(grep("^rx_cv[yp]_", .mv$lhs), 0L)
-    expect_lte(length(grep("^rx__adj", .mv$lhs)), 1L)
+    # (rx__adjTan__ = 0 is rxode2's mark of a model with tangent states, not a table)
+    expect_lte(length(grep("^rx__adj(?!Tan(Plain)?__$)", .mv$lhs, perl = TRUE)), 1L)
     expect_length(.mv$state, 2L * (2L + 1L))
     expect_lt(length(.mv$lhs), 25L)
   })
