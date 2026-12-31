@@ -639,18 +639,19 @@ attr(rxUiGet.nlmParams, "rstudio") <- "params()"
 #'
 #' @param s symengine environment
 #' @param flag when `FALSE`, return all zeros
+#' @param ui,role ui and model role, for the thetas the model's own doses read
 #' @return 0/1 integer vector, one element per THETA
 #' @noRd
-.nlmFamilyEventTheta <- function(s, flag = TRUE) {
+.nlmFamilyEventTheta <- function(s, flag = TRUE, ui, role = "rxNlm") {
   if (exists("..maxTheta", s)) {
     .eventTheta <- rep(0L, s$..maxTheta)
   } else {
     .eventTheta <- integer(0)
   }
-  ## a delay() duration's thetas are finite-differenced in every mode (#1300)
-  .dl <- .foceiDelayLagParams(s)$theta
-  .eventTheta[.dl[.dl <= length(.eventTheta)]] <- 1L
-  if (!flag) {
+  ## the thetas of a delay() duration (#1300) or of a dose the model gives: differenced in every mode
+  .fd <- .foceiFdParams(s, ui, role)
+  .eventTheta[.fd$theta[.fd$theta <= length(.eventTheta)]] <- 1L
+  if (!flag && !.fd$modified) {
     return(.eventTheta)
   }
   for (.v in s$..eventVars) {
@@ -805,7 +806,7 @@ rxUiGet.nlmRxModel <- function(x, ...) {
     ),
     collapse = "\n"
   )
-  .eventTheta <- .nlmFamilyEventTheta(.s)
+  .eventTheta <- .nlmFamilyEventTheta(.s, ui = x[[1]], role = paste0("rx", .spec$role))
   .s$.eventTheta <- .eventTheta
   .sumProd <- rxode2::rxGetControl(x[[1]], "sumProd", FALSE)
   .optExpression <- rxode2::rxGetControl(x[[1]], "optExpression", TRUE)
@@ -821,8 +822,7 @@ rxUiGet.nlmRxModel <- function(x, ...) {
   .cmt <- rxUiGet.foceiCmtPreModel(x, ...)
   # mtime() lines are re-emitted here (#919); see .mtimeLinesStr()
   .cmt <- .addPreModelLines(.cmt, rxUiGet.interpLinesStr(x, ...), .mtimeLinesStr(.s))
-  ## no splitBolus() here -- this model solves the pre-split events, so
-  ## declaring it would split the doses twice (see .foceiPreProcessData())
+  ## splitBolus() is added at compile time (.nlmixr2estSplitBolus())
   list(
     predOnly = .nlmixr2estRxode2(
       paste(c(.spec$params(x, ...), .cmt, .ret, .foceiToCmtLinesAndDvid(x[[1]])), collapse = "\n"),
@@ -852,7 +852,11 @@ attr(rxUiGet.nlmThetaS, "rstudio") <- emptyenv()
 #' @return symengine environment from `.sensEtaOrTheta()`
 #' @noRd
 .nlmFamilyThetaS <- function(x, type) {
-  .s <- .loadSymengine(.nlmFamilyPrune(x, type), promoteLinSens = TRUE)
+  .s <- .loadSymengine(
+    .nlmFamilyPrune(x, type),
+    promoteLinSens = TRUE,
+    linCmtLag = .foceiLinCmtLagServed(x[[1]])
+  )
   .foceiLagIntoOde(.s)
   .matExpForcing <- .nlmFamilySpec(type)$matExpForcing
   .mv <- rxode2::rxModelVars(.s)
@@ -900,6 +904,16 @@ attr(rxUiGet.nlmHdTheta, "rstudio") <- emptyenv()
   # wholesale; everything else is byte-identical (foceiLinCmtCarryTheta.R)
   .thetaVars <- paste0("THETA_", seq_len(.s$..maxTheta), "_")
   .carry <- .rxCarryThetaPairsForBuild(x, .s, .thetaVars)
+  if (!is.null(.carry) && isTRUE(rxode2::rxGetControl(x[[1]], "linCmtSsFd", FALSE))) {
+    # the carry cannot follow the data's steady-state records: .nlmFamilyEnv()
+    # finite-differences the thetas
+    .carry <- NULL
+    .s$..linCmtSsFd <- TRUE
+    warning(
+      "steady state needs newer rxode2/rxode2lincmt: finite differences used",
+      call. = FALSE
+    )
+  }
   .ret <- apply(.grd, 1, .nlmFamilyHdThetaLine, .s = .s, .carry = .carry, .predMinusDv = .predMinusDv, .zero = .zero)
   .s$..lagSens <- NULL
   if (length(.foceiLagDefs(.s)) > 0L) {
@@ -1140,10 +1154,17 @@ attr(rxUiGet.nlmEnv, "rstudio") <- emptyenv()
   ## eventTheta flags dosing-parameter (alag/F/rate/dur) THETAs, whose gradient
   ## is then taken by finite differences.  Under eventSens="jump" none are
   ## flagged: rxode2 injects the jump sensitivities analytically.
-  .s$.eventTheta <- .nlmFamilyEventTheta(.s, !identical(rxode2::rxGetControl(x[[1]], "eventSens", "jump"), "jump"))
+  ## A linCmt() lag, rate or duration without a derivative is finite-differenced in either mode.
+  .s$.eventTheta <- .nlmFamilyEventTheta(
+    .s,
+    !identical(rxode2::rxGetControl(x[[1]], "eventSens", "jump"), "jump") || !is.null(.foceiLinCmtTimingWhy(x[[1]])),
+    ui = x[[1]],
+    role = paste0("rx", .nlmFamilySpec(type)$role)
+  )
   ## A lagged calculated variable the analytic sensitivities cannot follow
-  ## (.nlmFamilyLagFd()): finite-difference every theta
-  if (length(.foceiLagDefs(.s)) > 0L && .nlmFamilyLagFd(.s)) {
+  ## (.nlmFamilyLagFd()), or steady-state records its linCmt() carry cannot:
+  ## finite-difference every theta
+  if (isTRUE(.s$..linCmtSsFd) || (length(.foceiLagDefs(.s)) > 0L && .nlmFamilyLagFd(.s))) {
     .s$.eventTheta[] <- 1L
   }
   .s
@@ -1168,7 +1189,7 @@ rxUiGet.nlmSensModel <- function(x, ...) {
   ## "jump" attaches rxode2's analytic event (alag/F/rate/dur) sensitivities to
   ## the thetaGrad model; under "fd" the flagged eventTheta are finite-differenced.
   .eventSens <- rxode2::rxGetControl(x[[1]], "eventSens", "jump")
-  .nlmixr2estWithCompileAsync(
+  .ret <- .nlmixr2estWithCompileAsync(
     list(
       thetaGrad = .nlmixr2estRxode2(
         get(paste0("..", type, "S"), envir = .s),
@@ -1181,6 +1202,11 @@ rxUiGet.nlmSensModel <- function(x, ...) {
     ),
     cores = .nlmixr2estCompileCores(x[[1]])
   )
+  ## an alag() that reads a state has no jump sensitivities: every theta moves the state (.foceiStateLag())
+  if (.foceiStateLag(.ret$thetaGrad)) {
+    .ret$eventTheta[] <- 1L
+  }
+  .ret
 }
 
 #' Build a function mapping parameter values to named `THETA[#]` values
@@ -1296,6 +1322,7 @@ nlmObjectiveSetup <- function(
     .ctl$scaleType <- 5L
     .ctl$normType <- 6L
   }
+  .nlmFamilyLinCmtSs(.ui, data)
   .ret <- new.env(parent = emptyenv())
   .foceiPreProcessData(data, .ret, .ui, .ctl$rxControl)
   .p <- setNames(.ui$nlmParIni, .ui$nlmParName)

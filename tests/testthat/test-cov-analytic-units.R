@@ -35,6 +35,59 @@ nmTest({
     expect_null(.foceiAnalyticDataDecline(.mk("fixed"), .lim, TRUE))
   })
 
+  # (the second fit takes its models from the cache: no build clears what was noted before it)
+  test_that("a fit does not name what an earlier one noted", {
+    .m <- function() {
+      ini({
+        tcl <- log(3)
+        tv <- log(25)
+        add.sd <- 0.3
+        eta.cl ~ 0.1
+        eta.v ~ 0.08
+      })
+      model({
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        d/dt(central) <- -cl / v * central
+        cp <- central / v
+        cp ~ add(add.sd)
+      })
+    }
+    .d <- do.call(
+      rbind,
+      lapply(1:4, function(i) {
+        .r <- data.frame(ID = i, TIME = c(0, 1, 4, 8, 12), AMT = c(100, 0, 0, 0, 0), EVID = c(1, 0, 0, 0, 0), CMT = 1)
+        .r$DV <- c(0, 3.5, 2.4, 1.5, 1) * (1 + i / 20)
+        .r
+      })
+    )
+    # the analytic gradient does not serve a generalized Cholesky factor of the quadrature grid
+    .ctl <- agqControl(
+      print = 0L,
+      covMethod = "",
+      calcTables = FALSE,
+      fast = TRUE,
+      nAGQ = 3,
+      cholSEOpt = TRUE,
+      maxOuterIterations = 1L
+    )
+    .fit <- function() capture_messages(suppressWarnings(nlmixr(.m, .d, "agq", .ctl)))
+    .fit()
+    .foceiAnalyticNote("left over from an earlier fit")
+    .msg <- paste(.fit(), collapse = "")
+    expect_match(.msg, "declined (site 101", fixed = TRUE)
+    expect_false(grepl("left over", .msg, fixed = TRUE))
+  })
+
+  test_that("a gradient declined at site 101 names why the outer model did not build", {
+    withr::defer(.foceiAnalyticWhyReset())
+    .foceiAnalyticWhyReset()
+    expect_identical(.foceiDeclineReason(101L), "")
+    .foceiAnalyticNote("no derivative of order 3 for 'myUdf'")
+    expect_identical(.foceiDeclineReason(101L), ": no derivative of order 3 for 'myUdf'")
+    expect_identical(.foceiDeclineReason(102L), "")
+  })
+
   test_that(".foceiAnalyticNote() keeps a detail on one line, and NULL clears it", {
     .foceiAnalyticWhyReset()
     expect_null(.foceiAnalyticNote("first line\n  second\tline  "))
@@ -181,7 +234,9 @@ nmTest({
       )
     )
     .ns <- asNamespace("nlmixr2est")
-    expect_true("rxUiGet.loadPruneSens" %in% .covAnalyticNamedFns(".foceiAnalyticAugModelDirs", .ns))
+    expect_true("rxUiGet.loadPruneSens" %in% .covAnalyticNamedFns(".foceiMuRefROnly", .ns))
+    # the model build asks for the lag, so it calls the loader and not the ui property
+    expect_true(".foceiLoadPruneSens" %in% .covAnalyticNamedFns(".foceiAnalyticAugModelDirs", .ns))
   })
 
   test_that("the closure walk stops at a leaf and follows a call by name", {
@@ -477,7 +532,7 @@ nmTest({
     expect_equal(.r$AR[1, , ], rbind(c(0.02, 0.2, 0.4), c(0.2, 0.3, 0.05), c(0.4, 0.05, 0.6)), tolerance = 1e-12)
   })
 
-  test_that(".foceiAnalyticFD3Alloc(), Store() and Central() keep each slot apart", {
+  test_that(".foceiAnalyticFD3Alloc() and Store() keep each slot apart", {
     .t <- .foceiAnalyticFD3Alloc(2L, 2L, 1L, 1L, TRUE, TRUE)
     expect_identical(names(.t), c("Ath", "AthR", "RsigDirEta", "Rsig2Eta"))
     expect_identical(dim(.t$RsigDirEta), c(2L, 2L, 1L, 1L))
@@ -495,9 +550,57 @@ nmTest({
       rep(c(1, 2, 3, 4), each = 2)
     )
     expect_identical(c(.t$Ath[, 1, , ], .t$AthR[, 1, , ]), rep(0, 4))
-    # x^3 at 1: the central difference at h is 3 + h^2
-    .s <- function(h) list(Ep = list(list(A = (1 + h)^3)), Em = list(list(A = (1 - h)^3)), h = h)
-    expect_equal(.foceiAnalyticCentral(.s(0.1), 1L, "A"), 3 + 0.1^2, tolerance = 1e-12)
+  })
+
+  test_that("foceiDiffRows_() uses one side of a jump for the whole observation", {
+    .h <- 0.01
+    # columns: exp(x), a value that jumps by 0.2 past x = c, one that only changes slope there
+    .f <- function(x, c, s = 1) cbind(exp(x), exp(x) + 0.2 * (s * x > c), 1 + x + 0.5 * pmax(s * x - c, 0))
+    .at <- function(x, f) do.call(rbind, lapply(seq_along(f), function(.i) f[[.i]](x)))
+    # no event, one just above the centre, one between h/2 and h, one just below
+    .fs <- list(function(x) .f(x, 1), function(x) .f(x, 1e-7), function(x) .f(x, 0.007), function(x) .f(x, 1e-7, -1))
+    .v <- lapply(c(0, .h, -.h, .h / 2, -.h / 2), .at, f = .fs)
+    .d <- foceiDiffRows_(.v[[1]], .v[[2]], .v[[3]], .h, 1e-7, .v[[4]], .v[[5]])
+    expect_equal(.d, matrix(1, 4, 3), tolerance = 1e-4)
+    expect_equal(.d[1, ], rep(1, 3), tolerance = 1e-9)
+    expect_null(foceiDiffRows_(.v[[1]], .v[[2]], .v[[3]], .h, 1e-7))
+    .one <- lapply(.v, function(.x) .x[1, , drop = FALSE])
+    expect_false(is.null(foceiDiffRows_(.one[[1]], .one[[2]], .one[[3]], .h, 1e-7)))
+    # equal jumps on both sides cancel in p - 2 at + m
+    .equal <- function(x) matrix(1 + x + 0.2 * (x > 1e-4) - 0.2 * (x < -1e-4), 1)
+    expect_null(foceiDiffRows_(.equal(0), .equal(1e-3), .equal(-1e-3), 1e-3, 1e-7))
+    # one or two jumps of any relative size, at, near and far from the centre: right or refused
+    for (.b in c(1, 0.95, 0.5, 0, -0.5, -1)) {
+      for (.up in c(1e-7, 2e-4, 7e-4, 2)) {
+        for (.dn in c(1e-7, 2e-4, 7e-4, 2)) {
+          .two <- function(x) matrix(exp(x) + 0.2 * (x > .up) + 0.2 * .b * (x < -.dn), 1)
+          .w <- lapply(c(0, 1e-3, -1e-3, 5e-4, -5e-4), .two)
+          .e <- foceiDiffRows_(.w[[1]], .w[[2]], .w[[3]], 1e-3, 1e-7, .w[[4]], .w[[5]])
+          expect_true(is.null(.e) || abs(.e - 1) < 1e-4, info = paste(.b, .up, .dn))
+        }
+      }
+    }
+    # a non-finite value is left for the caller to name
+    .na <- .one[[2]]
+    .na[1, 1] <- NA
+    expect_false(is.null(foceiDiffRows_(.one[[1]], .na, .one[[3]], .h, 1e-7)))
+    expect_true(anyNA(foceiDiffRows_(.one[[1]], .na, .one[[3]], .h, 1e-7, .one[[4]], .one[[5]])))
+    # values that are all 0 at the centre: a jump on one side, and smooth curves
+    .zero <- function(f) {
+      .v <- lapply(c(0, 1e-3, -1e-3, 5e-4, -5e-4), function(x) cbind(f(x), 0))
+      expect_null(foceiDiffRows_(.v[[1]], .v[[2]], .v[[3]], 1e-3, 1e-7))
+      foceiDiffRows_(.v[[1]], .v[[2]], .v[[3]], 1e-3, 1e-7, .v[[4]], .v[[5]])[1, ]
+    }
+    for (.at in c(1e-7, 2e-4, 7e-4)) {
+      expect_equal(.zero(function(x) 0.2 * (x > .at)), c(0, 0), info = .at)
+      expect_equal(.zero(function(x) sin(x) - 0.2 * (x < -.at)), c(1, 0), tolerance = 1e-5, info = .at)
+    }
+    expect_equal(.zero(sin), c(1, 0), tolerance = 1e-8)
+    expect_equal(.zero(function(x) 1e-6 * expm1(x)), c(1e-6, 0), tolerance = 1e-6)
+    # an event on each side leaves no side to use
+    .two <- function(x) matrix(exp(x) + 0.2 * (x > 1e-3) - 0.1 * (x < -1e-3), 1)
+    .v <- lapply(c(0, .h, -.h, .h / 2, -.h / 2), .two)
+    expect_null(foceiDiffRows_(.v[[1]], .v[[2]], .v[[3]], .h, 1e-7, .v[[4]], .v[[5]]))
   })
 
   test_that(".foceiAnalyticRouteA() counts Rsig columns only for a caller that dropped sigmas", {
