@@ -1323,8 +1323,10 @@
     .foceiExactCovSay(.env, .why)
     return(invisible(.foceiExactCovStencil(fit, est, .env, .control)))
   }
-  .foceiExactCovRecord(.env, .r)
-  .covInstall(.env, .r$cov, .r$covMethod, what = .r$what, extras = .r$extras, refresh = "none")
+  .said <- .foceiExactCovRecord(.env, .r)
+  # (a fallback the recompute named is not said a second time)
+  .warn <- !any(grepl(paste0("installed \"", .r$covMethod, "\""), .said, fixed = TRUE))
+  .covInstall(.env, .r$cov, .r$covMethod, what = .r$what, warn = .warn, extras = .r$extras, refresh = "none")
 }
 
 #' Add the post-fit covariance step to the fit's `covariance` time
@@ -1391,7 +1393,7 @@
   if (!is.null(r$sweepDecline)) {
     .foceiCovSweepDecline(env, r$sweepDecline, r$extras$covRSource)
   }
-  invisible()
+  invisible(.w)
 }
 
 #' Give the covariance back to the requested slot on the fit's stored controls
@@ -2048,6 +2050,10 @@ setCov.imp <- function(fit, method, control = impCovControl(), ...) {
   }
   .r <- .foceiExactCovRecompute(fit, as.character(env$est), .ctl)
   .theta <- if (!.full) .r$extras$covList[[method]]
+  # (where the full covariance was rejected, the theta-only one is the one installed)
+  if (!.full && is.null(.theta) && identical(.r$covMethod, method)) {
+    .theta <- .r$cov
+  }
   if (is.null(.r$cov) || !isTRUE(.r$extras$covRGrad) || (!.full && is.null(.theta))) {
     .foceiExactCovSay(env, c(.r$error, .r$why, "the exact route declined")[[1L]])
     return(NULL)

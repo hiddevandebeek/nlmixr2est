@@ -2091,14 +2091,14 @@
   if (is.null(am$key)) {
     return(data)
   }
-  .fp <- tryCatch(digest::digest(data), error = function(e) NULL)
+  .fp <- tryCatch(digest::digest(list(data, am$rxControl)), error = function(e) NULL)
   if (is.null(.fp)) {
     return(data)
   } # cannot fingerprint -> translate fresh (no cache)
   .ek <- paste0(am$key, "|et|", nrow(data), "|", .fp)
   .et <- get0(.ek, envir = .foceiAnalyticEtCache, inherits = FALSE)
   if (is.null(.et)) {
-    .et <- tryCatch(rxode2::etTrans(data, am$augMod), error = function(e) NULL)
+    .et <- tryCatch(.nmEtTransSolve(data, am$augMod, am$rxControl), error = function(e) NULL)
     if (is.null(.et)) {
       return(data)
     }
@@ -2486,6 +2486,8 @@
       if (isTRUE(third) && order >= 2L) "|f3",
       if (isTRUE(llik)) "|llk",
       if (.foceiOuterShare(ui)) "|shr",
+      # the log-density partials are shared without it too (see .foceiLapPartials())
+      if (isTRUE(llik) && isTRUE(rxode2::rxGetControl(ui, "outerShare", FALSE))) "|shl",
       if (minimal) "|min",
       if (!sym) "|nosym",
       if (minimal && .foceiHessianSweepServes(ui)) paste0("|hs", .foceiHessianSweepDoses(ui)),
@@ -2512,7 +2514,7 @@
   )
   if (!is.null(.key)) {
     .hit <- get0(.key, envir = .foceiAnalyticAugCache, inherits = FALSE)
-    if (!is.null(.hit)) return(.hit)
+    if (!is.null(.hit)) return(.foceiAugControl(.hit, ui))
   }
   .foceiAnalyticNote(NULL)
   .res <- tryCatch(
@@ -3066,7 +3068,13 @@
             logical(1)
           )
         }
-        .lp <- .foceiLapPartials(.lapU, if (is.null(.P3)) 2L else 3L, .toRx, moving = .mv)
+        .lp <- .foceiLapPartials(
+          .lapU,
+          if (is.null(.P3)) 2L else 3L,
+          .toRx,
+          moving = .mv,
+          share = isTRUE(rxode2::rxGetControl(ui, "outerShare", FALSE))
+        )
         .lapCols <- .foceiLapCols(.nA, dirs, .ne, .P2, .P3, sub("=.*$", "", .lapL), names(.lp), .triv)
         .lapCols$cens <- .lapU$syms[.lapU$cens]
         if (length(.lapU$censAux)) {
@@ -3438,17 +3446,7 @@
       }
       # a layout rxode2's dose jumps refuse: use the full ordered grid instead
       if ((minimal || .symF) && .dosed && !.foceiSymGuardOk(.augMod)) {
-        return(.foceiAnalyticAugModelDirs(
-          ui,
-          dirs,
-          order,
-          third,
-          llik,
-          minimal = FALSE,
-          adj = adj,
-          unify = unify,
-          sym = FALSE
-        ))
+        return(.foceiAnalyticAugModelDirs(ui, dirs, order, third, llik, minimal = FALSE, adj = adj, unify = unify, sym = FALSE))
       }
       list(
         augMod = .augMod,
@@ -3494,7 +3492,7 @@
     }
     assign(.key, .res, envir = .foceiAnalyticAugCache)
   }
-  .res
+  .foceiAugControl(.res, ui)
 }
 
 #' The second-order sensitivities the third-order differencing works on, as one vector
@@ -5000,6 +4998,20 @@
   TRUE
 }
 
+#' The augmented model with the fit's solve settings
+#'
+#' Set on every return and never cached: a model outlives its fit.
+#' @param am augmented model, or `NULL`
+#' @param ui the fit's ui
+#' @return `am` with `rxControl`
+#' @noRd
+.foceiAugControl <- function(am, ui) {
+  if (!is.null(am)) {
+    am$rxControl <- rxode2::rxGetControl(ui, "rxControl", NULL)
+  }
+  am
+}
+
 # rxSolve() of an augmented model leaves its (wider) event-sensitivity shape installed;
 # .foceiAnalyticRxSolve() puts back the shape that was live on entry.
 .foceiEsShapeSave <- function() {
@@ -5020,6 +5032,58 @@
     tryCatch(rxode2::rxEventSensDeactivate(), error = function(e) NULL)
   }
   invisible(.ok)
+}
+
+# The settings of a fit that its augmented solves leave out: rxSolve()'s defaults hold there
+.foceiAnalyticSolveOwn <- list(
+  # The integrator.  The augmented model is written as ODEs (also for matExp(), whose method = "indLin" does not
+  # solve them), is solved forward (not by an adjoint method) and at a tolerance that low order methods do not reach
+  method = c(
+    "method",
+    "stiff2",
+    "dense",
+    "cvodeLinSolver",
+    "autoSwitchMaxStiff",
+    "autoSwitchMaxNonstiff",
+    "autoSwitchStiffFirst",
+    "autoSwitchNonstifftol",
+    "autoSwitchStifftol",
+    "autoSwitchDtfac",
+    "autoSwitchSwitchMax",
+    "lsodaSensBlock",
+    "band",
+    "useLinCmt"
+  ),
+  # The sensitivities are the result here: not at the looser tolerances of the fit
+  tolerance = c("atolSens", "rtolSens", "ssAtolSens", "ssRtolSens"),
+  # One row for each observation, in memory
+  rows = c("from", "to", "by", "length.out", "file", "chunkSize", "serializeFile", "updateObject", "keep", "drop"),
+  # Nothing is simulated
+  simulation = c("omega", "sigma", "thetaMat", "nStud", "nSub", "resample", "simVariability")
+)
+
+#' The rxSolve() settings of an augmented solve
+#'
+#' The fit's own solve settings (covariate interpolation, maxsteps, steady-state
+#' tolerances, ...), but for those of `.foceiAnalyticSolveOwn`, with what the
+#' augmented solve sets itself on top.
+#' @inheritParams .foceiAnalyticRxSolve
+#' @param extra further settings that win over the fit's
+#' @return list of arguments
+#' @noRd
+.foceiAnalyticSolveArgs <- function(aug, tol, extra = list()) {
+  .own <- c(
+    list(
+      cores = if (is.null(aug$cores)) 0L else aug$cores, # the fit's rxControl threads
+      returnType = "data.frame",
+      addDosing = NULL, # observation (EVID 0) records only
+      atol = tol[1],
+      rtol = tol[length(tol)]
+    ),
+    extra
+  )
+  .fit <- as.list(aug$rxControl)
+  c(.fit[setdiff(names(.fit), c(names(.own), unlist(.foceiAnalyticSolveOwn)))], .own)
 }
 
 #' Solve an augmented sensitivity model at its observation (EVID 0) records
@@ -5050,17 +5114,8 @@
       as.data.frame(do.call(
         rxode2::rxSolve,
         c(
-          list(
-            aug$augMod,
-            params = params,
-            events = .foceiAnalyticEvents(aug, ev), # reuse the pre-translated events
-            cores = if (is.null(aug$cores)) 0L else aug$cores, # the fit's rxControl threads
-            returnType = "data.frame",
-            addDosing = NULL, # observation (EVID 0) records only
-            atol = tol[1],
-            rtol = tol[length(tol)]
-          ),
-          .ddeArgs
+          list(aug$augMod, params = params, events = .foceiAnalyticEvents(aug, ev)), # pre-translated events
+          .foceiAnalyticSolveArgs(aug, tol, .ddeArgs)
         )
       )),
       warning = function(w) invokeRestart("muffleWarning")
@@ -5243,7 +5298,12 @@
 #' @noRd
 .foceiCovAnalyticCalc <- function(fit) {
   .foceiAnalyticWhyReset()
-  ui <- fit$finalUi
+  ui <- rxode2::rxUiDecompress(fit$finalUi)
+  # a returned focei fit has no control on its model, where the solves read the fit's rxControl
+  if (!exists("control", envir = ui, inherits = FALSE)) {
+    assign("control", list(rxControl = fit$control$rxControl), envir = ui)
+    on.exit(rm("control", envir = ui), add = TRUE)
+  }
   if (!.hasRxSens()) {
     return(.foceiAnalyticFallback("an rxode2 without symbolic sensitivities"))
   }
