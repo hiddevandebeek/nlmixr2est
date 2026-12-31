@@ -41,6 +41,8 @@
   With an rxode2lincmt that reports `"doseDirs"`, a covariate or an occasion on `alag()`, or an additive term in a
   dose parameter, may differ between the doses.  The derivative is taken on the row where the dose acts, so such a
   covariate must not change between a lagged dose's data time and the time it is given.
+- The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
+  fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
 
 ## New features
 
