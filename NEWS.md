@@ -459,6 +459,12 @@
 - With an indefinite full information matrix (an omega on its bound), the standard errors of the thetas with
   `covMethod = "analytic"` are those of `covMethod = "r"`, the inverse of the theta-only Hessian, not a block of the
   indefinite matrix's inverse.
+- A bounded optimizer step with exactly one parameter searched its whole range without looking at the start, and
+  could end far away at a worse value.  `est = "vae"` with one theta without an eta and the default
+  `nonMuTheta = "regress"` could give a wrong estimate of that theta.  The search now also starts from the current value and
+  keeps the lowest of the current value, the local search and the whole-range search.  In `vae` the whole-range search
+  runs in the first regression step and every tenth one, and always when the current value is infeasible.  `saem`'s coordinate search
+  (`nonMuThetaOpt = "optimize"`) uses the same search.
 
 - `covMethod = "analytic"`, and the analytic solves made one subject at a time, now use the fit's solve settings
   (`rxControl(covsInterpolation =, method =, maxsteps =, addlKeepsCov =)` and the others).  With linear covariates the
