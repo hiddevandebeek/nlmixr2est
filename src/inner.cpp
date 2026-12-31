@@ -35375,7 +35375,8 @@ static bool hsCorrectionPop(const FoceiGradPooledSetup &g, int id, const std::ve
     return false;
   }
   const arma::vec cw = hsCurvWeight(g, p0, nullptr, &del, nullptr, nullptr, (int)src.size());
-  hsCorrection(corr0, hsDirScale(g, p0.a, p0.aR, p0.A, p0.AR, (int)src.size()), Q0, src, p0.nobs, nullptr, nullptr, &del, &p0.AR,
+  hsCorrection(corr0, hsDirScale(g, p0.a, p0.aR, p0.A, p0.AR, (int)src.size()), Q0, src, p0.nobs,
+               nullptr, nullptr, &del, &p0.AR,
                &curv, &cw);
   return true;
 }
@@ -35456,8 +35457,8 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
     }
     const arma::vec *dl = pop != nullptr ? nullptr : &del[(size_t)id];
     const arma::vec cw = hsCurvWeight(g, e, &gam[(size_t)id], dl, &alv[(size_t)id], &bev[(size_t)id], ndir);
-    hsCorrection(corr[(size_t)id], hsDirScale(g, e.a, e.aR, e.A, e.AR, ndir), Q[(size_t)id], src, e.nobs, &gam[(size_t)id], &e.A,
-                 dl, &e.AR, &curv, &cw);
+    hsCorrection(corr[(size_t)id], hsDirScale(g, e.a, e.aR, e.A, e.AR, ndir), Q[(size_t)id], src, e.nobs,
+                 &gam[(size_t)id], &e.A, dl, &e.AR, &curv, &cw);
     if (pop != nullptr && !hsCorrectionPop(g, id, ok2, pre2, (*pop)[(size_t)id], Q0[(size_t)id], src, del[(size_t)id],
                                            curv, corr0[(size_t)id])) return false;
   }
@@ -35494,8 +35495,8 @@ static bool foceiHessianSweepSubject(const FoceiGradPooledSetup &g, const std::v
   }
   const arma::mat curv = hsCurvMat(g, theta, ndir);
   const arma::vec cw = hsCurvWeight(g, e, &gam[(size_t)id], &del[(size_t)id], &alv[(size_t)id], &bev[(size_t)id], ndir);
-  hsCorrection(T, hsDirScale(g, e.a, e.aR, e.A, e.AR, ndir), Q[(size_t)id], hsSrc(g, nmf, ndir), e.nobs, &gam[(size_t)id], &e.A,
-               &del[(size_t)id], &e.AR, &curv, &cw);
+  hsCorrection(T, hsDirScale(g, e.a, e.aR, e.A, e.AR, ndir), Q[(size_t)id], hsSrc(g, nmf, ndir), e.nobs,
+               &gam[(size_t)id], &e.A, &del[(size_t)id], &e.AR, &curv, &cw);
   Eout = e;
   return true;
 }
