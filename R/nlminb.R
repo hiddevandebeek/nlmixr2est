@@ -1,0 +1,503 @@
+#' nlmixr2 nlminb defaults
+#'
+#' @inheritParams iterPrintParams
+#' @inheritParams stats::nlminb
+#' @inheritParams foceiControl
+#' @inheritParams saemControl
+#' @param covMethod Method for calculating the covariance.  \code{"r"} uses
+#'   nlmixr2's \code{nlmixr2Hess()} Hessian; \code{"nlminb"} uses central
+#'   differences of the analytic gradient at the final estimates, as
+#'   \code{nlmControl(covMethod = "nlm")} does; it needs
+#'   \code{solveType = "hessian"} or \code{"grad"}.  The default is
+#'   \code{"nlminb"} with \code{solveType = "hessian"} and \code{"r"}
+#'   otherwise.  \code{""} skips the covariance step.
+#' @param returnNlminb logical; when TRUE this will return the nlminb
+#'   result instead of the nlmixr2 fit object
+#' @param eval.max Maximum number of evaluations of the objective
+#'   function allowed.  Defaults to 200.
+#' @param iter.max Maximum number of iterations allowed.  Defaults to
+#'   150.
+#' @param trace The value of the objective function and the parameters
+#'   is printed every trace'th iteration.  When 0 no trace information
+#'   is to be printed
+#'
+#' @param abs.tol Absolute tolerance.  Defaults to 0 so the absolute
+#'   convergence test is not used.  If the objective function is known
+#'   to be non-negative, the previous default of `1e-20` would be more
+#'   appropriate
+#'
+#' @param rel.tol Relative tolerance.  When `NULL` (default) it is derived from
+#'   `sigdig` the way `foceiControl()` does (`10^(-sigdig)`).
+#'
+#' @param x.tol X tolerance.  When `NULL` (default) it is derived from `sigdig`
+#'   (`10^(-sigdig)`).
+#'
+#' @param xf.tol false convergence tolerance.  Defaults to `2.2e-14`.
+#'
+#' @param step.min  Minimum step size.  Default to `1.`.
+#'
+#' @param step.max Maximum step size.  Default to `1.`.
+#'
+#' @param sing.tol singular convergence tolerance; defaults to `rel.tol;.
+#'
+#' @param scale.init ... probably need to check PORT documentation
+#'
+#' @param diff.g an estimated bound on the relative error in the
+#'   objective function value
+#'
+#' @inheritParams nlmControl
+#'
+#' @export
+#' @author Matthew L. Fidler
+#' @examples
+#' \donttest{
+#' # A logit regression example with emax model
+#'
+#' dsn <- data.frame(i=1:1000)
+#' dsn$time <- exp(rnorm(1000))
+#' dsn$DV=rbinom(1000,1,exp(-1+dsn$time)/(1+exp(-1+dsn$time)))
+#'
+#' mod <- function() {
+#'  ini({
+#'    E0 <- 0.5
+#'    Em <- 0.5
+#'    E50 <- 2
+#'    g <- fix(2)
+#'  })
+#'  model({
+#'    v <- E0+Em*time^g/(E50^g+time^g)
+#'    ll(bin) ~ DV * v - log(1 + exp(v))
+#'  })
+#' }
+#'
+#' fit2 <- nlmixr(mod, dsn, est="nlminb")
+#'
+#' print(fit2)
+#'
+#' # you can also get the nlm output with fit2$nlminb
+#'
+#' fit2$nlminb
+#' }
+nlminbControl <- function(
+  eval.max = 200,
+  iter.max = 150,
+  trace = 0, # nolint
+  abs.tol = 0,
+  rel.tol = NULL,
+  x.tol = NULL,
+  xf.tol = 2.2e-14,
+  step.min = 1,
+  step.max = 1,
+  sing.tol = rel.tol,
+  scale = 1,
+  scale.init = NULL,
+  diff.g = NULL,
+  rxControl = NULL,
+  optExpression = TRUE,
+  sumProd = FALSE,
+  literalFix = TRUE,
+  literalFixRes = TRUE,
+  returnNlminb = FALSE,
+  stopFile = NULL,
+  maxTime = NULL,
+  solveType = c("hessian", "grad", "fun"),
+
+  stickyRecalcN = 4,
+  maxOdeRecalc = 5,
+  odeRecalcFactor = 10^(0.5),
+  indTolRelax = TRUE,
+
+  eventType = c("central", "forward"),
+  shiErr = (.Machine$double.eps)^(1 / 3),
+  shi21maxFD = 20L,
+
+  optimHessType = c("central", "forward"),
+  hessErr = (.Machine$double.eps)^(1 / 3),
+  shi21maxHess = 20L,
+
+  useColor = NULL,
+  printNcol = NULL, #
+  print = 1L, #
+  normType = c("rescale2", "mean", "rescale", "std", "len", "constant"), #
+  scaleType = c("nlmixr2", "norm", "mult", "multAdd"), #
+  scaleCmax = 1e5, #
+  scaleCmin = 1e-5, #
+  scaleC = NULL,
+  scaleTo = 1.0,
+  gradTo = 1.0,
+
+  addProp = c("combined2", "combined1"),
+  propZero = c("focei", "legacy"),
+  eventSens = c("jump", "fd"),
+  sensMethod = c("default", "forward"),
+  calcTables = TRUE,
+  compress = TRUE,
+  covMethod = c("r", "nlminb", ""),
+  adjObf = TRUE,
+  aboveStartTol = 0.01,
+  ci = 0.95,
+  sigdig = 3,
+  sigdigTable = NULL,
+  ...,
+  corWarn = 0.95,
+  thetaBoundWarn = 1e-4,
+  zeroGradWarn = TRUE,
+  condWarn = 1000
+) {
+  checkmate::assertIntegerish(eval.max, len = 1, any.missing = FALSE, lower = 1)
+  checkmate::assertIntegerish(iter.max, len = 1, any.missing = FALSE, lower = 1)
+  checkmate::assertIntegerish(trace, len = 1, any.missing = FALSE, lower = 0)
+  # nlminb convergence tolerances from sigdig (FOCEi mechanism, matches
+  # foceiControl reltol/x.tol); a user value wins, sigdig=NULL keeps the defaults
+  if (is.null(rel.tol)) {
+    rel.tol <- if (!is.null(sigdig)) .sigdigOptTol(sigdig) else 1e-10
+  }
+  if (is.null(x.tol)) {
+    x.tol <- if (!is.null(sigdig)) .sigdigOptTol(sigdig) else 1.5e-8
+  }
+  checkmate::assertNumeric(rel.tol, len = 1, any.missing = FALSE, lower = 0)
+  checkmate::assertNumeric(x.tol, len = 1, any.missing = FALSE, lower = 0)
+  checkmate::assertNumeric(xf.tol, len = 1, any.missing = FALSE, lower = 0)
+  checkmate::assertNumeric(step.min, len = 1, any.missing = FALSE, lower = 0)
+  checkmate::assertNumeric(step.max, len = 1, any.missing = FALSE, lower = 0)
+  checkmate::assertLogical(optExpression, len = 1, any.missing = FALSE)
+  checkmate::assertLogical(literalFix, len = 1, any.missing = FALSE)
+  checkmate::assertLogical(literalFixRes, len = 1, any.missing = FALSE)
+
+  checkmate::assertLogical(sumProd, len = 1, any.missing = FALSE)
+  checkmate::assertLogical(returnNlminb, len = 1, any.missing = FALSE)
+  checkmate::assertLogical(calcTables, len = 1, any.missing = FALSE)
+  checkmate::assertLogical(compress, len = 1, any.missing = TRUE)
+  checkmate::assertLogical(adjObf, len = 1, any.missing = TRUE)
+  checkmate::assertNumber(aboveStartTol, lower = 0, na.ok = TRUE)
+
+  solveType <- .nlmCtlCode(solveType, c("hessian" = 3L, "grad" = 2L, "fun" = 1L), "solveType")
+
+  # the Hessian a "hessian" fit already computes at the estimates, as nlmControl()
+  # uses nlm's own
+  if (missing(covMethod) && solveType == 3L) {
+    covMethod <- "nlminb"
+  } else {
+    covMethod <- .nlmCtlCovMethod(covMethod, match.arg(covMethod))
+  }
+  if (covMethod == "nlminb" && !any(solveType == 2:3)) {
+    .covWarn("covMethod=\"nlminb\" needs solveType \"grad\" or \"hessian\"; using \"r\"")
+    covMethod <- "r"
+  }
+
+  eventType <- .nlmCtlCode(eventType, c("central" = 2L, "forward" = 1L), "eventType")
+  optimHessType <- .nlmCtlCode(optimHessType, c("central" = 2L, "forward" = 1L), "optimHessType")
+
+  .assertPositiveEps(shiErr)
+  .assertPositiveEps(hessErr)
+
+  checkmate::assertIntegerish(shi21maxFD, lower = 1, any.missing = FALSE, len = 1)
+  checkmate::assertIntegerish(shi21maxHess, lower = 1, any.missing = FALSE, len = 1)
+
+  checkmate::assertIntegerish(stickyRecalcN, any.missing = FALSE, lower = 0, len = 1)
+  checkmate::assertIntegerish(maxOdeRecalc, any.missing = FALSE, len = 1)
+  checkmate::assertNumeric(odeRecalcFactor, len = 1, lower = 1, any.missing = FALSE)
+  checkmate::assertLogical(indTolRelax, any.missing = FALSE, len = 1)
+
+  .xtra <- list(...)
+  .bad <- names(.xtra)
+  .bad <- .bad[!(.bad %in% c("genRxControl", "iterPrintControl"))]
+  if (length(.bad) > 0) {
+    stop("unused argument: ", paste(paste0("'", .bad, "'", sep = ""), collapse = ", "), call. = FALSE)
+  }
+
+  .genRxControl <- FALSE
+  if (!is.null(.xtra$genRxControl)) {
+    .genRxControl <- .xtra$genRxControl
+  }
+  if (is.null(rxControl)) {
+    if (!is.null(sigdig)) {
+      rxControl <- .rxControlScaleSigdig(rxode2::rxControl(sigdig = .sigdigTol(sigdig)), sigdig)
+    } else {
+      rxControl <- rxode2::rxControl(atol = 1e-4, rtol = 1e-4)
+    }
+    .genRxControl <- TRUE
+  } else if (inherits(rxControl, "rxControl")) {} else if (is.list(rxControl)) {
+    rxControl <- .rxControlScaleSigdig(do.call(rxode2::rxControl, rxControl), sigdig, skip = names(rxControl))
+  } else {
+    stop("solving options 'rxControl' needs to be generated from 'rxode2::rxControl'", call = FALSE)
+  }
+  if (!is.null(sigdig)) {
+    checkmate::assertNumeric(sigdig, lower = 1, finite = TRUE, any.missing = TRUE, len = 1)
+    if (is.null(sigdigTable)) {
+      sigdigTable <- round(sigdig)
+    }
+  }
+  if (is.null(sigdigTable)) {
+    sigdigTable <- 3
+  }
+  checkmate::assertIntegerish(sigdigTable, lower = 1, len = 1, any.missing = FALSE)
+
+  .iterPrintControl <- .absorbIterPrintControl(
+    print = print,
+    printNcol = printNcol,
+    useColor = useColor,
+    iterPrintControl = .xtra$iterPrintControl
+  )
+  scaleType <- .ctlIdx(scaleType, .scaleTypeIdx, match.arg(scaleType))
+
+  normType <- .ctlIdx(normType, .normTypeIdx, match.arg(normType))
+  checkmate::assertNumeric(scaleCmax, lower = 0, any.missing = FALSE, len = 1)
+  checkmate::assertNumeric(scaleCmin, lower = 0, any.missing = FALSE, len = 1)
+  if (!is.null(scaleC)) {
+    checkmate::assertNumeric(scaleC, lower = 0, any.missing = FALSE)
+  }
+  checkmate::assertNumeric(scaleTo, len = 1, lower = 0, any.missing = FALSE)
+  checkmate::assertNumeric(gradTo, len = 1, lower = 0, any.missing = FALSE)
+
+  .corWarnCheck(corWarn)
+
+  .thetaBoundWarnCheck(thetaBoundWarn)
+
+  checkmate::assertFlag(zeroGradWarn)
+  .condWarnCheck(condWarn)
+  checkmate::assertString(stopFile, min.chars = 1, null.ok = TRUE)
+  checkmate::assertNumber(maxTime, lower = 0, finite = TRUE, null.ok = TRUE)
+  .ret <- list(
+    aboveStartTol = as.double(aboveStartTol),
+    stopFile = stopFile,
+    maxTime = maxTime,
+    eval.max = eval.max,
+    iter.max = iter.max,
+    trace = trace, # nolint
+    abs.tol = abs.tol,
+    rel.tol = rel.tol,
+    x.tol = x.tol,
+    xf.tol = xf.tol,
+    step.min = step.min,
+    step.max = step.max,
+    sing.tol = sing.tol,
+    scale.init = scale.init,
+    diff.g = diff.g,
+    scale = scale,
+    solveType = solveType,
+    stickyRecalcN = as.integer(stickyRecalcN),
+    maxOdeRecalc = as.integer(maxOdeRecalc),
+    odeRecalcFactor = odeRecalcFactor,
+    indTolRelax = indTolRelax,
+
+    eventType = eventType,
+    shiErr = shiErr,
+    shi21maxFD = as.integer(shi21maxFD),
+
+    optimHessType = optimHessType,
+    hessErr = hessErr,
+    shi21maxHess = as.integer(shi21maxHess),
+
+    iterPrintControl = .iterPrintControl,
+    scaleType = scaleType,
+    normType = normType,
+
+    scaleCmax = scaleCmax,
+    scaleCmin = scaleCmin,
+    scaleC = scaleC,
+    scaleTo = scaleTo,
+    gradTo = gradTo,
+
+    covMethod = covMethod,
+    optExpression = optExpression,
+    literalFix = literalFix,
+    literalFixRes = literalFixRes,
+    sumProd = sumProd,
+    rxControl = rxControl,
+    returnNlminb = returnNlminb,
+    addProp = match.arg(addProp),
+    propZero = match.arg(propZero),
+    eventSens = match.arg(eventSens),
+    sensMethod = match.arg(sensMethod),
+    calcTables = calcTables,
+    compress = compress,
+    corWarn = corWarn,
+    thetaBoundWarn = as.double(thetaBoundWarn),
+    zeroGradWarn = zeroGradWarn,
+    condWarn = condWarn,
+    ci = ci,
+    sigdig = sigdig,
+    sigdigTable = sigdigTable,
+    genRxControl = .genRxControl
+  )
+  class(.ret) <- "nlminbControl"
+  .ret
+}
+
+#' @export
+rxUiDeparse.nlminbControl <- function(object, var) {
+  # covMethod's default follows solveType, so compare it with the default for the
+  # object's own solveType
+  .default <- nlminbControl()
+  .st <- tryCatch(nlminbControl(solveType = object$solveType)$covMethod, error = function(e) NULL)
+  if (!is.null(.st)) {
+    .default$covMethod <- .st
+  }
+  .deparseControl(object, var, .default)
+}
+
+#' A surrogate function for nlminb to call for ode solving
+#'
+#' @param pars Parameters that will be estimated
+#' @return Predictions
+#' @details
+#' This is an internal function and should not be called directly.
+#' @author Matthew L. Fidler
+#' @keywords internal
+#' @export
+.nlmixrNlminbFunC <- function(pars) {
+  .Call(`_nlmixr2est_nlminbFunC`, pars, 1L)
+}
+#' @rdname dot-nlmixrNlminbFunC
+#' @export
+.nlmixrNlminbGradC <- function(pars) {
+  .Call(`_nlmixr2est_nlminbFunC`, pars, 2L)
+}
+#' @rdname dot-nlmixrNlminbFunC
+#' @export
+.nlmixrNlminbHessC <- function(pars) {
+  .Call(`_nlmixr2est_nlminbFunC`, pars, 3L)
+}
+#' Get the nlminb family control
+#'
+#' @param env nlminb nlminbization environment
+#' @param ... Other arguments
+#' @return Nothing, called for side effects
+#' @author Matthew L. Fidler
+#' @noRd
+.nlminbFamilyControl <- function(env, ...) {
+  .nlmFamilyControlGeneric(env, nlmixr2est::nlminbControl, "nlminbControl")
+}
+
+
+#' @rdname nmObjHandleControlObject
+#' @export
+nmObjHandleControlObject.nlminbControl <- function(control, env) assign("nlminbControl", control, envir = env)
+
+#' @rdname nmObjGetControl
+#' @export
+nmObjGetControl.nlminb <- function(x, ...) .nmObjGetControlByClass(x, "nlminbControl")
+
+#' @rdname getValidNlmixrControl
+#' @export
+getValidNlmixrCtl.nlminb <- function(control) .getValidCtl(control, "nlminbControl", "nlminb")
+
+.nlminbFitModel <- function(ui, dataSav) {
+  # Use nlmEnv and function for DRY principle
+  .ctl <- ui$control
+  .keep <- c(
+    "eval.max",
+    "iter.max",
+    "trace",
+    "abs.tol",
+    "rel.tol",
+    "x.tol",
+    "xf.tol",
+    "step.min",
+    "step.max",
+    "sing.tol",
+    "diff.g",
+    "scale.init"
+  )
+  if (is.null(.ctl$diff.g)) {
+    .keep <- .keep[.keep != "diff.g"]
+  }
+  if (is.null(.ctl$scale.init)) {
+    .keep <- .keep[.keep != "scale.init"]
+  }
+  .oCtl <- setNames(
+    lapply(.keep, function(x) {
+      .ctl[[x]]
+    }),
+    .keep
+  )
+  class(.ctl) <- NULL
+  if (.ctl$solveType == 1L) {
+    .mi <- ui$nlmRxModel
+  } else {
+    .mi <- ui$nlmSensModel
+  }
+  .p <- setNames(ui$nlmParIni, ui$nlmParName)
+  .env <- .nlmSetupEnv(.p, ui, dataSav, .mi, .ctl, lower = ui$optimParLower, ui$optimParUpper)
+  on.exit({
+    .nlmFreeEnv()
+  })
+  if (.ctl$solveType == 1L) {
+    # pred only
+    .ret <- bquote(stats::nlminb(
+      start = .(.env$par.ini),
+      objective = .(nlmixr2est::.nlmixrNlminbFunC),
+      scale = .(.ctl$scale),
+      control = .(.oCtl),
+      lower = .(.env$lower),
+      upper = .(.env$upper)
+    ))
+  } else {
+    # grad/hessian added
+    if (.ctl$solveType == 2L) {
+      # Gradient
+      .ret <- bquote(stats::nlminb(
+        start = .(.env$par.ini),
+        objective = .(nlmixr2est::.nlmixrNlminbFunC),
+        gradient = .(nlmixr2est::.nlmixrNlminbGradC),
+        scale = .(.ctl$scale),
+        control = .(.oCtl),
+        lower = .(.env$lower),
+        upper = .(.env$upper)
+      ))
+    } else {
+      # Gradient / Hessian
+      .ret <- bquote(stats::nlminb(
+        start = .(.env$par.ini),
+        objective = .(nlmixr2est::.nlmixrNlminbFunC),
+        gradient = .(nlmixr2est::.nlmixrNlminbGradC),
+        hessian = .(nlmixr2est::.nlmixrNlminbHessC),
+        scale = .(.ctl$scale),
+        control = .(.oCtl),
+        lower = .(.env$lower),
+        upper = .(.env$upper)
+      ))
+    }
+  }
+  .ret <- .nlmStopOpt(eval(.ret), "par", "objective")
+  if (.ctl$covMethod == "nlminb") {
+    .ret$hessian <- .nlmGradHessian(.ret$par)
+  }
+  .nlmFinalizeList(.env, .ret, par = "par", printLine = TRUE, hessianCov = TRUE)
+}
+
+.nlminbControlToFoceiControl <- function(env, assign = TRUE) {
+  .nlmFamilyControlToFoceiControl(env, "nlminbControl", assign)
+}
+
+.nlminbFamilyFit <- function(env, ...) {
+  .nlmFamilyFitGeneric(
+    env,
+    "nlminb",
+    .nlminbFitModel,
+    "par",
+    objective = "objective",
+    controlToFocei = .nlminbControlToFoceiControl,
+    returnFlag = "returnNlminb"
+  )
+}
+
+#' @rdname nlmixr2Est
+#' @export
+nlmixr2Est.nlminb <- function(env, ...) {
+  .ui <- env$ui
+  rxode2::assertRxUiPopulationOnly(.ui, " for the estimation routine 'nlminb', try 'focei'", .var.name = .ui$modelName)
+  rxode2::assertRxUiRandomOnIdOnly(.ui, " for the estimation routine 'nlminb'", .var.name = .ui$modelName)
+  .nlminbFamilyControl(env, ...)
+  on.exit(
+    {
+      if (exists("control", envir = .ui)) rm("control", envir = .ui)
+    },
+    add = TRUE
+  )
+  .nlminbFamilyFit(env, ...)
+}
+attr(nlmixr2Est.nlminb, "nlmixr2LikPenalty") <- "full"
+attr(nlmixr2Est.nlminb, "covPresent") <- TRUE
+attr(nlmixr2Est.nlminb, "unbounded") <- FALSE
