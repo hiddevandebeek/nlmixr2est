@@ -172,6 +172,11 @@
   second time, so a `linCmt()` objective evaluation is faster.  Results are unchanged.  Needs an rxode2 whose
   `rxLhsStoreSet()` keeps peer-model rows and transform values.
 - `covMethod = "analytic"` on a Laplace fit (and on a `dnorm()` endpoint) is declined with a message and the finite-difference covariance is used; with `fast = TRUE` it reported standard errors about ten times too small.
+- With an rxode2 that has the one-pass adjoint sweep (`rxode2AdjXComb`), the FOCEi adjoint gradient
+  (`adjointGrad = TRUE`, the Laplace one included) declares which states of its model repeat the layout of the
+  model's own states, so rxode2 sweeps adjoints of the model states only instead of inverting the iteration matrix
+  of the whole augmented model.  The values do not change.  An older rxode2 works as before;
+  `options(nlmixr2est.adjointBlocks = FALSE)` switches the declaration off.
 
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
