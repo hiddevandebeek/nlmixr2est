@@ -30,12 +30,13 @@
 #' below keep those fits on the forward gradient.  An rxode2 that fixes one of them reports it as `TRUE` in
 #' `rxode2::.rxAdjointDoseFixes()` (a named logical with any of `ss2`, `lagSs`, `lagAddl`, `rateDurSs`,
 #' `etaRateDur`, `etaDoseSs`, `etaLagInf`, `etaRateDurSs`, `etaRateDurSs2`, `ssInfusionThreads`,
-#' `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`, `etaFRateDurTied`, `sweepLagSs`), and that row stops
-#' declining without any change here.
+#' `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`, `etaFRateDurTied`, `sweepLagSs`, `sweepJumpRule`), and
+#' that row stops declining without any change here.
 #' `options(nlmixr2est.adjointDoseCaps)` (a named logical) overrides it, for tests.
 #' @return named logical: `ss2`, `lagSs`, `lagAddl`, `rateDurSs`, `etaRateDur`, `etaDoseSs`, `etaLagInf`,
 #'   `etaRateDurSs`, `etaRateDurSs2`, `ssInfusionThreads`, `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`,
-#'   `etaFRateDurTied`, `sweepLagSs` (the sweep Hessian's pair rows of a lagged steady-state dose)
+#'   `etaFRateDurTied`, `sweepLagSs` (the sweep Hessian's pair rows of a lagged steady-state dose),
+#'   `sweepJumpRule` (its pair rows of every dosing record)
 #' @noRd
 .foceiAdjointDoseCaps <- function() {
   .k <- c(
@@ -53,7 +54,8 @@
     "etaFRateDur",
     "etaLagInfRetrans",
     "etaFRateDurTied",
-    "sweepLagSs"
+    "sweepLagSs",
+    "sweepJumpRule"
   )
   .r <- stats::setNames(rep(FALSE, length(.k)), .k)
   .f <- .nmRxFun(".rxAdjointDoseFixes")
@@ -452,20 +454,7 @@
     # an event time that moves with a parameter needs a time-jump term rxode2's sweep does not have (rxode2
     # itself refuses one); a fixed one (constants, covariates) is only a stop.  `x$mtime` holds the generated
     # mtime() lines, the time switches rxode2 declares for `t >= g(theta, eta)` included
-    mtime = function(x) {
-      # (the prologue lines that ride with them, rx_time_pk among them, are not event times)
-      .rhs <- sub("^[^~=]*[~=]", "", grep("^\\s*mtime\\(", x$mtime, value = TRUE))
-      if (any(grepl("(^|[^A-Za-z0-9_.])(THETA|ETA)(\\[|_)[0-9]+", .rhs))) {
-        return("an mtime() or time switch moving with a parameter is not covered")
-      }
-      # the fixed value is inlined into the expansion (.foceiAdjointMtimeInline()), which reads it at every step
-      .re <- paste0(
-        "(^|[^A-Za-z0-9_.])(",
-        paste(c("t", "time", "tad", "tafd", "tlast", "tfirst", x$facts$tv), collapse = "|"),
-        ")($|[^A-Za-z0-9_.])"
-      )
-      if (any(grepl(.re, .rhs))) "an mtime() reading time or a time-varying covariate is not covered"
-    },
+    mtime = function(x) .foceiAdjointMtimeWhy(x$mtime, x$facts$tv),
     pkTime = function(x) {
       if (any(grepl("(?<![A-Za-z0-9_.])rx_time_pk(?![A-Za-z0-9_.])", c(x$lines, x$dose), perl = TRUE))) {
         "time in a statement that reads no state is not covered"
@@ -800,12 +789,13 @@
 #' @return `modTxt` with each mtime variable replaced by its parenthesized value
 #' @noRd
 .foceiAdjointMtimeInline <- function(modTxt, mtime) {
-  .re <- "^\\s*mtime\\(\\s*([A-Za-z._][A-Za-z0-9._]*)\\s*\\)\\s*[~=]\\s*(.*?);?\\s*$"
+  # (a time switch that reads no theta or eta is a plain `rx_tsw_<k>_` assignment among the mtime() lines)
+  .re <- "^\\s*(?:mtime\\(\\s*([A-Za-z._][A-Za-z0-9._]*)\\s*\\)|(rx_tsw_[0-9]+_))\\s*[~=]\\s*(.*?);?\\s*$"
   for (.l in rev(grep(.re, .foceiUnbracket(mtime), value = TRUE, perl = TRUE))) {
-    .v <- gsub(".", "\\.", sub(.re, "\\1", .l, perl = TRUE), fixed = TRUE)
+    .v <- gsub(".", "\\.", sub(.re, "\\1\\2", .l, perl = TRUE), fixed = TRUE)
     modTxt <- gsub(
       paste0("(?<![A-Za-z0-9_.])", .v, "(?![A-Za-z0-9_.])"),
-      paste0("(", sub(.re, "\\2", .l, perl = TRUE), ")"),
+      paste0("(", sub(.re, "\\3", .l, perl = TRUE), ")"),
       modTxt,
       perl = TRUE
     )
@@ -835,6 +825,29 @@
   }))
   .copy <- setdiff(.copy, .lhs)
   if (length(.copy) == 0L) character(0) else paste0(.copy, "(0)=0*THETA_1_")
+}
+
+#' Why a sweep cannot take these `mtime()` lines
+#'
+#' An event time that moves with a parameter needs a time-jump term rxode2's sweeps do not have (rxode2 itself
+#' refuses one); a fixed one (constants, constant covariates) is only a stop, and its value is inlined into the
+#' expansion (`.foceiAdjointMtimeInline()`), which reads it at every step.
+#' @param mtime the generated `mtime()` lines, the time switches rxode2 declares for `t >= g(theta, eta)`
+#'   included (the prologue lines that ride with them, `rx_time_pk` among them, are not event times)
+#' @param tv covariates that vary within a subject
+#' @return character(1) or `NULL`
+#' @noRd
+.foceiAdjointMtimeWhy <- function(mtime, tv) {
+  .rhs <- sub("^[^~=]*[~=]", "", grep("^\\s*mtime\\(", mtime, value = TRUE))
+  if (any(grepl("(^|[^A-Za-z0-9_.])(THETA|ETA)(\\[|_)[0-9]+", .rhs))) {
+    return("an mtime() or time switch moving with a parameter is not covered")
+  }
+  .re <- paste0(
+    "(^|[^A-Za-z0-9_.])(",
+    paste(c("t", "time", "tad", "tafd", "tlast", "tfirst", tv), collapse = "|"),
+    ")($|[^A-Za-z0-9_.])"
+  )
+  if (any(grepl(.re, .rhs))) "an mtime() reading time or a time-varying covariate is not covered"
 }
 
 #' Replace the augmented model by its adjoint expansion
