@@ -223,7 +223,7 @@ test_that("the steady-state read is only in the model of data with a steady stat
   expect_true(grepl(",-15,", txt(s), fixed = TRUE))
 })
 
-test_that("evid=2 rows fall back to the standard gradient with a runInfo note", {
+test_that("evid=2 rows are solved as ODEs with a runInfo note", {
   skip_on_cran()
   skip_if_not(.rxFoceiLinCmtCarryCapable())
   d <- data.frame(
@@ -238,8 +238,7 @@ test_that("evid=2 rows fall back to the standard gradient with a runInfo note", 
   fit <- suppressWarnings(suppressMessages(
     nlmixr2est::nlmixr2(.carryModCov, d, est = "focei", control = .carryFitCtl("auto"))
   ))
-  expect_identical(fit$foceiControl$linCmtSensCarry, "none")
-  expect_true(any(grepl("carry gradient off", unlist(fit$runInfo))))
+  expect_true(any(grepl("linCmt() solved as ODEs", unlist(fit$runInfo), fixed = TRUE)))
   expect_false(grepl("rx_lcCarry", .carryInnerTxt(fit)))
   # without the carry the etas are differenced: the ODE model's objective
   ode <- suppressMessages(rxode2::linToOde(rxode2::assertRxUi(.carryModCov)))
@@ -459,7 +458,10 @@ test_that("laplace with an iterated steady state and a changing weight: the ODE 
   expect_equal(fit[[1]]$objf, fit[[2]]$objf, tolerance = 1e-4)
   # the exact Hessian was asked for and could not be used: the fit stayed fast and says so
   expect_true(fit[[1]]$foceiControl$fast)
-  expect_match(paste(fit[[1]]$runInfo, collapse = "\n"), "exact eta Hessian not finite for 4 subjects")
+  # (nlmixr2/rxode2lincmt#107 follows such a steady state: the exact Hessian is used)
+  .follows <- exists(".linCmtCapabilities", envir = asNamespace("rxode2lincmt"), inherits = FALSE)
+  .said <- any(grepl("exact eta Hessian not finite for 4 subjects", unlist(fit[[1]]$runInfo)))
+  expect_identical(.said, !.follows)
 })
 
 test_that("with the carry, a Hessian that is not finite for another reason is not replaced", {
