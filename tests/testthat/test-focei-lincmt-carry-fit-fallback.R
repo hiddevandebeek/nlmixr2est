@@ -610,3 +610,46 @@ test_that("the steady-state probes leave the random number streams where they we
     })
   }
 })
+
+test_that("a carry switched off for the data is off with differenced etas in a refit and in setCov()", {
+  skip_on_cran()
+  skip_if_not(.rxFoceiLinCmtCarryCapable())
+  # as with an rxode2lincmt that cannot follow the steady state
+  testthat::local_mocked_bindings(.rxFoceiLinCmtCarrySsServed = function(data) FALSE, .package = "nlmixr2est")
+  tobs <- c(0.5, 2, 4.3, 8, 11.5, 15, 24)
+  d <- .carrySsDat(
+    6,
+    data.frame(time = 0, amt = 100, ii = 12, ss = 1),
+    tobs,
+    function(i) 20 * exp(-0.08 * tobs) * (1 + 0.08 * (i - 3)),
+    function(i, time) 60 + 6 * i + 3 * time
+  )
+  mod <- function(lin) {
+    rxode2::rxode2(.carrySsMod(
+      lin,
+      "tcl <- -1; tv <- 1.5; wcl <- 0.75; eta.cl ~ 0.1; eta.v ~ 0.08; add.sd <- 0.3",
+      "cl <- exp(tcl + eta.cl + wcl * log(wt / 70)); v <- exp(tv + eta.v)"
+    ))
+  }
+  fit <- function(m) .carrySsFit(m, d, sigdig = 8, maxInnerIterations = 500L)
+  f <- fit(mod(TRUE))
+  o <- fit(mod(FALSE))
+  expect_identical(f$foceiControl$linCmtSensCarry, "none")
+  expect_true(all(nchar(grep("steady state", f$runInfo, value = TRUE)) < 75L))
+  r <- suppressWarnings(suppressMessages(nlmixr2est::nlmixr2(f, d, "focei", control = f$foceiControl)))
+  expect_identical(r$foceiControl$foceiLinCmtFdEta, f$foceiControl$foceiLinCmtFdEta)
+  expect_equal(r$objective, f$objective, tolerance = 1e-6)
+  suppressWarnings(suppressMessages({
+    nlmixr2est::setCov(f, "r,s")
+    nlmixr2est::setCov(o, "r,s")
+  }))
+  expect_equal(f$parFixedDf$SE[1:3], o$parFixedDf$SE[1:3], tolerance = 0.05)
+})
+
+test_that("a linCmt() probe restores the seed 2^31", {
+  old <- rxode2::rxGetSeed()
+  on.exit(rxode2::rxSetSeed(if (is.na(old)) 2^31 else if (old == -1L) -1 else old %% 2^32))
+  rxode2::rxSetSeed(2^31)
+  expect_true(.rxFoceiLinCmtProbe(function() TRUE))
+  expect_identical(rxode2::rxGetSeed(), NA_integer_)
+})

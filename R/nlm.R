@@ -911,7 +911,7 @@ attr(rxUiGet.nlmHdTheta, "rstudio") <- emptyenv()
     .carry <- NULL
     .s$..linCmtSsFd <- TRUE
     warning(
-      "steady-state rows need a newer rxode2 or rxode2lincmt for linCmt() sensitivities: finite differences used",
+      "steady state needs newer rxode2/rxode2lincmt: finite differences used",
       call. = FALSE
     )
   }
