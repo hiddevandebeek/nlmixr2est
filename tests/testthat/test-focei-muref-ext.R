@@ -248,7 +248,7 @@ nmTest({
     }
     .d <- nlmixr2data::theo_sd
     .d$WT <- 70 + 10 * sin(.d$ID)
-    suppressMessages(suppressWarnings(nlmixr2(
+    .fit <- suppressMessages(suppressWarnings(nlmixr2(
       .mmMod(),
       .d,
       "focei",
@@ -263,6 +263,9 @@ nmTest({
         rxControl = rxode2::rxControl(cores = 1L, atol = 1e-10, rtol = 1e-10)
       )
     )))
+    # the fit reused the covariate's eta and the gradient is the analytic one, not a difference fallback
+    expect_true("WT" %in% .fit$control$foceiConstCovs)
+    expect_gt(.fit$env$nAnalyticGradDirect, 0L)
     expect_equal(as.numeric(.res$g), .res$fd, tolerance = 1e-4)
   })
 
