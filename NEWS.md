@@ -7,6 +7,9 @@
   There the sweep Hessian and the predicted modes are used as well, and a
   residual error parameter below 0.1 is differenced with a step relative to
   itself (a small one had standard errors that were too small).
+- A covariance from the exact route that is computed and not usable is the fit's result (`covMethod = "failed"`
+  or the listed fallback); it was computed a second time by differences.
+- The "singular inner Hessian" warning of the final objective is no longer lost when a covariance is computed.
 - The covariance from the exact gradient (`covGrad`) now serves models with an estimated `boxCox()` or
   `yeoJohnson()` lambda; they used the finite-difference covariance before.
 - The covariance from the exact gradient (`covGrad`) now serves models with priors on `theta` or `omega`;
@@ -22,6 +25,8 @@
 
 - `setCov(fit, "analytic")` on a fit with `maxInnerIterations = 0` gives the covariance at the held ETAs, as
   `covMethod = "analytic"` of the fit does; it gave the one for re-optimized ETAs.
+- A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
+  outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
