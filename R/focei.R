@@ -6093,11 +6093,13 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## thetas reuse an eta's sensitivity states.
   ## Version 38 (30-36: other open pull requests): dropZeroSens defaults to TRUE for every route.
   ## Version 39 (30 in its pull request): the adjoint set-ups carry the blocks of their base states.
+  ## Version 40 (30 in its pull request): the AGQ adjoint set-up carries the plain node model (nodeAdj) beside the
+  ## one-pass blocks.
   ## Version 41: the dose terms beside the linCmt() eta carry; ar() from the residual's own line.
   ## Version 42: the default Laplace finite-difference Hessian and the linCmt() dose directions key the bundle.
   ## Version 43: an adjoint model is kept only for checked dosing modifiers, and the bundle gained stateLag and fdWhy.
-  ## Version 47: one number for each of the changes since 43.
-  .cacheFormat <- 47L
+  ## Version 48: one number for each of the changes since 43.
+  .cacheFormat <- 48L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -9104,12 +9106,14 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .env$qx <- .ag$x
     .env$qw <- .ag$w
     .env$qcenter <- match(.control$agqCenter, c("mode", "start", "prior"), 1L) - 1L
-    .env$qstart <- .agqStartGridFor(.control$agqStartGrid, .env$qcenter, .env$idLvl, ui$eta)
+    .grid <- if (is.null(.control$agqStartGrid)) .agqRefitGrid$grid else .control$agqStartGrid
+    .env$qstart <- .agqStartGridFor(.grid, .env$qcenter, .env$idLvl, ui$eta)
     # the cached first node is the current mode, which only a "mode" grid holds
     .env$qfirst <- .ag$first && .env$qcenter == 0L
     .env$nAGQ <- .control$nAGQ
-    .env$aqLow <- .control$agqLow
-    .env$aqHi <- .control$agqHi
+    .clamp <- .llikClamp(.control)
+    .env$aqLow <- .clamp[1]
+    .env$aqHi <- .clamp[2]
   } else {
     .env$aqn <- 0L
     .env$agqLabel <- ""
