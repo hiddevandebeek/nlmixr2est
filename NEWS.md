@@ -103,6 +103,9 @@
 
 - A `rate()` or `dur()` that reads a state now runs without the analytic outer gradient and second-order
   models; with `fast = TRUE` and `est = "laplace"` the objective and the etas were wrong, without a message.
+- FOCEi reads each record's model outputs from rxode2's store of the solve instead of evaluating the model a
+  second time, so a `linCmt()` objective evaluation is faster.  Results are unchanged.  Needs an rxode2 whose
+  `rxLhsStoreSet()` keeps peer-model rows and transform values.
 
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
