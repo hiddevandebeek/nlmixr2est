@@ -3874,6 +3874,8 @@ double likInner0(double *eta, int id) {
     } else if (fInd->doFD == 0) {
       neqGuard.reset(new OdeSwapScope(odeSlotInner, ind, op));
       {
+        // the record is replayed by a solve under this numbering of CMT (a larger pooled peer numbers it otherwise)
+        OdeSwapCmtScope cmtKept(odeSlotInner, op, ind);
         AdjKeepStashScope stashOn(adjKeepWant(_rxId, eta));
         j = likInner0InnerSolve(op, ind, fInd, _rxId);
       }

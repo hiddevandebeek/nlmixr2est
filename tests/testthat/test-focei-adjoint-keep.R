@@ -272,4 +272,83 @@ nmTest({
     expect_gt(.on$seeded[1], 0)
     expect_equal(.on$keep[["replayed"]], 0)
   })
+  test_that("several endpoints and a larger pooled model: the inner solve's record is still replayed", {
+    .skipAdj()
+    .m <- function() {
+      ini({
+        tka <- 0.3
+        tcl <- -1
+        tv <- 1.5
+        tr <- 1
+        eta.cl ~ 0.1
+        eta.r ~ 0.1
+        add.sd <- 0.2
+        add.e <- 0.3
+      })
+      model({
+        ka <- exp(tka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        d/dt(resp) <- 1 - 0.6 * resp
+        resp(0) <- exp(tr + eta.r)
+        cp <- center / v
+        cp ~ add(add.sd) | cpc
+        e <- resp
+        e ~ add(add.e) | resp
+      })
+    }
+    .t <- c(0, 0.5, 1, 2, 4, 8, 12, 24)
+    .d2 <- do.call(
+      rbind,
+      lapply(1:6, function(.i) {
+        rbind(
+          data.frame(ID = .i, TIME = 0, EVID = 1L, AMT = 100, CMT = "depot", DV = NA_real_),
+          data.frame(
+            ID = .i,
+            TIME = rep(.t, each = 2),
+            EVID = 0L,
+            AMT = 0,
+            CMT = rep(c("cpc", "resp"), length(.t)),
+            DV = as.vector(rbind(10 * exp(-0.08 * .t) * (1 - exp(-1.35 * .t)) + 0.1, 2 + 0.01 * .t)) + 0.02 * .i
+          )
+        )
+      })
+    )
+    # the conditional Hessian model has the most states: it sizes the solve pool and renumbers CMT for the others
+    .grads2 <- function(keep) {
+      withr::local_options(list(nlmixr2est.adjKeepLast = keep, nlmixr2est.adjKeepStep = Inf))
+      .g <- list()
+      .opt <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+        fn(par)
+        .g[[1L]] <<- gr(par)
+        .y <- par + 0.02 * rep_len(c(1, -1), length(par))
+        fn(par)
+        fn(.y)
+        .g[[2L]] <<- gr(.y)
+        list(x = par, convergence = 0L, message = "")
+      }
+      .f <- suppressMessages(suppressWarnings(nlmixr2(
+        .m,
+        .d2,
+        "focei",
+        foceiControl(
+          print = 0L,
+          covMethod = "",
+          calcTables = FALSE,
+          fast = TRUE,
+          adjointGrad = TRUE,
+          etaPolish = "none",
+          innerHessian = "conditional",
+          outerOpt = .opt
+        )
+      )))
+      list(g = .g, keep = .f$env$nAdjKeep)
+    }
+    .on <- .grads2(TRUE)
+    .off <- .grads2(FALSE)
+    expect_gt(.on$keep[["replayed"]], 0)
+    expect_equal(.on$g, .off$g, tolerance = 1e-8)
+  })
 })
