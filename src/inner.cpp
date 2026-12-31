@@ -808,6 +808,8 @@ struct focei_options {
   int nAdjChkSolve = 0, nAdjChkResolve = 0;
   std::vector<double> adjTolTight[2];
   std::vector<int> adjChkFailedIds;   // the subjects counted in nAdjChkFailed (0-based), named in the one message
+  int nAdjChkPenal = 0;               // those of nAdjChkFailed the objective penalized: no difference, named apart
+  std::vector<int> adjChkPenalIds;
   int warnedAdjCheck = 0;      // the per-fit message was given
   // Subjects whose augmented solve produced a non-finite read and was RESCUED by the
   // per-individual tolerance relaxation instead of being written off to the finite
@@ -10255,7 +10257,6 @@ struct FoceiGradPooledSetup : OuterCols {
   std::vector<int> adjChkTan, adjChkPar;   // rxode2's reversal check: the tangent map (empty: not given)
   std::vector<int> adjBlk;   // the base states' blocks with the model states' layout (nBlk x adjNbase)
   int adjNbase = 0, adjNout = 0, adjNp = 0, adjMethod = 0, adjJacN = 0;
-  bool adjRefuseAll = false;   // a refused subject sends the fit to the forward gradient (no finite difference)
   t_dydt adjJacFn = nullptr;   // the Jacobian companion
   // a trust fit served by the sweep Hessian: its gradient is the sweep's, the adjoint companion is never built
   bool adjSweepOnly = false;
@@ -10766,7 +10767,6 @@ static void loadAdjFields(const List &st, FoceiGradPooledSetup &G) {
   G.adjType = _ivFrom(st["adjType"]); G.adjSrc = _ivFrom(st["adjSrc"]); G.adjScale = _ivFrom(st["adjScale"]);
   G.adjNbase = as<int>(st["adjNbase"]); G.adjNout = as<int>(st["adjNout"]); G.adjNp = as<int>(st["adjNp"]);
   G.adjMethod = as<int>(st["adjMethod"]);
-  G.adjRefuseAll = st.containsElementNamed("adjRefuseAll") && as<int>(st["adjRefuseAll"]) != 0;
   G.adjJacFn = companionDydt(as<CharacterVector>(st["adjTrans"]));
   G.adjJacN = as<int>(st["adjN"]);
   G.adjJacRow = _ivFrom(st["adjJacRow"]); G.adjJacCol = _ivFrom(st["adjJacCol"]);
@@ -10878,8 +10878,7 @@ static bool analyticOuterGradDirect(double *theta, double *g);
 static inline bool declineHere(int site);
 // ", subject(s) 2, 5" for the subjects the adjoint route refused after its tolerance ladder (1-based numbers in the
 // data order)
-static std::string adjChkFailedNames() {
-  std::vector<int> ids = op_focei.adjChkFailedIds;
+static std::string adjChkFailedNames(std::vector<int> ids) {
   std::sort(ids.begin(), ids.end());
   ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
   if (ids.empty()) return "";
@@ -10919,9 +10918,8 @@ static void adjRefusedStop() {
   if (adjGridSite(op_focei.adjRefusedSite))
     stop("adjointGrad: the quadrature grid or its weights of a subject could not be differentiated (site #%d; an inner "
          "Hessian that is not positive definite, or that cholSEOpt repaired, for one)", op_focei.adjRefusedSite);
-  stop("adjointGrad: rxode2 declined %d subject(s) at run time (site #%d%s)", op_focei.adjRefusedSubjects,
-       op_focei.adjRefusedSite,
-       _gradPooled.adjRefuseAll ? ": modeled rate or duration at a steady state, not differenced" : "");
+  stop("adjointGrad: rxode2 declined %d subject(s) at run time (site #%d)", op_focei.adjRefusedSubjects,
+       op_focei.adjRefusedSite);
 }
 
 // The gradient is asked at the point the outer search holds, which is the lowest evaluation so far whenever
@@ -15213,6 +15211,7 @@ Environment foceiOuter(Environment e){
   op_focei.nLapHRecalc=0;
   op_focei.nAdjChkNeed=0; op_focei.nAdjChkVerified=0; op_focei.nAdjChkRetight=0; op_focei.nAdjChkFailed=0;
   op_focei.nAgqZNode=0;
+  op_focei.nAdjChkPenal=0; op_focei.adjChkPenalIds.clear();
   op_focei.nAdjChkSticky=0; op_focei.adjTolTight[0].clear(); op_focei.adjTolTight[1].clear();
   op_focei.nAdjChkSolve=0; op_focei.nAdjChkResolve=0;
   op_focei.adjChkFailedIds.clear(); op_focei.outerFdFitTol=0;
@@ -18633,6 +18632,12 @@ static void adjChkWarnCost() {
   const int pct = (int)std::lround(100.0 * tight / all);
   Rf_warning("adjointGrad: %d%% of subject solves needed a tighter tolerance", pct);
 }
+// the refused subjects that the objective penalized: a constant there, so no gradient term and no difference
+static std::string adjChkPenalText() {
+  if (op_focei.nAdjChkPenal == 0) return "";
+  return ", " + std::to_string(op_focei.nAdjChkPenal) + " penalized by the objective and left out of the gradient" +
+    adjChkFailedNames(op_focei.adjChkPenalIds);
+}
 // the adjoint route's counters: subjects seeded, and rxode2's reversal check
 static void foceiFinalizeAdjCounts(Environment e) {
   e["nAdjSeeded"] = IntegerVector::create(op_focei.nAdjSeeded);
@@ -18655,7 +18660,8 @@ static void foceiFinalizeAdjCounts(Environment e) {
       "adjointGrad: rxode2's reversal check ran on " + std::to_string(op_focei.nAdjChkNeed) +
       " subject gradients: " + std::to_string(op_focei.nAdjChkVerified) + " verified, " +
       std::to_string(op_focei.nAdjChkRetight) + " re-solved at a tighter tolerance (and then verified), " +
-      std::to_string(op_focei.nAdjChkFailed) + " by the per-subject finite difference" + adjChkFailedNames()));
+      std::to_string(op_focei.nAdjChkFailed - op_focei.nAdjChkPenal) + " by the per-subject finite difference" +
+      adjChkFailedNames(op_focei.adjChkFailedIds) + adjChkPenalText()));
   }
   e["nAgqZNode"] = IntegerVector::create(op_focei.nAgqZNode);
   if (op_focei.nAgqZNode > 0) {
@@ -24324,6 +24330,13 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
                     const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                     std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, const AdjMode &mode,
                     int slot = odeSlotOuter, rxSolveF *fns = &rxVaeOuter, std::vector<int> *chkStat = nullptr);
+// n subjects refused: when that is most of them the model is not for this route and the fit goes forward (as at any
+// other decline).  The site to decline at (0: none)
+static int adjMostRefused(int n, int nsub) {
+  if (n * 4 <= nsub) return 0;
+  op_focei.adjRefusedSubjects = n;
+  return 33;
+}
 // one iteration's solve of every subject at etaOut; false: the adjoint route declined it (the site is recorded)
 // The eta each subject's solve in Es was taken at: under a polish only the active subjects are
 // solved again, and a finished one keeps its earlier solve (handed back if it has not moved)
@@ -24363,9 +24376,12 @@ static bool foceEbeNewtonSolve(const FoceiGradPooledSetup &G, const std::vector<
     return true;
   }
   if (keep != nullptr) keep->eta = etaOut;
-  const int site = adjSolve(G, thVals, etaOut, Oi, cores, op, nsub, neta, Es, adjC,
-                            AdjMode{adjEta, true, E0all, nullptr, G.foceType == 1 || E0all == nullptr, nullptr,
-                                    G.foceType == 1});
+  int site = adjSolve(G, thVals, etaOut, Oi, cores, op, nsub, neta, Es, adjC,
+                      AdjMode{adjEta, true, E0all, nullptr, G.foceType == 1 || E0all == nullptr, nullptr,
+                              G.foceType == 1});
+  // (Newton skips a refused subject, so adjRefusedFlag() does not see it)
+  if (site == 0)
+    site = adjMostRefused((int)std::count_if(Es.begin(), Es.end(), [](const VaeOuterE &E) { return !E.ok; }), nsub);
   if (site != 0) { op_focei.adjRefusedSite = site; return declineHere(site); }
   return true;
 }
@@ -25643,7 +25659,7 @@ static int adjChkRungOf(double f) {
 static std::vector<int> adjChkReadStat(int nsub, const std::vector<std::pair<int, int> > &force,
                                        const std::vector<char> *only, std::vector<int> &ok) {
   std::vector<int> cur((size_t)nsub, 0);
-  nmAdjCheckStat(nsub, cur.data());
+  if (nmAdjCheckStat != NULL) nmAdjCheckStat(nsub, cur.data());   // (the one-step engines have no check: status 0)
   for (size_t f = 0; f < force.size(); ++f) {
     const int id = force[f].first;
     if (id < 0 || id >= nsub || (only != nullptr && !(*only)[(size_t)id])) continue;
@@ -25676,7 +25692,12 @@ static void adjChkCountFirst(int nsub, const std::vector<int> &ok, std::vector<i
 // what still fails after the ladder is flagged (ok = 0) for the caller
 static void adjChkMarkFailed(int nsub, const std::vector<int> &st, std::vector<int> &ok) {
   for (int i = 0; i < nsub; ++i) if (st[(size_t)i] == 2 || st[(size_t)i] == 3) {
-    ok[(size_t)i] = 0; op_focei.nAdjChkFailed++; op_focei.adjChkFailedIds.push_back(i);
+    ok[(size_t)i] = 0; op_focei.nAdjChkFailed++;
+    if (gradInnerScore && lapPenalized(i)) {
+      op_focei.nAdjChkPenal++; op_focei.adjChkPenalIds.push_back(i);
+    } else {
+      op_focei.adjChkFailedIds.push_back(i);
+    }
   }
 }
 // The deepest tightening the ladder may take: adjChkRungs rungs, never below adjChkRtolFloor (1 when no solve is live)
@@ -27767,6 +27788,13 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   } else {
     outerSolveFill(slot, fns, thVals, ebes, G, cores, op, nsub, neta, Es, -1, &pre, nullptr, priv);
     adjKeepCount(mode);
+    // also without the check (the one-step solvers, an rxode2 without it): a subject whose solve died is a failed
+    // subject, counted, named and announced like one that failed the check, never silently an ordinary
+    // finite-difference gradient (a node model's is solved again on the outer adjoint model instead: chkStat)
+    if (slot == odeSlotOuter) {
+      std::vector<double> noTight((size_t)nsub, 1.0);
+      adjChkLadder(G, thVals, ebes, cores, op, nsub, neta, Es, S, pre, ok, 1.0, noTight, priv);
+    }
   }
   if (chkStat != nullptr) adjNodeChkStat(nsub, chkOn, ok, *chkStat);
   adjFlagRefused(ok, Es);
@@ -28206,15 +28234,12 @@ static bool adjNewtonKept(bool isFoce, const AdjKeep &adjKeep, int nsub, const s
 static int adjRefusedFlag(const FoceiGradPooledSetup &G, bool needE0, int nsub, int neta,
                           const std::vector<char> &foceSkip, const std::vector<VaeOuterE> &Epop,
                           std::vector<VaeOuterE> &Es) {
-  int site = 0;
   for (int i = 0; i < nsub; ++i) if (needE0 && G.adjNp > neta && !Epop[(size_t)i].ok) Es[(size_t)i].ok = false;
   int n = 0;
   // (a subject FOCE's Newton skipped takes the per-subject finite difference on either route: not rxode2's refusal)
   for (int i = 0; i < nsub; ++i) if (!foceSkip[(size_t)i] && !Es[(size_t)i].ok) n++;
-  // most subjects refused: the model is not for this route, the fit goes forward (as at any other decline)
-  // (a modeled rate or duration at a steady state: the finite difference of its subject is not exact either)
-  if (n * 4 > nsub || (n > 0 && G.adjRefuseAll)) { op_focei.adjRefusedSubjects = n; site = 33; }
-  else if (n > 0 && !op_focei.warnedAdjRefused) {
+  const int site = adjMostRefused(n, nsub);
+  if (site == 0 && n > 0 && !op_focei.warnedAdjRefused) {
     op_focei.warnedAdjRefused = 1;
     // (at predicted modes the whole gradient is dropped and taken again at re-converged modes)
     Rcpp::message(Rcpp::CharacterVector::create(

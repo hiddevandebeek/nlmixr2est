@@ -67,13 +67,16 @@ nmTest({
     expect_equal(sum(grepl("the gradient setup failed", .r$msg)), 1L)
   })
 
+  # is .foceiAdjointSetup() called by the gradient setup (not by the model build)?
+  .inSetup <- function() {
+    any(vapply(sys.calls(), function(.c) identical(.c[[1L]], quote(.foceiGradPooledSetupBuild)), NA))
+  }
+
   test_that("adjointGrad: a setup that loses the adjoint layout runs again as adjointGrad = FALSE", {
     .skipDisc()
     .real <- .foceiAdjointSetup
-    # only the gradient setup's call (it passes the ui) loses the layout; the model build keeps it
-    testthat::local_mocked_bindings(
-      .foceiAdjointSetup = function(am, ui = NULL, ...) if (is.null(ui)) .real(am, ...) else NULL
-    )
+    # only the gradient setup's call loses the layout; the model build keeps it
+    testthat::local_mocked_bindings(.foceiAdjointSetup = function(...) if (.inSetup()) NULL else .real(...))
     .r <- .fit()
     expect_true(any(grepl(
       "adjointGrad: the adjoint gradient was refused \\(its layout did not load\\), the fit starts again",
@@ -88,9 +91,9 @@ nmTest({
     .skipDisc()
     .real <- .foceiAdjointSetup
     testthat::local_mocked_bindings(
-      .foceiAdjointSetup = function(am, ui = NULL, ...) {
-        .s <- .real(am, ui, ...)
-        if (!is.null(ui)) {
+      .foceiAdjointSetup = function(...) {
+        .s <- .real(...)
+        if (.inSetup()) {
           .s$adjJacRow <- integer(0)
         }
         .s

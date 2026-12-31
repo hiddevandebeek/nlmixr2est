@@ -6094,7 +6094,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 46: the linCmt() carry reads a steady state's own part.
   ## Version 47: the adjoint set-ups carry the blocks of their base states.
   ## Version 48: the AGQ adjoint set-up carries the plain node model (nodeAdj) beside the one-pass blocks.
-  .cacheFormat <- 48L
+  ## Version 49: the adjoint models leave the doses of their tangent states to rxode2's event jumps.
+  .cacheFormat <- 49L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -7645,10 +7646,9 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
 #' What `etTrans()` gets for a fit: the data with its columns as the translation reads them, and the model
 #' @param ui rxode2 ui
 #' @param data fit data (a data frame)
-#' @param env fit environment (`NULL` before the models are built)
 #' @return list of `data` and `mod` (model variables)
 #' @noRd
-.foceiTransInput <- function(ui, data, env = NULL) {
+.foceiTransInput <- function(ui, data) {
   colnames(data) <- .nmUpcaseNonCov(names(data), ui$covariates)
   if (is.null(data$ID)) {
     data$ID <- 1L
@@ -7669,10 +7669,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   ## The compiled models declare it too (.nlmixr2estSplitBolus()) for the solve;
   ## rxode2 does not split a translated table a second time.
   .norm <- if (.foceiDataUsesMvL(ui)) ui$mvL$model["normModel"] else ui$mv0$model["normModel"]
-  list(
-    data = data,
-    mod = rxode2::rxModelVars(.foceiAdjointDoseSplit(.norm, .foceiToCmtLinesAndDvid(ui), env))
-  )
+  list(data = data, mod = rxode2::rxModelVars(paste0(.norm, "\n", .foceiToCmtLinesAndDvid(ui))))
 }
 
 
@@ -7723,7 +7720,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   }
   data <- env$origData
   .covNames <- ui$covariates
-  .in <- .foceiTransInput(ui, data, env)
+  .in <- .foceiTransInput(ui, data)
   data <- .in$data
   .mod <- .in$mod
   .strCmpP <- .mod$strCmpParams
