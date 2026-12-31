@@ -160,5 +160,14 @@ nmTest({
     }
     f <- .fit(m, nlmixr2data::theo_sd)
     expect_true(isTRUE(f$env$covRSweep), info = f$env$covSweepWhy)
+    # adjointGrad: the sweep has a model of its own
+    .fa <- .nlmixr(
+      m,
+      nlmixr2data::theo_sd,
+      "focei",
+      foceiControl(print = 0L, fast = TRUE, covMethod = "r", sigdig = 6, adjointGrad = TRUE, outerOpt = "trust")
+    )
+    expect_true(isTRUE(.fa$env$covRSweep), info = .fa$env$covSweepWhy)
+    expect_equal(sqrt(diag(.fa$cov)), sqrt(diag(f$cov)), tolerance = 1e-3)
   })
 })
