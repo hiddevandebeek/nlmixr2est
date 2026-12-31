@@ -9133,8 +9133,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     }
   }
   .foceiDropMalformedCov(.env)
-  # asked by the covariance step (foceiCovUnidentified(), src/inner.cpp); it goes with this fit
-  .env$.covScaleFind <- function(vars) .scaleUnidentified(ui, .data, vars)
+  .foceiCovProbeSet(.env, ui, .data)
   if (.control$nAGQ > 0) {
     .ag <- .agqRuleGrid(length(ui$eta), .control)
     .env$agqLabel <- .agqRuleLabel(.control)
