@@ -798,8 +798,16 @@ rxUiGet.foceiOuterSweep <- function(x, ..., noGradient = NULL) {
     if (.ll) {
       .foceiHessianSweepSay(.ui, .why, "the quasi-Newton approximation")
     } else {
-      # (the fit starts again without the adjoint, on the exact Hessian: rxUiGet.focei())
-      .foceiHessianSweepSay(.ui, .why)
+      # (with the option set the fit starts again without the adjoint, on the exact Hessian: rxUiGet.focei())
+      .foceiHessianSweepSay(
+        .ui,
+        .why,
+        if (.foceiOuterAutoTrust(.ui)) {
+          "the BFGS update"
+        } else {
+          "the exact Hessian from finite-differenced third-order sensitivities"
+        }
+      )
     }
     return(NULL)
   }

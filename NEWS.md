@@ -92,6 +92,15 @@
   inner Hessian is used (before, such fits ran one subject at a time whatever `cores` was).  Each thread solves
   the second-order model under its own dose-event sensitivities; results are identical for any number of threads.
   Needs rxode2 with `rxode2EventSensThreadShape()`; with an older rxode2 the loop stays serial.
+- With `fast = TRUE` the covariance step takes R from the exact outer Hessian of one backward sweep when the
+  installed rxode2 has the sweep engine and the fit is one it serves (FOCEi/FOCE on an error-controlled ODE solver;
+  not a `linCmt()`, mixture or prior model, an estimated lambda, compartment-off or `EVID = 7` records, or a lagged
+  steady-state dose on an rxode2 that does not report `sweepLagSs`).  The optimizer does not change: `outerTrustHessian = "auto"` stays the
+  damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
+  `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
+  `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
+  A covariate coefficient keeps its multiplier where its `eta`'s first derivatives vanish (the standard error was
+  too small there) and a steady-state dose that `splitBolus()` moves into a lagged compartment counts as lagged.
 
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
@@ -549,6 +558,9 @@
   models did not declare the split, so the steady-state record of one target wiped the other (predictions
   of 0 where `rxSolve()` gives 190), and doses pushed by `evid_()` were not split.  It needs an rxode2 that
   does not split a translated table with many doses at one time a second time.
+- `focei` family: when a subject cannot be solved (for example `maxsteps`), the objective takes the
+  `badSolveObjfAdj` constant for it, and when only its inner problem fails it is evaluated at eta = 0.
+  `$runInfo` now names those subjects; before, a penalized subject was silent unless every subject failed.
 - The warning that a mixed `linCmt()` + ODE model is solved as ODEs no longer says this is slower: in timed
   FOCEi and Laplace fits the ODE form was the faster one.  Estimates and objective are unchanged.
 
@@ -587,6 +599,17 @@
   observation now uses its own side of the stop.  The covariance from differences of the exact gradient
   (`covGrad`) takes each subject's side of the stop.  Where an observation lies between two stops
   too close for either side, the analytic covariance differences across them, subject by subject, and says so.
+- `est = "laplace"` with `fast = TRUE`, and other fits whose inner search is `n1qn1` with an exact or
+  finite-difference eta Hessian: where that Hessian is not positive definite at the start of a subject's
+  search, the starting matrix now keeps the size of the curvature.  It had eigenvalues near 0, so the first
+  step was very long and a subject could end at a wrong eta.  An oral and IV model with an eta on
+  `alag(central)` had an objective of 5508 instead of -88 at the same parameters.
+  Such a Hessian is also no longer kept to start the searches of the finite-difference gradient and covariance.
+- The outer Hessian sweep declines lagged steady-state doses written with an `SS` column, as it
+  already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
+  period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
+  The fit keeps the other exact Hessian.
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
