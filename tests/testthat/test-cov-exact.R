@@ -882,6 +882,8 @@ test_that("covExact: inter-occasion variability agrees with covExact = FALSE on 
   .d$occ <- 1L + as.integer(.d$TIME >= 100)
   .p <- .covExactPair(.iov, .d)
   .th <- c("tka", "tcl", "tv")
+  expect_true(isTRUE(.p$fe$env$covRGrad))
+  expect_false(isTRUE(.p$ff$env$covRGrad))
   expect_equal(.p$fe$objf, .p$ff$objf)
   expect_equal(sqrt(diag(.p$fe$cov))[.th], sqrt(diag(.p$ff$cov))[.th], tolerance = 0.1)
 })
@@ -1231,4 +1233,105 @@ test_that("linCmt() with an overlapping steady-state infusion is exact only wher
     expect_identical(isTRUE(f$env$covRGrad), has)
     expect_identical(any(grepl("rxode2lincmt#58", said)), !has)
   }
+
+  test_that("covExact: theta-only setCov() where the full covariance is rejected, and one fallback warning", {
+    one <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+        eta.v ~ 0.1
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    th <- nlmixr2data::theo_sd
+    fit <- function(n, ...) {
+      suppressMessages(suppressWarnings(nlmixr2(one, th[th$ID <= n, ], "focei", foceiControl(print = 0L, ...))))
+    }
+    f <- fit(5, covMethod = "")
+    suppressMessages(suppressWarnings(setCov(f, "r,s")))
+    expect_true(isTRUE(f$env$covRGrad))
+    expect_null(f$env$covExactNote)
+    g <- fit(3)
+    expect_false(any(grepl("installed instead", g$runInfo)))
+  })
+
+  test_that("covExact leaves a downgraded fast = TRUE fit and a fit without ETAs alone", {
+    mixed <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tcl2 <- 1.3
+        tv <- 3.45
+        p1 <- 0.3
+        eta.cl ~ 0.1
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka)
+        cl <- mix(exp(tcl + eta.cl), p1, exp(tcl2 + eta.cl))
+        v <- exp(tv)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    pooled <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka)
+        cl <- exp(tcl)
+        v <- exp(tv)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    for (m in list(mixed, pooled)) {
+      f <- suppressMessages(suppressWarnings(
+        nlmixr2(m, nlmixr2data::theo_sd, "focei", foceiControl(print = 0L, fast = TRUE, maxOuterIterations = 0L))
+      ))
+      expect_null(f$env$covExactNote)
+      expect_false(isTRUE(f$env$covExactDeferred))
+    }
+  })
+})
+
+test_that("covExact: a rejected exact covariance is the fit's result, not redone by differences", {
+  skip_on_cran()
+  skip_if_not_installed("nlmixr2data")
+  .d <- nlmixr2data::theo_sd[nlmixr2data::theo_sd$ID <= 2, ]
+  .msg <- character(0)
+  f <- withCallingHandlers(
+    suppressWarnings(nlmixr2(.covExactOne, .d, "focei", foceiControl(print = 0L, covMethod = "s"))),
+    message = function(m) {
+      .msg <<- c(.msg, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_identical(f$env$covMethod, "failed")
+  expect_false(any(grepl("finite-difference covariance", .msg)))
+  expect_null(f$env$covExactNote)
+  # what an in-fit step leaves
+  expect_false(is.null(f$env$R.0))
+  expect_false(is.null(f$env$S0))
+  expect_length(grep("covariance step failed", unlist(strsplit(f$runInfo, "\n"))), 1L)
 })
