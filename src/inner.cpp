@@ -1809,6 +1809,7 @@ struct focei_ind {
   int parWarnBadHess=0;  // deferred "non-positive definite Hessian" warning
   int parErrorNoEta=0;   // deferred "could not find best eta" error
   int parWarnBadSolve=0; // deferred "bad solve during optimization" warning
+  int innerFail=0; // the last inner search failed: eta was put to 0 without optimizing
   double curF;
   double curT;
   double *curS;
@@ -7737,6 +7738,7 @@ static inline int didInnerResetFail(focei_ind *indF, int& id) {
 
 static inline void resetToZeroWithoutOpt(focei_ind *indF, int& id) {
   // Just use ETA=0
+  indF->innerFail = 1;
   std::fill(&indF->eta[0], &indF->eta[0] + op_focei.neta, 0.0);
   if (!innerEval(id)) {
     indF->lik[0] = NA_REAL;
@@ -7753,6 +7755,8 @@ static inline void innerOptId(int id) {
   indF->parWarnBadHess = 0;
   indF->parErrorNoEta = 0;
   indF->parWarnBadSolve = 0;
+  // a scoring pass (maxInnerIterations = 0) searches nothing and keeps the verdict
+  if (op_focei.maxInnerIterations > 0) indF->innerFail = 0;
   if (!innerOpt1(id, 0)) {
     // First try resetting ETA
     if (didInnerResetFail(indF, id)) {
@@ -12475,7 +12479,7 @@ static void foceiRequireFdPred() {
 // covMaxInnerIterations, see .foceiEtasHeld()).  FO holds them by design
 static bool foceiControlHoldsEtas(const List &foceiO) {
   return !as<int>(foceiO["fo"]) && as<int>(foceiO["maxInnerIterations"]) <= 0 &&
-    !foceiO.containsElementNamed("covMaxInnerIterations");
+    (!foceiO.containsElementNamed("covMaxInnerIterations") || Rf_isNull(foceiO["covMaxInnerIterations"]));
 }
 
 // thetas whose column the sensitivity model cannot give (.impmapFdTheta()); cleared like the other flags
@@ -14196,6 +14200,28 @@ static double foceiEbeRestart(double *x, double fmin, const std::vector<double> 
   return ret;
 }
 
+// Says in e["penalSubj"] which subjects (1-based) have the badSolveObjfAdj constant in the
+// last objective (no component with a finite likelihood), and in e["etaFailSubj"] which of
+// the others are evaluated at eta = 0 because their inner search failed
+static void foceiSetFailedSubj(Environment &e) {
+  const int nsub = (int)getRxNsub(rx), nMix = (int)op_focei.mixIdxN + 1;
+  std::vector<int> pen, eta0;
+  for (int i = 0; i < nsub; ++i) {
+    bool finite = false, failed = false;
+    for (int m = 0; m < nMix; ++m) {
+      focei_ind *fInd = &(inds_focei[i + m*nsub]);
+      finite = finite || R_FINITE(fInd->lik[0]);
+      failed = failed || (fInd->innerFail == 1 &&
+                          std::all_of(fInd->eta, fInd->eta + op_focei.neta,
+                                      [](double v) { return v == 0.0; }));
+    }
+    if (!finite) pen.push_back(i + 1);
+    else if (failed) eta0.push_back(i + 1);
+  }
+  e["penalSubj"] = wrap(pen);
+  e["etaFailSubj"] = wrap(eta0);
+}
+
 void foceiOuterFinal(double *x, Environment e){
   // reset the optimal step size to have reproducible likelihoods with
   // generalized log-likelihood focei
@@ -14224,6 +14250,7 @@ void foceiOuterFinal(double *x, Environment e){
   fmin = foceiFinalBestEta(x, fmin);
   _finalObfCalc = false;
   fmin = foceiEbeCheck(e, x, fmin);
+  foceiSetFailedSubj(e);
   // Natural-scale final objective for the worse-than-initial guard; the same
   // un-scaling nlmixr2EnvSetup() applies before reporting.
   op_focei.finalOfv = op_focei.scaleObjective ?
@@ -17893,6 +17920,13 @@ static bool foceiOptionOn(const char *name, bool unset) {
   if (o == R_NilValue) return unset;
   return TYPEOF(o) == LGLSXP && Rf_length(o) == 1 && LOGICAL(o)[0] == 1;
 }
+// Can the modes be predicted from the center?  FOCEI and FOCE with a finite d eta/d x of the kernel's shape;
+// the exact Laplace and AGQ re-converge them
+static bool foceiFdFullPredOk(const arma::mat &ebes0, const arma::cube &etaP0, int nom) {
+  const FoceiGradPooledSetup &G = _gradPooled;
+  return !G.isLL && G.nAGQ <= 1 && etaP0.n_slices == ebes0.n_rows && etaP0.n_rows == ebes0.n_cols &&
+    etaP0.n_cols == (arma::uword)(G.nth + G.nsg + nom) && etaP0.is_finite();
+}
 static bool foceiCovSweepAsked() { return foceiOptionOn("nlmixr2est.outerHessianSweep", op_focei.covGrad != 0); }
 // options(nlmixr2est.covExactOnly = TRUE): the exact-covariance recompute asks for the exact routes only.  When
 // both decline, the covariance step ends at once (no stencil on the fast model, which costs minutes) and
@@ -17923,10 +17957,7 @@ static bool foceiFdFullGradRS(const FdFullCtx &c, const std::vector<double> &x0,
   arma::mat H;
   // no predictor (a kernel that gives no d eta/d x), or a perturbed point it cannot
   // evaluate: re-converge the modes at x0 +- h instead
-  // predicted modes for FOCEI and FOCE; the exact Laplace and AGQ re-converge them
-  const bool pred = !_gradPooled.isLL && _gradPooled.nAGQ <= 1 && etaP0.n_slices == ebes0.n_rows && etaP0.n_rows == ebes0.n_cols &&
-    etaP0.n_cols == (arma::uword)(_gradPooled.nth + _gradPooled.nsg + c.nom) && etaP0.is_finite();
-  bool ok = pred && foceiFdFullGradDiff(c, row, x0, true, 1e-4, ebes0, etaP0, sub, h, H);
+  bool ok = foceiFdFullPredOk(ebes0, etaP0, c.nom) && foceiFdFullGradDiff(c, row, x0, true, 1e-4, ebes0, etaP0, sub, h, H);
   if (!ok) {
     h = h0;
     ok = foceiFdFullGradDiff(c, row, x0, false, 1e-3, ebes0, etaP0, sub, h, H);
@@ -24900,6 +24931,13 @@ static inline double lapObsLimit(rx_solving_options_ind *ind, int kk) {
   const double lim = hasRxLimit(rx) ? getIndLimit(ind, kk) : R_NegInf;
   return ISNA(lim) ? R_NegInf : lim;
 }
+// Does lapCensRow() serve the distribution coded in yj?  A normal, or a t / Cauchy with usable degrees of freedom
+static bool lapCensDistOk(int yj, double nu, bool &isT) {
+  int dist = rxDistributionNorm, trans = 0;
+  _splitYj(&yj, &dist, &trans);
+  isT = (dist == rxDistributionT || dist == rxDistributionCauchy) && R_FINITE(nu) && nu > 0.0;
+  return isT || dist == rxDistributionNorm || dist == rxDistributionDnorm;
+}
 // One observation of lapCensObs(): record kk, row ko of S.cz
 static void lapCensRow(int neta, rx_solving_options_ind *ind, int kk, int ko, VaeOuterE &E, AdjSub &S) {
   const int cT = 4 + 2 * neta;
@@ -24907,12 +24945,9 @@ static void lapCensRow(int neta, rx_solving_options_ind *ind, int kk, int ko, Va
   double lim = lapObsLimit(ind, kk);
   const double f = S.cz(ko, 0), r = S.cz(ko, 1);
   const int yj = (int)S.cz(ko, cT);
-  int yjS = yj, dist = rxDistributionNorm, trans = 0;
-  _splitYj(&yjS, &dist, &trans);
-  const bool normal = dist == rxDistributionNorm || dist == rxDistributionDnorm;
   const double nu = S.cz(ko, cT + 4);
-  const bool isT = (dist == rxDistributionT || dist == rxDistributionCauchy) && R_FINITE(nu) && nu > 0.0;
-  if (!(normal || isT) || (cens == 0 && !R_FINITE(lim)) || !R_FINITE(r) || r <= 0.0) return;
+  bool isT = false;
+  if (!lapCensDistOk(yj, nu, isT) || (cens == 0 && !R_FINITE(lim)) || !R_FINITE(r) || r <= 0.0) return;
   const double lam = S.cz(ko, cT + 1), lo = S.cz(ko, cT + 2), hi = S.cz(ko, cT + 3);
   const double dv = _powerD(getIndDv(ind, kk), lam, yj, lo, hi);
   if (R_FINITE(lim)) lim = _powerD(lim, lam, yj, lo, hi);
@@ -27976,6 +28011,7 @@ RObject foceiGradPooledDirect_(NumericVector thVals, NumericMatrix ebes,
                                int cores) {
   const FoceiGradPooledSetup &G = _gradPooled;
   if (!G.ok) return R_NilValue;
+  FoceiHeldEtas _notHeld(false);   // the caller's etas, also when it runs inside a fit that holds its own
   // Same #1051 refusal as analyticOuterGrad(): the kernel cannot carry an external
   // likelihood contribution's theta dependence.  The R caller (vaeGrad) treats NULL
   // as "declined" and falls back, so this costs speed and not the fit.
