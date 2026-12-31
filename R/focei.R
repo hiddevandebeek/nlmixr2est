@@ -6092,7 +6092,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 44: dropZeroSens defaults to TRUE for every route.
   ## Version 45: extended mu-referencing expands inside exponents: more thetas reuse an eta's sensitivity states.
   ## Version 46: the linCmt() carry reads a steady state's own part.
-  .cacheFormat <- 46L
+  ## Version 47: the adjoint set-ups carry the blocks of their base states.
+  .cacheFormat <- 47L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.

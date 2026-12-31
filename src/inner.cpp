@@ -290,6 +290,7 @@ extern "C" {
   nmAdjJacSet_t nmAdjJacSet = NULL;
   nmAdjJac2Set_t nmAdjJac2Set = NULL;
   nmAdjPairSet_t nmAdjPairSet = NULL;
+  nmAdjXComb_t nmAdjXComb = NULL;
   nmAdjSeedKSet_t nmAdjSeedKSet = NULL;
   nmAdjCheckSet_t nmAdjCheckSet = NULL;
   nmAdjCheckStat_t nmAdjCheckStat = NULL;
@@ -332,6 +333,7 @@ extern "C" {
     {"adjJac2Set", 136, "rxode2AdjJac2Set", (DL_FUNC *) &nmAdjJac2Set},
     {"adjCheckSet", 138, "rxode2AdjCheckSet", (DL_FUNC *) &nmAdjCheckSet},
     {"adjCheckStat", 139, "rxode2AdjCheckStat", (DL_FUNC *) &nmAdjCheckStat},
+    {"adjXComb", nmSlotAdjXComb, "rxode2AdjXComb", (DL_FUNC *) &nmAdjXComb},
     // remove with test-dependency-workarounds.R's slot-146 block
     {"peerSolvable", 146, "rxPeerSolvable", (DL_FUNC *) &nmPeerSolvable},
     // remove with test-dependency-workarounds.R's slot-147 block
@@ -779,6 +781,7 @@ struct focei_options {
   int nAdjSolve = 0;           // adjoint solves entered (a trust fit on the sweep Hessian enters none)
   int nAdjSeeded = 0;          // gradients the adjoint route served (adjointGrad = TRUE)
   int nShareGrad = 0, nShareHess = 0;   // trust points whose gradient / Hessian used the one shared sweep solve
+  int nAdjBlock = 0;           // adjoint solves that declared the base states' blocks to rxode2
   int etaPolishWhy = 0;        // first reason the in-inner eta polish declined (innerEtaPolishWhy), 0 none
   int nEtaPolish = 0;          // objective evaluations the in-inner polish ran
   int adjRefusedSite = 0;      // the adjoint solve's decline site (a subject rxode2 refused at run time, ...)
@@ -10160,6 +10163,7 @@ struct FoceiGradPooledSetup : OuterCols {
   bool adjOn = false;
   std::vector<int> adjType, adjSrc, adjScale, adjJacRow, adjJacCol, adjJacVal, adjH2, adjH2Dim;
   std::vector<int> adjChkTan, adjChkPar;   // rxode2's reversal check: the tangent map (empty: not given)
+  std::vector<int> adjBlk;   // the base states' blocks with the model states' layout (nBlk x adjNbase)
   int adjNbase = 0, adjNout = 0, adjNp = 0, adjMethod = 0, adjJacN = 0;
   bool adjRefuseAll = false;   // a refused subject sends the fit to the forward gradient (no finite difference)
   t_dydt adjJacFn = nullptr;   // the Jacobian companion
@@ -10605,6 +10609,12 @@ static void loadGradPooledSetupSweep(List st, FoceiGradPooledSetup &G) {
   if (G.hsDim.size() != 4 || (G.hsDim[3] != 0 && G.hsDim[3] != 2 && G.hsDim[3] != 3)) G.hsFn = nullptr;
   loadGradPooledSetupOwn(st, G);
 }
+// The blocks of the base states (the sweep on adjoints of the model states alone)
+static void loadGradPooledSetupAdjBlk(List st, FoceiGradPooledSetup &G) {
+  if (!st.containsElementNamed("adjBlk")) return;
+  G.adjBlk = _ivFrom(st["adjBlk"]);
+  if (G.adjNbase <= 0 || G.adjBlk.size() % (size_t)G.adjNbase != 0) G.adjBlk.clear();
+}
 // The adjoint gradient's optional tangent check (adjChkTan/adjChkPar)
 static void loadGradPooledSetupAdjChk(List st, FoceiGradPooledSetup &G) {
   if (!st.containsElementNamed("adjChkTan") || !st.containsElementNamed("adjChkPar")) return;
@@ -10637,6 +10647,7 @@ static void loadGradPooledSetupAdj(List st, FoceiGradPooledSetup &G) {
   G.adjJacVal = _ivFrom(st["adjJacVal"]);
   G.adjH2 = _ivFrom(st["adjH2"]); G.adjH2Dim = _ivFrom(st["adjH2Dim"]);
   loadGradPooledSetupAdjChk(st, G);
+  loadGradPooledSetupAdjBlk(st, G);
   G.adjSweepOnly = adjSweepOnlyOf(st, G);
   G.adjOn = (G.adjJacFn != nullptr || G.adjSweepOnly) && !G.adjJacRow.empty() && !G.adjH2.empty() &&
     G.adjH2Dim.size() == 3;
@@ -15032,6 +15043,7 @@ Environment foceiOuter(Environment e){
   op_focei.nAdjSeeded=0;
   op_focei.nAdjSolve=0;
   op_focei.nShareGrad=0; op_focei.nShareHess=0;
+  op_focei.nAdjBlock=0;
   _lapH.clear();
   _lapFlat.clear();
   lapHArm();
@@ -18467,6 +18479,7 @@ static void foceiFinalizeAdjCounts(Environment e) {
   e["nAdjSolve"] = IntegerVector::create(op_focei.nAdjSolve);
   e["nShareGrad"] = IntegerVector::create(op_focei.nShareGrad);
   e["nShareHess"] = IntegerVector::create(op_focei.nShareHess);
+  e["nAdjBlock"] = IntegerVector::create(op_focei.nAdjBlock);
   e["nAdjCheck"] = IntegerVector::create(
     _["need"] = op_focei.nAdjChkNeed,
     _["verified"] = op_focei.nAdjChkVerified,
@@ -26797,6 +26810,17 @@ static void adjFlagRefused(const std::vector<int> &ok, std::vector<VaeOuterE> &E
 // (theta, ebes) with the user's solver, and between each forward solve and its backward sweep adjCb, which reads
 // the outputs, hands the engine its seed sets and takes the quadratures of every set.
 // 0, or the decline site (a subject rxode2 refused is counted in adjRefusedSubjects).
+// Output seeds, no pair rows; with the blocks of the base states (hess = 3) the engine sweeps adjoints of the states
+// alone (an engine with that sweep has rxode2AdjXComb; an older one takes the seeds alone)
+static void adjPairSetBlocks(const FoceiGradPooledSetup &G) {
+  if (G.adjBlk.empty() || nmAdjXComb == NULL) {
+    nmAdjPairSet(NULL, NULL, NULL, 0, G.adjNbase, G.adjNbase, 0, G.adjNout, 2);
+    return;
+  }
+  nmAdjPairSet(G.adjBlk.data(), NULL, NULL, (int)(G.adjBlk.size() / (size_t)G.adjNbase), G.adjNbase, G.adjNbase, 0,
+               G.adjNout, 3);
+  op_focei.nAdjBlock++;
+}
 static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &ebes,
                     const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                     std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, const AdjMode &mode) {
@@ -26821,7 +26845,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   nmAdjJacSet(G.adjJacFn, G.adjJacN, (int)G.adjJacRow.size(), G.adjJacRow.data(), G.adjJacCol.data());
   nmAdjJac2Set(G.adjJacVal.data(), (int)G.adjH2.size() / 4, G.adjH2.data(), G.adjH2Dim[0], G.adjH2Dim[1],
                G.adjH2Dim[2], 0);
-  nmAdjPairSet(NULL, NULL, NULL, 0, G.adjNbase, G.adjNbase, 0, G.adjNout, 2);   // output seeds, no pair rows
+  adjPairSetBlocks(G);
   OdeSwapAdjScope lay(odeSlotOuter, op, G.adjMethod);
   if (!lay.on()) return 34;
   // rxode2's check of the reversal: with the tangent map a subject that needs it is verified (else it comes back
