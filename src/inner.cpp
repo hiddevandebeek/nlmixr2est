@@ -26774,12 +26774,13 @@ static bool adjKeepOneModel() {
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
 // is the fit of the kind whose inner solves can keep their forward record for the gradient's solve: the adjoint
-// route on liblsodaadj, one model serving both, options(nlmixr2est.adjKeepLast) not FALSE
+// route, one model serving both, options(nlmixr2est.adjKeepLast) not FALSE
 static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
   // only the outer optimizer asks for gradients: not the final objective, nor the covariance step
   if (!op_foceiUseAnalyticGrad || _finalObfCalc || _covStage >= 0) return false;
-  if (!G.ok || !G.adjOn || G.adjSweepOnly || G.isLL || G.adjMethod != 202) return false;
+  if (!G.ok || !G.adjOn || G.adjSweepOnly || G.isLL) return false;
+  // (which solvers keep a record is rxode2's answer after each solve: one without is solved again)
   // the solver stops at a dose and at the last record: there liblsoda reads a covariate as inside the interval that ends,
   // the sweep of liblsodaadj as at the record, so a record kept by the one is not reversed exactly by the other
   if (G.adjCovVaries) return false;
@@ -26844,11 +26845,10 @@ static void adjKeepEnd() {
   adjUnregister();
   for (size_t i = 0; i < _akl.nSolve.size(); ++i) _akl.nKept += nmAdjKeepCtl(5, (int)i, NULL);
 }
-// the solve at the modes may replay every subject's kept record
+// the solve at the modes may replay every subject's kept record, another one none (one that the modes' solve left)
 static void adjKeepAllow(const AdjMode &mode) {
   const int one = 1;
-  if (mode.kind != adjEta) return;
-  for (size_t i = 0; i < _akl.nSolve.size(); ++i) nmAdjKeepCtl(3, (int)i, &one);
+  for (size_t i = 0; i < _akl.nSolve.size(); ++i) nmAdjKeepCtl(3, (int)i, mode.kind == adjEta ? &one : NULL);
 }
 // the subjects whose kept record the solve took
 static void adjKeepCount(const AdjMode &mode) {
