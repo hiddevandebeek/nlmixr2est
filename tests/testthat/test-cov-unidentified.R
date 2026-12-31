@@ -103,10 +103,12 @@ nmTest({
     expect_true(.said %in% f$runInfo, info = info)
   }
   # the model reads as if the thetas scaled together, the objective says they do not
-  .expectKept <- function(f) {
+  .expectKept <- function(f, suspected = TRUE) {
     .ini <- f$ui$iniDf
     .vars <- .ini$ntheta[!is.na(.ini$ntheta) & !.ini$fix]
-    expect_gt(length(.scaleUnidentified(f$ui, getData(f), .vars)), 0)
+    if (suspected) {
+      expect_gt(length(.scaleUnidentified(f$ui, getData(f), .vars)), 0)
+    }
     expect_null(f$env$covUnidentified)
     expect_true(is.matrix(f$cov))
   }
@@ -206,7 +208,8 @@ nmTest({
     .d6$DV <- NA_real_
     .d6$DV[.d6$evid == 0] <-
       rxode2::rxWithSeed(7, rxode2::rxSolve(.iv, .d6, addDosing = FALSE, returnType = "data.frame"))$sim
-    .expectKept(.fit(.lag, d))
+    # (an rxode2 with nlmixr2/rxode2#2679 binds the lagged variable to its value: nothing to suspect)
+    .expectKept(.fit(.lag, d), suspected = FALSE)
     .expectKept(.fit(.matExp, d))
     .expectKept(.fit(.iv, .d6))
   })
@@ -392,5 +395,48 @@ nmTest({
     f <- .fit(.m, nlmixr2data::theo_sd, maxOuterIterations = 0, covMethod = "r")
     expect_null(f$cov)
     expect_identical(f$env$covUnidentified, c("ta", "tb"))
+  })
+
+  test_that("a theta that moves nothing leaves the exact covariance of the others as with it fixed", {
+    skip_on_cran()
+    # it stands ahead of the residual error: the row of add.sd must not shift
+    one <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        tmt <- log(2.5)
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+        eta.v ~ 0.1
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        mtime(t1) <- exp(tmt)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    .fixed <- suppressMessages(rxode2::ini(rxode2::rxode2(one), tmt = fix(0.9162907)))
+    .se <- function(mod, fast) {
+      .f <- suppressMessages(suppressWarnings(nlmixr2(
+        mod,
+        nlmixr2data::theo_sd,
+        "focei",
+        foceiControl(print = 0L, maxOuterIterations = 0L, calcTables = FALSE, covMethod = "r", fast = fast)
+      )))
+      expect_false(any(grepl("covariance step failed", unlist(.f$runInfo))))
+      setNames(.f$parFixedDf$SE, rownames(.f$parFixedDf))
+    }
+    for (.fast in c(FALSE, TRUE)) {
+      .a <- .se(one, .fast)
+      expect_true(is.na(.a[["tmt"]]))
+      expect_equal(.a, .se(.fixed, .fast), tolerance = 1e-4, info = paste("fast =", .fast))
+    }
   })
 })
