@@ -2,8 +2,22 @@
 
 ## Bug fixes
 
+- `$etaBar`, the eta normality tests and the inter-occasion shrinkage counted an occasion that a subject does
+  not have as a deviation of 0.  Only the occasions present in the data count now; `$iov` itself is unchanged
+  (#2570).
+
+- The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
+  fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
+  There the sweep Hessian and the predicted modes are used as well, and a
+  residual error parameter below 0.1 is differenced with a step relative to
+  itself (a small one had standard errors that were too small).
 - A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
   outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
+
+- A `saem` fit with inter-occasion variability no longer computes the `-2LL` while it is built (`logLik = FALSE`, the
+  default): correcting the parameter count read `logLik`, which ran the quadrature over every per-occasion eta (with 7
+  occasions 19683 nodes, several minutes).  It is computed when first asked for, with the same value.
+
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
@@ -63,7 +77,6 @@
 
 - `setCov(fit, "analytic")` on a fit with `maxInnerIterations = 0` gives the covariance at the held ETAs, as
   `covMethod = "analytic"` of the fit does; it gave the one for re-optimized ETAs.
-
 ## New features
 
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
@@ -88,11 +101,6 @@
   models a second time at the start of the fit, which also about halves the time of an `nlmixr2ObjGrad()`
   call on such a fit.
 
-- The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
-  model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
-- Fits now give the doses a model gives itself (`bolus()`, `evid_()`, `infuse()`, `reset()`, ...); before,
-  they were silently ignored.  A model that adds records which are no dose and no reset (`obs()`, `evid_()`
-  with evid 0 or 2) is refused: there is no data behind them.
 - Fits now give the doses a model gives itself (`bolus()`, `evid_()`, `infuse()`, `reset()`, ...); before, they
   were silently ignored (needs the matching rxode2, which gives the dosing lines).  A model that adds records which
   are no dose and no reset (`obs()`, `evid_()` with evid 0 or 2) is refused: there is no data behind them.
@@ -106,13 +114,17 @@
   second time, so a `linCmt()` objective evaluation is faster.  Results are unchanged.  Needs an rxode2 whose
   `rxLhsStoreSet()` keeps peer-model rows and transform values.
 
+- The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
+  model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
+
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
 - The forward outer model of a `fast = TRUE` fit is now written from a shared expression
   graph, which cuts the set-up time of large models (warfarin PK/PD Laplace: 181 to 61.5 s).
   The gradient is unchanged to round-off, but a fit can take a slightly different optimizer
-  path.  `foceiControl(outerShare = FALSE)` restores the previous text.  It needs an rxode2
+  path.  `foceiControl(outerShare = FALSE)` restores the previous text. It does so
+  for the log-density partials too.  It needs an rxode2
   with `.rxSens(share = )` (nlmixr2/rxode2#2221); a fit using `adjointGrad = TRUE` or the
   outer Hessian sweep, and a `linCmt()` model (whose repeated `linCmtB()` calls only the unshared text
   shares), keeps the unshared text.
@@ -225,6 +237,7 @@
     - models with `lag()` of a variable, `ar()`, `delay()`, `matExp()` or mixtures
     - a fit that sets an option of the finite-difference Hessian (`hessianMethod`, `optimHessType`,
       `hessEtaStepMin`, `shi21maxInner`)
+
 - The exact outer Hessian of FOCEi is assembled with less work: each second derivative of the determinant
   matrix is formed once instead of up to four times, and its traces need no matrix products.  With 7 etas
   this part of a Hessian call takes about a third of the instructions it took before.
