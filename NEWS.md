@@ -7,6 +7,8 @@
   There the sweep Hessian and the predicted modes are used as well, and a
   residual error parameter below 0.1 is differenced with a step relative to
   itself (a small one had standard errors that were too small).
+- A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
+  outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
