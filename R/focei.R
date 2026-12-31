@@ -6093,7 +6093,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 45: extended mu-referencing expands inside exponents: more thetas reuse an eta's sensitivity states.
   ## Version 46: the linCmt() carry reads a steady state's own part.
   ## Version 47: the adjoint set-ups carry the blocks of their base states.
-  .cacheFormat <- 47L
+  ## Version 48: the AGQ adjoint set-up carries the plain node model (nodeAdj) beside the one-pass blocks.
+  .cacheFormat <- 48L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -9122,12 +9123,14 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .env$qx <- .ag$x
     .env$qw <- .ag$w
     .env$qcenter <- match(.control$agqCenter, c("mode", "start", "prior"), 1L) - 1L
-    .env$qstart <- .agqStartGridFor(.control$agqStartGrid, .env$qcenter, .env$idLvl, ui$eta)
+    .grid <- if (is.null(.control$agqStartGrid)) .agqRefitGrid$grid else .control$agqStartGrid
+    .env$qstart <- .agqStartGridFor(.grid, .env$qcenter, .env$idLvl, ui$eta)
     # the cached first node is the current mode, which only a "mode" grid holds
     .env$qfirst <- .ag$first && .env$qcenter == 0L
     .env$nAGQ <- .control$nAGQ
-    .env$aqLow <- .control$agqLow
-    .env$aqHi <- .control$agqHi
+    .clamp <- .llikClamp(.control)
+    .env$aqLow <- .clamp[1]
+    .env$aqHi <- .clamp[2]
   } else {
     .env$aqn <- 0L
     .env$agqLabel <- ""
