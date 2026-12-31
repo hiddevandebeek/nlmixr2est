@@ -809,4 +809,29 @@ nmTest({
     expect_true(is.matrix(.a$h) && all(is.finite(.a$h)))
     expect_equal(.a$h, .f$h, tolerance = 1e-6)
   })
+
+  test_that("a time switch on a covariate is read by the sweep", {
+    skip_if_not(.foceiHessianSweepJump(), "needs rxode2's sweepJumpRule")
+    .sw <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        add.sd <- 0.7
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv)
+        km <- ifelse(t < WT / 10, 1, 2)
+        d/dt(depot) <- -ka * km * depot
+        d/dt(center) <- ka * km * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    expect_lt(.both(.theo(), mod = .sw), 1e-6)
+  })
 })
