@@ -6085,18 +6085,14 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 28: a linCmt() ll() outer model leaves out the third-order block (dH/dX is differenced).
   ## Version 29: a Laplace fit's Gaussian endpoints keep the zero-variance guard under propZero = "legacy".
   ## Version 31: a bundle without the second-order model says why, and its reason covers the dosing modifiers.
-  ## Version 33 (29-32: other open pull requests): the linCmt() carry reads a steady state's own part.
   ## Version 35: the outer model and the exact ll() inner Hessian of a linCmt() model carry the estimated lag.
-  ## Version 36 (29-35: other open pull requests): an adjoint model is kept only for checked dosing modifiers,
-  ## and the bundle gained stateLag and fdWhy.
-  ## Version 37 (30-36: other open pull requests): extended mu-referencing expands inside exponents, so more
-  ## thetas reuse an eta's sensitivity states.
-  ## Version 38 (30-36: other open pull requests): dropZeroSens defaults to TRUE for every route.
-  ## Version 39 (30 in its pull request): the adjoint set-ups carry the blocks of their base states.
   ## Version 41: the dose terms beside the linCmt() eta carry; ar() from the residual's own line.
   ## Version 42: the default Laplace finite-difference Hessian and the linCmt() dose directions key the bundle.
   ## Version 43: an adjoint model is kept only for checked dosing modifiers, and the bundle gained stateLag and fdWhy.
-  ## Version 47: one number for each of the changes since 43.
+  ## Version 44: dropZeroSens defaults to TRUE for every route.
+  ## Version 45: extended mu-referencing expands inside exponents: more thetas reuse an eta's sensitivity states.
+  ## Version 46: the linCmt() carry reads a steady state's own part.
+  ## Version 47: the adjoint set-ups carry the blocks of their base states.
   .cacheFormat <- 47L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
@@ -8424,6 +8420,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   if (exists("est", envir = env)) {
     .control$est <- env$est
   }
+  .askedFast <- isTRUE(.control$fast)
   # est="laplace": evaluate Gaussian endpoints by their log-density (as
   # `+ dnorm()` does) for the exact Laplace Hessian, like rxUiGet.nlmModel0
   # or, when the fit is in scope, by the closed (f, R) form with the Hessian of
@@ -8661,6 +8658,11 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .control$covMethod <- 1L
   }
   .control <- .foceiEtaPriorWeightControl(.ui, .control, noOuter = noOuter)
+  # covExact is for a fit that was not asked for fast = TRUE (a downgraded one has no gradient model for the
+  # recompute either) and that has ETAs
+  if ((.askedFast && !isTRUE(.control$fast)) || !any(!is.na(.ui$iniDf$neta1))) {
+    .control$covExact <- FALSE
+  }
   if (!.foceiInvWishartPrior(.ui)) {
     .control <- .foceiExactCovDefer(.control, type, noOuter = noOuter)
   }
