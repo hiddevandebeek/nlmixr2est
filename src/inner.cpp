@@ -27153,7 +27153,7 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
 struct SweepShare {
   bool on = false, valid = false;
   std::vector<double> theta;
-  arma::mat eta;
+  arma::mat eta, omegaInv;   // the sweep's seeds read Omega too
   std::vector<VaeOuterE> base;
   std::vector<arma::mat> corr;
   void clear() { valid = false; base.clear(); corr.clear(); }
@@ -27182,6 +27182,7 @@ static bool sweepShareSolve(const FoceiGradPooledSetup &G, const std::vector<dou
   if (!_sweepShare.on) return true;   // a gradient of its own (no Hessian call takes the solve)
   _sweepShare.theta = thVals;
   _sweepShare.eta = eta;
+  _sweepShare.omegaInv = op_focei.omegaInv;
   _sweepShare.base = std::move(base);
   _sweepShare.corr = std::move(corr);
   _sweepShare.valid = true;
@@ -27194,7 +27195,8 @@ static bool sweepShareSolve(const FoceiGradPooledSetup &G, const std::vector<dou
 static bool sweepShareTake(const std::vector<double> &theta, const arma::mat &eta, std::vector<VaeOuterE> &base,
                            std::vector<arma::mat> &corr, std::vector<arma::mat> &corr0) {
   if (!_sweepShare.valid || _sweepShare.theta != theta || _sweepShare.eta.n_rows != eta.n_rows ||
-      _sweepShare.eta.n_cols != eta.n_cols || !arma::approx_equal(_sweepShare.eta, eta, "absdiff", 0.0)) return false;
+      _sweepShare.eta.n_cols != eta.n_cols || !arma::approx_equal(_sweepShare.eta, eta, "absdiff", 0.0) ||
+      !arma::approx_equal(_sweepShare.omegaInv, op_focei.omegaInv, "absdiff", 0.0)) return false;
   base = std::move(_sweepShare.base);
   corr = std::move(_sweepShare.corr);
   corr0.clear();
