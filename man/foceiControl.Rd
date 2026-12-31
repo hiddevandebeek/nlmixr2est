@@ -46,9 +46,12 @@ foceiControl(
   covGrad = fast,
   corWarn = 0.95,
   covFull = TRUE,
+  covExact = getOption("nlmixr2est.covExact", TRUE),
   fast = FALSE,
-  sensPrune = getOption("nlmixr2est.sensPrune", fast),
+  dropZeroSens = .foceiDropZeroSensOption(),
+  sensPrune = NULL,
   outerShare = TRUE,
+  sensScale = getOption("nlmixr2est.sensScale", FALSE),
   priorMethod = c("auto", "general", "nwpri", "tnpri", "none"),
   fdOutlierZ = 3.5,
   fdOutlierScale = TRUE,
@@ -222,8 +225,8 @@ foceiControl(
   mcetaTrace = FALSE,
   warm = c("calc", "save", "none"),
   nAGQ = 0,
-  agqLow = -Inf,
-  agqHi = Inf,
+  llikLow = -Inf,
+  llikHi = Inf,
   agqRule = c("hermite", "legendre", "stieltjes"),
   agqNsd = 3,
   agqGrid = c(nr = 3, ns = 2, r0 = 0.6, r1 = 0.9),
@@ -497,6 +500,25 @@ theta-only stage runs separately (with them) for a mixture, a mu-referenced
 model, a generalized log-likelihood, \code{gillKcov = 0} or
 \code{covDerivMethod = "forward"}.}
 
+\item{covExact}{\code{TRUE} (default; \code{options(nlmixr2est.covExact = FALSE)} changes
+the default): a \code{fast = FALSE} fit whose covariance
+would come from the finite-difference stencil (\code{covMethod} \code{"r,s"},
+\code{"r"} or \code{"s"}, \code{covFull = TRUE}) gets its covariance from the
+exact route instead: after the fit, the covariance is recomputed at the
+converged estimates with the analytic gradient model (the same route
+\code{fast = TRUE} uses: the exact one-sweep Hessian where it serves, else the
+central difference of the exact gradient, see \code{covGrad}).  The fit's own
+stencil step is left out, so the stencil is not computed twice.  The stencil's
+omega entries carry a bias of up to several percent that the exact route does not.
+The recompute builds the analytic gradient model, a one-time compile.  A model
+the exact route does not cover (\code{covFull = FALSE}, an explicit
+\code{covGrad = FALSE}, an \code{invWishart()} omega prior, \code{fo = TRUE}, a model the gradient model
+declines such as a mixture, a \code{linCmt()} model with a steady-state infusion at least as long as its
+interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58, or Laplace) keeps the
+stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
+covariance of the fit itself.
+\code{fit$env$covExactNote} holds the reason when the exact route did not serve.}
+
 \item{fast}{When \code{TRUE}, compute the outer (population) gradient
 analytically from Almquist (2015) sensitivity equations instead of by
 finite differences, and use the Eq-48 random-effect extrapolation for the
@@ -518,25 +540,46 @@ the outer optimizer defaults to \code{"trust"} for FOCEi and FOCE and
 \code{fast=FALSE}); pairing \code{fast=TRUE} with a derivative-free
 \code{outerOpt} reverts to \code{fast=FALSE}.  The \code{*f} methods (e.g.
 \code{foceif}) default this to \code{TRUE}.  With the default
-\code{outerOpt="trust"} the curvature comes from the damped-BFGS update
-(\code{outerTrustHessian="auto"}); the exact outer Hessian is
+\code{outerOpt="trust"} the curvature (\code{outerTrustHessian="auto"}) is the damped-BFGS update;
+\code{options(nlmixr2est.outerHessianSweep=TRUE)} makes it the exact outer Hessian from one backward sweep
+on a fit the sweep serves.  The exact outer Hessian is
 \code{outerTrustHessian="analytic"}, and \code{"hybrid"} reseeds BFGS from it.}
 
-\item{sensPrune}{When \code{TRUE}, the inner and outer
+\item{dropZeroSens}{When \code{TRUE}, the inner and outer
 sensitivity models leave out structurally zero sensitivity states (zero
 initial value, no direct parameter term and depending only on other zero
 states), for example the depot's sensitivity to clearance.  The default is
-\code{getOption("nlmixr2est.sensPrune", fast)}, so the fast gradient prunes.  It needs an rxode2 whose
+\code{getOption("nlmixr2est.dropZeroSens", TRUE)} (the old option
+\code{nlmixr2est.sensPrune} is still read when it is unset).  It needs an rxode2 whose
 \code{.rxSens()} has \code{prune=}; otherwise it has no effect.
 \code{matExp()}/\code{indLin()}, \code{linCmt()} and lag-variable models,
 data with replace/multiply events or a compartment turned off, and fits with a
 registered estimation interceptor, stay unpruned.}
 
+\item{sensPrune}{Deprecated alias of \code{dropZeroSens}: a supplied value is
+used as \code{dropZeroSens} and a message says so once per session.  Giving both
+with different values is an error.}
+
 \item{outerShare}{When \code{TRUE} (default), the outer model of the
 \code{fast=TRUE} gradient writes each repeated sub-expression once, which
 shortens the set-up of large models; the gradient is the same to round-off.
 It needs an rxode2 whose \code{.rxSens()} has \code{share=}, and has no
-effect with \code{adjointGrad=TRUE}.}
+effect for a \code{linCmt()} model.}
+
+\item{sensScale}{When \code{TRUE}, a sensitivity direction that follows from
+the others by a scale symmetry of the model is computed from them instead
+of being integrated.  Example: with random effects on both clearance and
+volume of a one-compartment model only their ratio enters the equations, so
+the amounts' sensitivity to the volume is minus that to the clearance.  The
+relations are found from the model's equations, separately for the etas of
+the inner model and for the directions of the outer gradient; a model
+without one is not changed.  Each relation is tested on the model's
+equations before it is used.  A theta that multiplies (\code{cl <- tcl *
+exp(eta)}) can be left out only when its lower bound is above 0.  It needs
+\code{sensPrune} (which is off for the
+models and data listed there); the adjoint gradient and the outer Hessian
+sweep keep every direction.  The default is
+\code{getOption("nlmixr2est.sensScale", FALSE)}.}
 
 \item{priorMethod}{Which of the shared prior kernel's three omega
     conventions (nlmixr2/rxode2#1270) to evaluate an \code{ini({})}
@@ -673,6 +716,8 @@ the new eta.  \code{"newton"} (default, from
 gradient are taken at the same eta mode.  The Hessian is the exact second-order
 one (no Gauss-Newton, no finite differences), so the modes apply to the
 forward-sensitivity route of \code{fast=TRUE}; other fits are not changed.
+With a polish and \code{nAGQ > 1} the quadrature nodes are evaluated once, at the
+polished eta.
 Passed on by \code{agqControl()} and \code{laplaceControl()}.}
 
 \item{hessEps}{is a double value representing the epsilon for the
@@ -1087,7 +1132,8 @@ of each solve.}
 For \code{"nlminb"}, \code{"auto"}, \code{"hybrid"} and \code{"bfgs"} leave
 curvature to its BFGS approximation; \code{"analytic"} and \code{"fd"} request a Hessian.
 For \code{"trust"}, \code{"auto"} (default) is \code{"bfgs"}, which reached
-the exact-Hessian optimum in less time.  \code{"hybrid"} is the
+the exact-Hessian optimum in less time (with \code{options(nlmixr2est.outerHessianSweep=TRUE)}
+it is the exact Hessian from one backward sweep on a fit the sweep serves).  \code{"hybrid"} is the
 damped-BFGS update reseeded from the analytical outer Hessian on its first
 curvature call and every \code{outerTrustHybridEvery} after.  \code{"analytic"}
 uses the analytical outer Hessian at every iteration.  Both require
@@ -1569,13 +1615,14 @@ disables AGQ; `1` is equivalent to Laplace. Cost grows quickly with
 ETAs: once the EBE is found, expect `nAGQ^neta` (even `nAGQ`) or
 `(nAGQ^neta)-1` (odd `nAGQ`) additional evaluations per subject.}
 
-\item{agqLow}{The lower bound for adaptive quadrature
-log-likelihood. By default this is -Inf; in the original nlmixr's
-gnlmm it was -700.}
-
-\item{agqHi}{The upper bound for adaptive quadrature
-log-likelihood.  By default this is Inf; in the original nlmixr's
-gnlmm was 400.}
+\item{llikLow, llikHi}{Lower and upper bound of a log-likelihood
+contribution (default `-Inf` and `Inf`, no bound).  The quadrature
+methods (`"agq"`, `"laplace"` and their mu-referenced variants) bound
+each node's log value for a subject; the original nlmixr's gnlmm used
+-700 and 400.  A finite bound is an error for a method that does not
+apply it, such as FOCEI (`nAGQ = 0`).  A clamped Laplace fit
+(`nAGQ = 1`) uses finite differences.  These replace `agqLow` and
+`agqHi`, which still work with a warning.}
 
 \item{agqRule}{Quadrature rule used when `nAGQ > 1`: `"hermite"`
 (adaptive Gauss-Hermite, `nAGQ` nodes per eta), `"legendre"`
@@ -1602,8 +1649,9 @@ the run (again after a theta-reset restart) and then keeps it fixed, so
 the objective no longer moves with the conditional etas (the integrating
 stage of NONMEM's `STIELTJES`).
 `"prior"` uses one grid on `N(0, Omega)` for every subject, which needs
-a fine grid when the data are informative.  Only `"mode"` has an
-analytic gradient and covariance.}
+a fine grid when the data are informative.  Only `"mode"` has a
+forward analytic gradient and an analytic covariance; `adjointGrad = TRUE`
+gives the gradient of the others with `nAGQ > 1`.}
 
 \item{agqCheck}{When `TRUE`, an `est="agq"` fit's objective is
 re-evaluated at the final estimates with `nAGQ` and `nAGQ + 2` nodes
@@ -1702,8 +1750,8 @@ record is served, steady states included, with an eta in any of `f()`,
 tangent states; with an older one an eta there keeps the forward gradient.
 A fit the route does not cover (another solver,
 `linCmt()`, `delay()`, an `mtime()` or time switch that moves with a
-parameter, AGQ or `ll()` endpoints, an analytic outer Hessian, an
-estimated boxCox/yeoJohnson lambda with `LIMIT` (M2/M4) data, ...) says so
+parameter, an analytic outer Hessian, an estimated boxCox/yeoJohnson
+lambda with `LIMIT` (M2/M4) data, ...) says so
 once and keeps the forward gradient.  A fixed `mtime()` (from constants or
 subject-constant covariates) is covered; one that moves would need the
 time-jump term of the switch in the backward sweep, which rxode2's adjoint
@@ -1726,10 +1774,18 @@ inverse of the inner Hessian the objective computed), and one solve and one
 sweep give the log-determinant derivative and the gradient of every
 structural parameter.  The per-subject reversal check, the tolerance ladder
 and the per-subject finite difference above are the same there.  Censored
-observations of a Gaussian endpoint are covered.  Censored `t` / `cauchy`
-or transformed endpoints, an eta in a modeled bioavailability, lag, rate
+observations of a Gaussian, `t` or `cauchy` endpoint (transformed or not) are
+covered, and those of other `ll()` endpoints keep their own density, as in the
+objective.  Censored `t` endpoints with an estimated `nu`, an eta in a modeled bioavailability, lag, rate
 or duration, steady-state doses the engine does not cross and `linCmt()`
 keep the forward gradient there.
+With `nAGQ > 1` (adaptive quadrature) the node trajectories each get one backward sweep (on a states-only
+adjoint model for Gaussian endpoints), the dependence of the node placement on the inner Hessian one
+more seed set at the mode, solved once after the nodes; `agqCenter`, `llikLow` / `llikHi` and `cholSEOpt` are
+differentiated.  `ll()` endpoints and an estimated boxCox/yeoJohnson lambda are covered.
+An observation at a zero prediction under an `ll()`-written error that depends on the prediction is a
+constant with `agqCenter = "start"` or `"prior"`; with `"mode"`, or when its value still follows a
+parameter, the fit says so and uses finite differences.
 The objective is evaluated with the first-order mode correction (the
 Lagrangian at the computed mode, half the multiplier times the inner score is added: the log-determinant's
 first-order error in the inner mode is cancelled with the multiplier of the

@@ -204,8 +204,8 @@ magqControl <- function(
   nAGQ = 2,
   ...,
   interaction = TRUE,
-  agqLow = -Inf,
-  agqHi = Inf,
+  llikLow = -Inf,
+  llikHi = Inf,
   muModel = c("lin", "irls", "none")
 ) {
   .control <- foceiControl(
@@ -213,8 +213,8 @@ magqControl <- function(
     ...,
     nAGQ = nAGQ,
     interaction = interaction,
-    agqLow = agqLow,
-    agqHi = agqHi,
+    llikLow = llikLow,
+    llikHi = llikHi,
     muModel = "lin"
   )
   class(.control) <- "magqControl"
@@ -260,8 +260,8 @@ iagqControl <- function(
   nAGQ = 2,
   ...,
   interaction = TRUE,
-  agqLow = -Inf,
-  agqHi = Inf,
+  llikLow = -Inf,
+  llikHi = Inf,
   muModel = c("irls", "lin", "none")
 ) {
   .control <- foceiControl(
@@ -269,8 +269,8 @@ iagqControl <- function(
     ...,
     nAGQ = nAGQ,
     interaction = interaction,
-    agqLow = agqLow,
-    agqHi = agqHi,
+    llikLow = llikLow,
+    llikHi = llikHi,
     muModel = "irls"
   )
   class(.control) <- "iagqControl"
@@ -461,8 +461,8 @@ nmObjGetFoceiControl.ilaplace <- function(x, ...) {
   .keep <- vapply(
     names(.ctl),
     function(.n) {
-      # covGrad and its defaulted flag travel together, so neither is rebuilt alone
-      if (!(.n %in% names(.src)) || .n %in% c("covGrad", "covGradDefault")) {
+      # a setting and its defaulted flag travel together, so neither is rebuilt alone
+      if (!(.n %in% names(.src)) || .n %in% c("covGrad", "covGradDefault", "dropZeroSens", "dropZeroSensDefault")) {
         return(TRUE)
       }
       !isTRUE(all.equal(.ctl[[.n]], .src[[.n]]))

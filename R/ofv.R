@@ -9,7 +9,15 @@
 #' @author Matthew L. Fidler
 .nlmixr2KeepTiming <- function(expr) {
   .timing <- mget(
-    c("nlmixr2Time", "currentTimingEnvironment", "extraTimingTable", "timingStack"),
+    # (and what .testBoundedTransform() reports of the outer fit)
+    c(
+      "nlmixr2Time",
+      "currentTimingEnvironment",
+      "extraTimingTable",
+      "timingStack",
+      "preProcessBoundedTransform",
+      "postEstimationBoundedTransform"
+    ),
     envir = nlmixr2global,
     ifnotfound = list(NULL)
   )
@@ -37,6 +45,7 @@
       .foceiControl <- .covNoneControl(.foceiControl)
       .foceiControl$compress <- FALSE
       .foceiControl$nAGQ <- 0L # focei/foce/fo objectives, not the fit's quadrature
+      .foceiControl <- .llikClampOff(.foceiControl)
       # fixed values are constants here; substituting them also keeps a fixed
       # covariate term out of the linCmt() sensitivity carry
       .foceiControl$literalFix <- TRUE
@@ -57,7 +66,8 @@
       }
       .foceiControl <- do.call(foceiControl, .foceiControl)
       .newFit <- .nlmixr2KeepTiming(.nlmixr2PriorGateBypass(
-        nlmixr2(.model, nlme::getData(fit), "focei", control = .foceiControl)
+        .nlmixr2Nested(.model, nlme::getData(fit), "focei", control = .foceiControl),
+        fit
       ))
       .env <- fit$env
       .addFoceiInfoToFit(.env, .newFit, .rn)
@@ -98,17 +108,22 @@
     paste0(.type, "Lik"),
     {
       .sigdig <- fit$foceiControl$sigdig
+      .fc <- .condDistLikControl(fit)
       .ctl <- impmapControl(
         print = 0L,
         nIter = 0L,
         covMethod = "",
         calcTables = FALSE,
         compress = FALSE,
+        addProp = .fc$addProp,
+        propZero = .fc$propZero,
+        rxControl = .fc$rxControl,
         sigdig = if (is.null(.sigdig)) 3 else .sigdig
       )
       .ctl$etaMat <- fit$etaMat
       .newFit <- .nlmixr2PriorGateBypass(
-        nlmixr2(fit, nlme::getData(fit), .type, control = .ctl)
+        .nlmixr2Nested(fit, nlme::getData(fit), .type, control = .ctl),
+        fit
       )
       # impObj omits the normal constant, like an adjusted objective
       .objf <- .newFit$env$impObj

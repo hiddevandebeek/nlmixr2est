@@ -92,6 +92,7 @@
   .ctl$fo <- FALSE
   .ctl$interaction <- TRUE
   .ctl$nAGQ <- 0L
+  .ctl <- .llikClampOff(.ctl)
   .ctl$literalFix <- TRUE
   # mu profiling (the imp family's "lin") would drop thetas from the gradient
   .ctl$muModel <- "none"
@@ -113,7 +114,8 @@
 #' @noRd
 .covNewtonFocei <- function(ui, fit, ctl) {
   suppressMessages(suppressWarnings(.nlmixr2PriorGateBypass(
-    nlmixr2(ui, nlme::getData(fit), "focei", control = ctl)
+    .nlmixr2Nested(ui, nlme::getData(fit), "focei", control = ctl),
+    fit
   )))
 }
 

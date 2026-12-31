@@ -5,6 +5,7 @@
 #include "inner.h"
 #include <set>
 #include "odeSwap.h"
+#include "nmParallel.h"
 #include <algorithm>
 #include <atomic>
 #include <R_ext/Rdynload.h>
@@ -28,6 +29,8 @@ struct OdeModelReg {
   // functions, passed to rxode2's ind_solve_peer(): the solve's own table is the pool model's
 #ifdef RXODE2_PEER_SOLVE_SLOT
   rx_peer_fns peer;
+  // the model's splitBolus() targets (peer.splitBolus points here)
+  std::vector<int> splitBolus;
 #ifdef NLMIXR2EST_PEER_STATE
   // the model's state names (peer.state points here): its own forward-sensitivity layout in a solve on a pool another
   // model sized, whichever model that is
@@ -61,7 +64,7 @@ struct OdeModelReg {
   // count.  Peers sharing one pooled event table therefore need the raw value
   // rebased by the difference; nSens is recorded here so that can be done
   // without going back to R.
-  int nSens = 0;      // length(rxModelVars(obj)$sens)
+  int nSens = 0;      // length(rxModelVars(obj)$sens) plus the linCmt() carry states
   int nTan = 0;       // adjoint model: tangent states rx_as_* (base states, not physical compartments)
   // rxModelVars(obj)$flags["ndiff"]: which linCmtB() structural-parameter
   // derivatives THIS model's calc_lhs actually calls linCmtB(which1=-2, ...)
@@ -77,6 +80,10 @@ struct OdeModelReg {
   bool ndiffSet = false;  // false if $flags carries no "ndiff" element (older rxode2)
   // rxModelVars(obj)$flags["ncmt"]: > 0 when the model uses linCmt()
   int ncmt = 0;
+  // rxModelVars(obj)$flags["doseHist"]: reads tad(), tlast(), podo(), ...
+  int doseHist = 0;
+  // rxModelVars(obj)$flags["linCmtCarry"]: states of a linCmt() sensitivity carry
+  int linCarry = 0;
   // The event ("jump") sensitivity SHAPE dims, read back with
   // rxode2EventSensGetDims() after the slot's FIRST install through R, so every
   // later swap can install them from C++ (rxode2EventSensLoadFull on the model's
@@ -206,12 +213,13 @@ static bool odeSwapTextReads(const std::string &txt, const std::string &nm) {
 bool nmTextReads(std::string txt, std::string nm) { return odeSwapTextReads(txt, nm); }
 
 // the number of tangent states rx_as_* of the model
-static int odeSwapCountTan(const List &mv) {
-  int nTan = 0;
+static int odeSwapCountStates(const List &mv, const char *prefix) {
+  int n = 0;
+  const size_t len = std::strlen(prefix);
   CharacterVector st = as<CharacterVector>(mv["state"]);
   for (int i = 0; i < st.size(); ++i)
-    if (std::strncmp(CHAR(STRING_ELT(st, i)), "rx_as_", 6) == 0) nTan++;
-  return nTan;
+    if (std::strncmp(CHAR(STRING_ELT(st, i)), prefix, len) == 0) n++;
+  return n;
 }
 // which of the model's parameters its text reads (a constant folded to a literal is declared but read by nothing)
 static void odeSwapReadPars(OdeModelReg &m, const List &mv) {
@@ -285,7 +293,9 @@ bool odeSwapDeclare(int slot, const char *name, SEXP obj) {
     as<CharacterVector>(mv["sens"]).size() : 0;
   // the adjoint model's tangent states (rx_as_*) are base states for rxode2 (nSens stays 0, the
   // endpoint compartments are numbered against that) but not physical compartments
-  m.nTan = odeSwapCountTan(mv);
+  m.nTan = odeSwapCountStates(mv, "rx_as_");
+  // rxode2 numbers the linCmt() carry states with the sensitivities, although $sens does not list them
+  m.nSens += odeSwapCountStates(mv, "rx__carry_");
   // linCmtB() Jacobian-cache flag (see the struct comment).  named lookup
   // ("ndiff", not a positional RxMvFlag_ndiff index) so this tracks whatever
   // rxode2 calls the element; absent entirely on an older rxode2 or a model
@@ -294,6 +304,8 @@ bool odeSwapDeclare(int slot, const char *name, SEXP obj) {
   m.ndiff = 0;
   m.ndiffSet = false;
   m.ncmt = 0;
+  m.doseHist = 0;
+  m.linCarry = 0;
   if (mv.containsElementNamed("flags")) {
     IntegerVector _flags = as<IntegerVector>(mv["flags"]);
     CharacterVector _fn = _flags.names();
@@ -307,6 +319,10 @@ bool odeSwapDeclare(int slot, const char *name, SEXP obj) {
           m.scN = _flags[i];
         } else if (_f == "ncmt") {
           m.ncmt = _flags[i];
+        } else if (_f == "doseHist") {
+          m.doseHist = _flags[i];
+        } else if (_f == "linCmtCarry") {
+          m.linCarry = _flags[i];
         }
       }
     }
@@ -417,6 +433,17 @@ static void odeSwapRegisterPeer(OdeModelReg &r, SEXP tr, rxSolveF *fns) {
     r.peer.fns.dur != NULL && r.peer.calc_lhs != NULL;
 }
 
+// its own splitBolus() targets: rxode2 splits a dose the model gives during a peer's solve by them
+static void odeSwapRegisterPeerSplit(OdeModelReg &r, const List &mv) {
+  r.splitBolus.clear();
+  if (mv.containsElementNamed("splitBolus")) {
+    IntegerVector sb = as<IntegerVector>(mv["splitBolus"]);
+    r.splitBolus.assign(sb.begin(), sb.end());
+  }
+  r.peer.splitBolus = r.splitBolus.empty() ? NULL : r.splitBolus.data();
+  r.peer.splitBolusN = (int)r.splitBolus.size();
+}
+
 #ifdef NLMIXR2EST_PEER_STATE
 // the model's states by name: liblsoda's chord matrix of a peer is built from its own layout.  Without them the peer
 // that is the installed model solves with that layout and another one with the dense matrix, so the same model gave
@@ -461,6 +488,7 @@ bool odeSwapRegister(int slot, const char *name, SEXP obj, rxSolveF *fns) {
   _odeReg[slot].fns = fns;
 #ifdef RXODE2_PEER_SOLVE_SLOT
   odeSwapRegisterPeer(_odeReg[slot], as<SEXP>(mv["trans"]), fns);
+  odeSwapRegisterPeerSplit(_odeReg[slot], mv);
 #ifdef NLMIXR2EST_PEER_STATE
   odeSwapRegisterPeerState(_odeReg[slot], mv);
 #endif
@@ -480,6 +508,12 @@ OdeSwapAdjScope::OdeSwapAdjScope(int slot, rx_solving_options *op, int method) :
   lay_[ODESWAP_ADJ_LAY_METHOD] = method != 0 ? method : op->stiff;   // the fit's method unless the engine has its own
   nmAdjLayoutSwap(op, lay_);
   on_ = true;
+}
+bool odeSwapAdjLay(int slot, int method, int *lay) {
+  if (!odeSlotOk(slot) || !_odeReg[slot].hasAdj || method == 0) return false;
+  for (int i = 0; i < ODESWAP_ADJ_LAY_N; ++i) lay[i] = _odeReg[slot].adjLay[i];
+  lay[ODESWAP_ADJ_LAY_METHOD] = method;
+  return true;
 }
 OdeSwapAdjScope::~OdeSwapAdjScope() {
   if (on_) nmAdjLayoutSwap(op_, lay_);
@@ -511,7 +545,11 @@ int odeSwapEsModelForSlot(int slot) {
   }
 }
 
-int  odeSwapEsInstalledModel()          { return _odeEsSlot; }
+// the second-order model's shape for the threads of a subject loop (nmHess2EsFork())
+static std::vector<char> _odeEsThreadShape;
+static thread_local bool _odeEsThreadOn = false;
+
+int  odeSwapEsInstalledModel()          { return _odeEsThreadOn ? odeEsHess2 : _odeEsSlot; }
 
 // focei.R installs the inner model's shape from R before the fit; the library it
 // resolved can be reloaded when the fit loads its models (rxDynLoad), leaving that
@@ -647,6 +685,79 @@ OdeSwapEsBatch::~OdeSwapEsBatch() {
   _odeEsSlotIdx = prevSlotIdx_;
 }
 
+#ifdef RXODE2_ES_THREAD_SHAPE
+// Looked up on the main thread only, under R_ToplevelExec: for an rxode2 without the function R_GetCCallable() raises
+// an R error rather than returning NULL (see solveWarnHelper.h), and the subject loops stay serial instead
+static rxode2EventSensThreadShape_t _odeThreadShapeFn = NULL;
+static bool _odeThreadShapeLooked = false;
+static std::string _odeThreadShapeName("rxode2EventSensThreadShape");
+
+static void odeSwapThreadShapeLookup(void *fn) {
+  *static_cast<DL_FUNC*>(fn) = R_GetCCallable("rxode2", _odeThreadShapeName.c_str());
+}
+
+static bool odeSwapThreadShapeFound() {
+  if (!_odeThreadShapeLooked) {
+    DL_FUNC fn = NULL;
+    if (R_ToplevelExec(odeSwapThreadShapeLookup, &fn)) {
+      _odeThreadShapeFn = reinterpret_cast<rxode2EventSensThreadShape_t>(fn);
+    }
+    _odeThreadShapeLooked = true;
+  }
+  return _odeThreadShapeFn != NULL;
+}
+#endif
+
+// Can the subject loops give each thread its own shape?  For the tests: a name looks that function up instead, which
+// stands for an rxode2 without it.
+extern "C" SEXP _nlmixr2est_esThreadShape(SEXP name) {
+#ifdef RXODE2_ES_THREAD_SHAPE
+  if (!Rf_isNull(name)) {
+    _odeThreadShapeName = CHAR(STRING_ELT(name, 0));
+    _odeThreadShapeFn = NULL;
+    _odeThreadShapeLooked = false;
+    _odeEsThreadShape.clear();
+  }
+  return Rf_ScalarLogical(odeSwapThreadShapeFound());
+#else
+  return Rf_ScalarLogical(FALSE);
+#endif
+}
+
+bool nmHess2EsFork() {
+#ifdef RXODE2_ES_THREAD_SHAPE
+  // the outer loop took the snapshot before it forked; without one, stay serial
+  if (omp_in_parallel()) return !_odeEsThreadShape.empty();
+  if (!odeSwapThreadShapeFound()) return false;
+  // install, copy and put back: the models' libraries may have been reloaded since the last loop
+  OdeSwapEsBatch batch(odeSlotHess2);
+  if (!odeSwapEsSlotLive(odeSlotHess2)) return false;
+  _odeEsThreadShape.resize((size_t)rxode2EventSensShapeSize());
+  if (rxode2EventSensShapeSave(_odeEsThreadShape.data(), (int)_odeEsThreadShape.size()) != 0) return true;
+  _odeEsThreadShape.clear();   // no snapshot: a nested loop must not take this one for one
+  return false;
+#else
+  return false;
+#endif
+}
+
+OdeSwapEsThread::OdeSwapEsThread() {
+#ifdef RXODE2_ES_THREAD_SHAPE
+  _odeEsThreadOn = !_odeEsThreadShape.empty() &&
+    _odeThreadShapeFn(_odeEsThreadShape.data(), (int)_odeEsThreadShape.size()) != 0;
+#endif
+}
+
+// this thread solves under the installed shape again
+static void odeSwapEsThreadOff() {
+#ifdef RXODE2_ES_THREAD_SHAPE
+  if (_odeEsThreadOn) _odeThreadShapeFn(NULL, 0);
+#endif
+  _odeEsThreadOn = false;
+}
+
+OdeSwapEsThread::~OdeSwapEsThread() { odeSwapEsThreadOff(); }
+
 void odeSwapClear(int slot) {
   if (!odeSlotOk(slot)) return;
   OdeModelReg &m = _odeReg[slot];
@@ -655,6 +766,7 @@ void odeSwapClear(int slot) {
   m.peerOk = false;
 #ifdef RXODE2_PEER_SOLVE_SLOT
   std::memset(&m.peer, 0, sizeof(m.peer));
+  m.splitBolus.clear();
 #endif
   m.nSens = 0; m.npars = 0; m.nPriv = 0; m.ndiff = 0; m.ndiffSet = false;
   m.esDims = false; m.esNState = m.esNParam = m.esNParam2 = m.esNParam3 = m.esUseCalcJac = 0;
@@ -680,6 +792,8 @@ void odeSwapClear(int slot) {
 }
 
 void odeSwapClearAll() {
+  odeSwapEsThreadOff();      // (an R error on the main thread skips ~OdeSwapEsThread(); the other threads run theirs)
+  _odeEsThreadShape.clear(); // no shape of an earlier fit
   for (int s = 0; s < odeSlotN; ++s) odeSwapClear(s);
   odeSwapSlotListFree(&_odeModels);
   odeSwapSlotListFree(&_odeTrans);
@@ -832,6 +946,12 @@ void OdeSwapCmtScope::unshift() {
 static thread_local const rx_solving_options_ind *_cmtScopeInd = NULL;
 static thread_local int _cmtScopeSlot = -1;
 
+bool odeSwapCmtRebased(int slot) {
+  const OdePoolPlan &p = odeSwapPlan();
+  if (p.poolSlot < 0 || p.poolSlot == slot || !odeSwapLoaded(p.poolSlot) || !odeSwapLoaded(slot)) return false;
+  return _odeReg[p.poolSlot].nSens != _odeReg[slot].nSens || _odeReg[p.poolSlot].neq != _odeReg[slot].neq;
+}
+
 OdeSwapCmtScope::OdeSwapCmtScope(int slot, rx_solving_options *op,
                                  rx_solving_options_ind *ind) {
   if (op == NULL || ind == NULL || !odeSwapLoaded(slot)) return;   // no cmtCov -> accessors no-op
@@ -867,6 +987,8 @@ OdeSwapCmtScope::~OdeSwapCmtScope() {
 
 int  odeSwapNeq(int slot)    { return odeSwapLoaded(slot) ? _odeReg[slot].neq  : 0; }
 int  odeSwapNlhs(int slot)   { return odeSwapLoaded(slot) ? _odeReg[slot].nlhs : 0; }
+bool odeSwapLinCarry(int slot) { return odeSwapLoaded(slot) && _odeReg[slot].linCarry != 0; }
+bool odeSwapDoseHist(int slot) { return !odeSwapLoaded(slot) || _odeReg[slot].doseHist != 0; }
 
 // `THETA[k]`/`ETA[k]` and `THETA_k_`/`ETA_k_` name the SAME par_ptr position.  The
 // inner/pred/hess2 models carry rxode2's bracketed spelling; the augmented models are
@@ -948,6 +1070,11 @@ OdeSwapParScope::~OdeSwapParScope() {
 SEXP odeSwapModelSEXP(int slot) {
   if (!odeSwapLoaded(slot) || _odeModels == R_NilValue) return R_NilValue;
   return VECTOR_ELT(_odeModels, slot);
+}
+
+SEXP odeSwapModelVarsSEXP(int slot) {
+  if (!odeSwapLoaded(slot) || _odeMv == R_NilValue) return R_NilValue;
+  return VECTOR_ELT(_odeMv, slot);
 }
 
 rxSolveF *odeSwapFns(int slot) {

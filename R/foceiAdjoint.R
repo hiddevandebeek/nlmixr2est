@@ -34,6 +34,28 @@
   !is.null(.f) && isTRUE(unname(.f()["tanJumpSs"]))
 }
 
+#' The pair rows of the sweep Hessian that the installed rxode2 reports right (`rxode2::.rxAdjointDoseFixes()`)
+#'
+#' `options(nlmixr2est.adjointDoseCaps)` (a named logical) overrides it, for tests.
+#' @return named logical: `sweepLagSs` (the rows of a lagged steady-state dose), `sweepJumpRule` (of every dosing
+#'   record)
+#' @noRd
+.foceiAdjointDoseCaps <- function() {
+  .k <- c("sweepLagSs", "sweepJumpRule")
+  .r <- stats::setNames(rep(FALSE, length(.k)), .k)
+  .f <- .nmRxFun(".rxAdjointDoseFixes")
+  .v <- if (is.null(.f)) NULL else tryCatch(.f(), error = function(e) NULL)
+  for (.n in intersect(names(.v), .k)) {
+    .r[[.n]] <- any(vapply(which(names(.v) == .n), function(.i) isTRUE(unname(.v[.i])), logical(1)))
+  }
+  # an explicit option value wins over rxode2's, so FALSE can force main's Hessian
+  .o <- getOption("nlmixr2est.adjointDoseCaps")
+  for (.n in intersect(names(.o), .k)) {
+    .r[[.n]] <- isTRUE(unname(.o[[.n]]))
+  }
+  .r
+}
+
 #' What the data say the adjoint route needs to know
 #'
 #' The sweep Hessian's facts (`ss`: steady-state doses; `evBad`: records the sweep does not transpose, the
@@ -75,6 +97,33 @@
 #' @noRd
 .foceiAdjointEtaDose <- function(dose) {
   any(grepl("(^|[^A-Za-z0-9_.])ETA(\\[|_)[0-9]+", dose))
+}
+
+#' The dose kinds of the data
+#'
+#' `bolus`: bolus records; `infDur`: infusions of a data duration (`DUR`);
+#' `infRate`: infusions of a fixed (`RATE > 0`) or modeled (`RATE = -1`) rate
+#' or of a modeled duration (`RATE = -2`: the translated start and stop of a split record
+#' do not pair again when the pooled solve translates them once more).
+#' @param data the fit's data
+#' @param plain its records, `.rxFoceiCarryPlainEvid()`
+#' @return list(bolus, infDur, infRate, infFixed, infModel, infModelRate, infModelDur)
+#' @noRd
+.foceiAdjointDoseKinds <- function(data, plain = .rxFoceiCarryPlainEvid(data)) {
+  .is <- function(kind) {
+    if (is.null(plain)) {
+      return(TRUE)
+    }
+    # (a steady-state constant infusion, SS = 1 or 3, has AMT = 0 and a fixed or modeled rate)
+    .const <- plain$SS %in% c(1, 3) & plain$KIND %in% c("infFixed", "infModelRate")
+    # (replace and multiply records, EVID 5 and 6, count as well: `evBad` declines them first)
+    any(plain$EVID %in% c(1, 4:6) & (plain$AMT != 0 | .const) & plain$KIND %in% kind)
+  }
+  .kinds <- c("bolus", "infDur", "infFixed", "infModelRate", "infModelDur")
+  .ret <- lapply(stats::setNames(.kinds, .kinds), .is)
+  .ret$infModel <- .ret$infModelRate || .ret$infModelDur
+  .ret$infRate <- .ret$infFixed || .ret$infModel
+  .ret[c("bolus", "infDur", "infRate", "infFixed", "infModel", "infModelRate", "infModelDur")]
 }
 
 # why the last .foceiAdjointSplit() declined
@@ -168,8 +217,14 @@
       if (!isTRUE(rxode2::rxGetControl(x$ui, "fast", FALSE))) "the adjoint gradient needs fast = TRUE"
     },
     trustHessian = function(x) {
+      # main's analytic Hessian needs the full forward grid, unless the sweep Hessian serves the fit
       if (identical(rxode2::rxGetControl(x$ui, "outerTrustHessian", "auto")[1L], "analytic")) {
-        "outerTrustHessian = \"analytic\" is not covered"
+        .p <- .foceiHessianSweepPlan(x$ui)
+        # (the data's facts are read after this table: their refusal is checked when the model is built)
+        .ok <- is.null(.p$why) || identical(.p$why, "the data could not be read")
+        if (!(.foceiHessianSweepOpt(x$ui) && .p$ask && .ok)) {
+          "outerTrustHessian = \"analytic\" is not covered"
+        }
       }
     },
     solver = function(x) {
@@ -185,7 +240,14 @@
       }
     },
     agq = function(x) {
-      if (as.integer(rxode2::rxGetControl(x$ui, "nAGQ", 0L)) > 0L) "AGQ or Laplace (nAGQ > 0) is not covered"
+      .k <- as.integer(rxode2::rxGetControl(x$ui, "nAGQ", 0L))
+      if (identical(.k, 1L)) {
+        "Laplace (nAGQ = 1) is not covered"
+      } else if (.k > 1L && isTRUE(x$facts$cens)) {
+        "censored observations are not covered with nAGQ > 1"
+      } else if (.k > 1L && any(as.character(x$ui$predDfFocei$distribution) != "norm")) {
+        "an ll() endpoint with nAGQ > 1 is not covered"
+      }
     },
     ll = function(x) {
       if (isTRUE(tryCatch(.foceiLLGradInScope(x$ui), error = function(e) FALSE))) {
@@ -212,20 +274,7 @@
     # an event time that moves with a parameter needs a time-jump term rxode2's sweep does not have (rxode2
     # itself refuses one); a fixed one (constants, covariates) is only a stop.  `x$mtime` holds the generated
     # mtime() lines, the time switches rxode2 declares for `t >= g(theta, eta)` included
-    mtime = function(x) {
-      # (the prologue lines that ride with them, rx_time_pk among them, are not event times)
-      .rhs <- sub("^[^~=]*[~=]", "", grep("^\\s*mtime\\(", x$mtime, value = TRUE))
-      if (any(grepl("(^|[^A-Za-z0-9_.])(THETA|ETA)(\\[|_)[0-9]+", .rhs))) {
-        return("an mtime() or time switch moving with a parameter is not covered")
-      }
-      # the fixed value is inlined into the expansion (.foceiAdjointMtimeInline()), which reads it at every step
-      .re <- paste0(
-        "(^|[^A-Za-z0-9_.])(",
-        paste(c("t", "time", "tad", "tafd", "tlast", "tfirst", x$facts$tv), collapse = "|"),
-        ")($|[^A-Za-z0-9_.])"
-      )
-      if (any(grepl(.re, .rhs))) "an mtime() reading time or a time-varying covariate is not covered"
-    },
+    mtime = function(x) .foceiAdjointMtimeWhy(x$mtime, x$facts$tv),
     pkTime = function(x) {
       if (any(grepl("(?<![A-Za-z0-9_.])rx_time_pk(?![A-Za-z0-9_.])", c(x$lines, x$dose), perl = TRUE))) {
         "time in a statement that reads no state is not covered"
@@ -234,8 +283,10 @@
     # an rxode2 whose event jumps do not move the tangent states; with them the backward sweep is still not the
     # transpose of a modeled rate or duration that moves with the clock or a covariate
     dose = function(x) {
-      .re <- paste(c("t", "time", "tad0?", "tafd0?", "tlast0?", "tfirst", "dose", "podo0?", x$facts$tv), collapse = "|")
-      .moves <- function(.d) any(.foceiReads(sub("^[^=]*=", "", .d), paste0("(", .re, ")")))
+      .moves <- function(.d) {
+        .rhs <- trimws(sub(";\\s*$", "", sub("^[^=]*=", "", .d)))
+        any(vapply(.rhs, function(.l) .foceiVaries(str2lang(.l), x$facts$tv), logical(1)))
+      }
       if (isTRUE(x$facts$jump)) {
         if (.moves(grep("^\\s*(rate|dur)\\(", x$dose, value = TRUE))) {
           return("a modeled rate or duration reading time or a time-varying covariate is not covered")
@@ -279,18 +330,23 @@
 #' quadrature.
 #' @param ui model UI
 #' @param dir direction set from `.foceiOuterDirs()`
+#' @param sweep `TRUE`: for the Laplace sweep Hessian's model, whatever the fit's gradient route
 #' @return list(dirs, adjTheta, type, src, scale, facts, focei), or NULL when the adjoint does not apply
 #'   (the reason is in `.foceiAdjointWhy$split`)
 #' @noRd
-.foceiAdjointSplit <- function(ui, dir) {
+.foceiAdjointSplit <- function(ui, dir, sweep = FALSE) {
   .foceiAdjointWhy$split <- NULL
-  if (!isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) {
+  if (!sweep && !isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) {
     return(NULL)
   }
   .facts <- rxode2::rxGetControl(ui, "adjointDataFacts", NULL)
   .x <- list(ui = ui, dir = dir, facts = .facts)
   # an ll() / est = "laplace" fit has its own table (foceiAdjointLaplace.R)
-  .why <- if (.foceiLapAdjScope(ui)) .foceiLapAdjDecline(.x) else .foceiAdjointDeclines("control", .x)
+  .why <- if (.foceiLapAdjScope(ui)) {
+    if (sweep) .foceiLapSweepDecline(.x) else .foceiLapAdjDecline(.x)
+  } else {
+    .foceiAdjointDeclines("control", .x)
+  }
   if (is.null(.why) && is.null(.facts)) {
     .why <- "the data could not be read"
   }
@@ -303,9 +359,7 @@
   }
   .neta <- sum(grepl("^ETA_[0-9]+_$", dir$dirs))
   .nth <- length(dir$thStruct)
-  .const <- rxode2::rxGetControl(ui, "foceiConstCovs", NULL)
-  .cm <- .foceiAnalyticCovDirMap(ui, dir$dirs)
-  .cm <- .cm[vapply(.cm, function(.m) all(all.vars(str2lang(.m$scale)) %in% .const), logical(1))]
+  .cm <- .foceiAnalyticCovDirMapConst(ui, dir$dirs)
   .nm <- dir$dirs[dir$dirTh]
   .type <- ifelse(dir$dirTh <= .neta, 0L, 1L)
   .src <- ifelse(.type == 0L, dir$dirTh, 0L)
@@ -400,6 +454,77 @@
   if (length(.copy) == 0L) character(0) else paste0(.copy, "(0)=0*THETA_1_")
 }
 
+#' Why a sweep cannot take these `mtime()` lines
+#'
+#' An event time that moves with a parameter needs a time-jump term rxode2's sweeps do not have (rxode2 itself
+#' refuses one); a fixed one (constants, constant covariates) is only a stop, and its value is inlined into the
+#' expansion (`.foceiAdjointMtimeInline()`), which reads it at every step.
+#' @param mtime the generated `mtime()` lines, the time switches rxode2 declares for `t >= g(theta, eta)`
+#'   included (the prologue lines that ride with them, `rx_time_pk` among them, are not event times)
+#' @param tv covariates that vary within a subject
+#' @return character(1) or `NULL`
+#' @noRd
+.foceiAdjointMtimeWhy <- function(mtime, tv) {
+  .rhs <- sub("^[^~=]*[~=]", "", grep("^\\s*mtime\\(", mtime, value = TRUE))
+  if (any(grepl("(^|[^A-Za-z0-9_.])(THETA|ETA)(\\[|_)[0-9]+", .rhs))) {
+    return("an mtime() or time switch moving with a parameter is not covered")
+  }
+  .re <- paste0(
+    "(^|[^A-Za-z0-9_.])(",
+    paste(c("t", "time", "tad", "tafd", "tlast", "tfirst", tv), collapse = "|"),
+    ")($|[^A-Za-z0-9_.])"
+  )
+  if (any(grepl(.re, .rhs))) "an mtime() reading time or a time-varying covariate is not covered"
+}
+
+#' Shared sub-expression definitions that some model lines read
+#'
+#' `rxode2::.rxSens(share = TRUE)` writes the sensitivity equations over `rx_expr_*~rhs` definitions (an
+#' lhs that stays out of the output); the equations read them. The reverse sweeps (the adjoint expansion,
+#' the Hessian sweep) take the ODE, dosing and initial-condition lines apart from the outputs, so the
+#' definitions the kept lines read (and those the definitions read in turn) go with them, in model order.
+#' @param lines model lines
+#' @param roots text that reads definitions (the lines kept, the output expressions)
+#' @return logical, `TRUE` for each line that is a definition `roots` reads
+#' @noRd
+.foceiShareDefs <- function(lines, roots) {
+  .re <- "^\\s*(rx_expr_[A-Za-z0-9_.]*)\\s*~"
+  .isDef <- grepl(.re, lines)
+  .need <- rep(FALSE, length(lines))
+  if (!any(.isDef)) {
+    return(.need)
+  }
+  .nm <- ifelse(.isDef, sub(paste0(.re, ".*$"), "\\1", lines), NA_character_)
+  .tok <- function(.x) unique(unlist(strsplit(.x, "[^A-Za-z0-9_.]+")))
+  .seen <- .tok(roots)
+  repeat {
+    .new <- .isDef & .nm %in% .seen & !.need
+    if (!any(.new)) {
+      return(.need)
+    }
+    .need <- .need | .new
+    .seen <- unique(c(.seen, .tok(lines[.new])))
+  }
+}
+
+#' Output expressions with the shared sub-expression definitions written into them
+#'
+#' `rxode2::.rxAdjointExpand()` differentiates the output expressions as they are and its companion does not
+#' compute the model's `rx_expr_*~rhs` temporaries, so an output may not read one.  A definition reads only
+#' earlier ones, so writing them in from the last to the first leaves none.
+#' @param lines model lines
+#' @param expr output expressions
+#' @return `expr` without shared definitions
+#' @noRd
+.foceiShareInline <- function(lines, expr) {
+  .re <- "^\\s*(rx_expr_[A-Za-z0-9_.]*)\\s*~\\s*(.*)$"
+  for (.l in rev(grep(.re, lines, value = TRUE))) {
+    .tok <- paste0("(?<![A-Za-z0-9_.])", sub(.re, "\\1", .l), "(?![A-Za-z0-9_.])")
+    expr <- gsub(.tok, paste0("(", sub(.re, "\\2", .l), ")"), expr, perl = TRUE)
+  }
+  expr
+}
+
 #' Replace the augmented model by its adjoint expansion
 #'
 #' Renames the eta-sensitivity states (`rx__sens_<x>_BY_<eta>__`) to base states `rx_as_<x>_<eta>`,
@@ -415,9 +540,22 @@
 #' @param split `.foceiAdjointSplit()`
 #' @param mtime the model's generated `mtime()` lines
 #' @param outs names of the seeded outputs (`NULL`: the kernel's f, R and their eta derivatives)
+#' @param plain `TRUE`: the plain node model, without the one-pass blocks
+#' @param contracted the contracted second-order state of every model state, in the order of `st` (the Laplace model)
 #' @return list(text, ...) the expansion's metadata, or the reason it declines (character)
 #' @noRd
-.foceiAdjointBody <- function(modTxt, st, mfDirs, dose, pastLines, split, mtime = character(0), outs = NULL) {
+.foceiAdjointBody <- function(
+  modTxt,
+  st,
+  mfDirs,
+  dose,
+  pastLines,
+  split,
+  mtime = character(0),
+  outs = NULL,
+  plain = FALSE,
+  contracted = NULL
+) {
   modTxt <- .foceiUnbracket(modTxt)
   dose <- .foceiUnbracket(dose)
   .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
@@ -443,9 +581,18 @@
     return("unrecognized sensitivity states")
   }
   .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
+  # plain: the first-order node model of an AGQ gradient: the states alone (no eta tangents), the outputs f and R
+  # and their explicit sigma terms; every line that reads a tangent is dropped
+  if (plain) {
+    .lines <- .lines[!grepl("rx_as_", .lines, fixed = TRUE)]
+  }
   .isOde <- grepl("^\\s*d/dt\\(", .lines)
   # the base: the model states and their eta sensitivities (a pruned tangent has no state)
   .base <- sub("^\\s*d/dt\\(\\s*([^) ]+)\\s*\\).*$", "\\1", .lines[.isOde])
+  # (a model state named like a surviving tangent: checked here, the expansion merges the two)
+  if (anyDuplicated(.base)) {
+    return("a model state is named like an eta-sensitivity state")
+  }
   .isDose <- grepl("^\\s*(f|alag|lag|rate|dur)\\(", .lines)
   .isIc <- grepl("^\\s*[A-Za-z0-9_.]+\\(0\\)\\s*=", .lines)
   .isOut <- !(.isOde | .isDose | .isIc)
@@ -454,6 +601,17 @@
   .icState <- sub("^\\s*([A-Za-z0-9_.]+)\\(0\\).*$", "\\1", .lines)
   .isIcBase <- .isIc & .icState %in% .base
   .rev <- c(.lines[.isOde], .lines[.isDose], .lines[.isIcBase], .foceiAdjointIcZero(.lines[.isIcBase], .base, st))
+  # the shared sub-expressions that these lines read come first; the kernel outputs have theirs written in
+  .outs <- outs
+  if (is.null(.outs)) {
+    .outs <- c("rx_predf_", "rx_rvarf_", if (!plain) c(paste0("rx_f1_", mfDirs), paste0("rx_rvar1_", mfDirs)))
+  }
+  .outRhs <- function(.nm) {
+    .l <- grep(paste0("^\\s*", .nm, "\\s*="), .lines[.isOut], value = TRUE)
+    if (length(.l) == 0L) "0" else sub("^[^=]*=\\s*", "", .l[1])
+  }
+  .outE <- .foceiShareInline(.lines, vapply(.outs, .outRhs, character(1)))
+  .rev <- c(.lines[.foceiShareDefs(.lines, .rev)], .rev)
   # the sweep's quadrature parameters: the swept thetas, then the eta directions
   .cs <- c(split$adjTheta, mfDirs)
   # a quadrature parameter that only the outputs read has no reverse term, only its explicit
@@ -466,15 +624,6 @@
   if (any(!.thIn)) {
     .rev <- c(sprintf("param(%s)", paste(.cs[!.thIn], collapse = ", ")), .rev)
   }
-  # kernel outputs: f, R, then df/deta_k and dR/deta_k
-  .outRhs <- function(.nm) {
-    .l <- grep(paste0("^\\s*", .nm, "\\s*="), .lines[.isOut], value = TRUE)
-    if (length(.l) == 0L) "0" else sub("^[^=]*=\\s*", "", .l[1])
-  }
-  .outs <- outs
-  if (is.null(.outs)) {
-    .outs <- c("rx_predf_", "rx_rvarf_", paste0("rx_f1_", mfDirs), paste0("rx_rvar1_", mfDirs))
-  }
   # (the stiff engines read dJ/dy and dJ/dtheta as rows of the companion too)
   .stiff <- rxode2::.rxAdjointMethodStiff(split$engine)
   .x <- rxode2::.rxAdjointExpand(
@@ -485,7 +634,7 @@
     jac = FALSE,
     stiff = .stiff,
     stiffSp = .stiff,
-    outputs1 = vapply(.outs, .outRhs, character(1))
+    outputs1 = .outE
   )
   if (!setequal(.x$st, .base)) {
     return("adjoint base-state layout mismatch")
@@ -500,12 +649,36 @@
   # parameters
   .nE <- length(mfDirs)
   .chkTan <- rep(-1L, .nE * length(.x$st))
-  for (.c in which(.x$st %in% st)) {
-    .t <- match(paste0("rx_as_", .x$st[.c], "_", mfDirs), .x$st) - 1L
+  # only the generated tangent states can be a tangent's copy: a physical state whose name looks like one is not
+  .tanSt <- ifelse(.x$st %in% st, NA_character_, .x$st)
+  for (.c in if (plain) integer(0) else which(.x$st %in% st)) {
+    .t <- match(paste0("rx_as_", .x$st[.c], "_", mfDirs), .tanSt) - 1L
     .chkTan[seq_len(.nE) + .nE * (.c - 1L)] <- ifelse(is.na(.t), -1L, .t)
   }
+  # the blocks of the base states that repeat the model states' layout, for the engine's sweep on adjoints of
+  # the states alone: one row per eta direction (its tangent states); entry = the base state (0-based) that is
+  # the block's copy of base state c, else -1
+  # (an eta direction whose tangents are all pruned gets no block: each block costs a seed buffer)
+  .blk <- lapply(mfDirs, function(.p) match(paste0("rx_as_", .x$st, "_", .p), .tanSt) - 1L)
+  # (the contracted states of the Laplace model obey the model states' linearized equations too: one more block)
+  if (length(contracted)) {
+    .blk <- c(.blk, list(match(contracted[match(.x$st, st)], .x$st) - 1L))
+  }
+  .blk <- unlist(.blk[vapply(.blk, function(.b) !all(is.na(.b)), logical(1))])
+  .blk[is.na(.blk)] <- -1L
+  # (rxode2 takes a base state outside every block for a model state and refuses every subject when that is wrong: then
+  # no declaration, the sweep on all base states gives the same gradient)
+  if (!all(.x$st %in% st | seq_along(.x$st) %in% (.blk + 1L))) {
+    .blk <- integer(0)
+  }
   .csL <- if (any(split$type == 2L)) sprintf("rx_cs_%d_=%s", which(split$type == 2L), split$scale[split$type == 2L])
+  # (the first-order layout's fingerprint line is not the adjoint model's: rxode2() would refuse the adjoint states as
+  # "other d/dt()" and the fit would fall back to the forward route)
   .txt <- .foceiUnbracket(paste(c(.x$text, .lines[.isIc & !.isIcBase], .lines[.isOut], .csL), collapse = "\n"))
+  .txt <- paste(
+    grep("^rx__sensEvFp__", strsplit(.txt, "\n", fixed = TRUE)[[1]], value = TRUE, invert = TRUE),
+    collapse = "\n"
+  )
   list(
     text = .txt,
     nBase = length(.x$st),
@@ -523,12 +696,101 @@
       h2dim = as.integer(c(.h$nb, .h$nh, .h$nOut))
     ),
     engine = split$engine,
-    chkTan = as.integer(.chkTan),
-    chkPar = length(split$adjTheta) + seq_len(.nE) - 1L,
+    chkTan = if (plain) integer(0) else as.integer(.chkTan),
+    blk = if (plain) integer(0) else as.integer(.blk),
+    chkPar = if (plain) integer(0) else length(split$adjTheta) + seq_len(.nE) - 1L,
+    # (does a covariate vary within a subject?)
+    covVaries = length(split$facts$tv) > 0L,
     type = split$type,
     src = split$src,
-    adjTheta = split$adjTheta
+    adjTheta = split$adjTheta,
+    plain = plain
   )
+}
+
+#' Is the adjoint gradient of this fit the sweep Hessian's own?
+#'
+#' A trust fit the sweep Hessian serves takes its gradient, Hessian and covariance from the sweep model's forward
+#' solve: the adjoint model's Jacobian companion is never built, and a point the sweep cannot serve stops the adjoint
+#' fit (the forward gradient runs it again).
+#' @param ui model UI holding the fit's control
+#' @return logical(1)
+#' @noRd
+.foceiAdjointSweepOnly <- function(ui) {
+  .p <- .foceiHessianSweepPlan(ui)
+  isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)) &&
+    identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "trust") &&
+    # the Laplace adjoint has no sweep Hessian
+    !.foceiLapAdjScope(ui) &&
+    # by default the sweep serves the covariance only: the search then has the adjoint's gradient and the BFGS update
+    .foceiSweepExplicit() &&
+    .p$ask &&
+    is.null(.p$why)
+}
+
+#' The inner model's statements inside an adjoint model
+#'
+#' The adjoint model integrates the inner model's system (the base states and their eta tangents, renamed
+#' `rx_as_<x>_<eta>`) and has its f, R and eta derivatives as outputs, written in other expressions that round
+#' differently, so its solve takes other steps.  To serve as the inner model it takes the inner model's own
+#' statements (equations, dosing modifiers, initial values, outputs; states and temporaries renamed) in place of its
+#' own for the same states: the objective is then the number the inner model gives.
+#' @param inner `rxModelVars()` of the inner model
+#' @param body the adjoint model's statements
+#' @param txt the adjoint model's text (`body` with its parameter, compartment and endpoint lines)
+#' @return the new statements, or `NULL` when the models differ (other outputs, other states) or a statement is of a
+#'   kind that is not moved
+#' @noRd
+.foceiUnifyBody <- function(inner, body, txt) {
+  .mv <- rxode2::rxModelVars(txt)
+  .m <- regmatches(inner$state, regexec("^rx__sens_(.*)_BY_(ETA_[0-9]+_)__$", inner$state))
+  .st <- vapply(
+    seq_along(inner$state),
+    function(.i) {
+      if (length(.m[[.i]]) == 3L) paste0("rx_as_", .m[[.i]][2L], "_", .m[[.i]][3L]) else inner$state[.i]
+    },
+    character(1)
+  )
+  if (!identical(.st, .mv$state) || !any(inner$lhs == "rx_pred_")) {
+    return(NULL)
+  }
+  # an output of the inner model the adjoint model does not have: other endpoints, censoring, a likelihood
+  .has <- sub("^rx__sens_rx_pred__BY_(ETA_[0-9]+_)__$", "rx_f1_\\1", inner$lhs)
+  .has <- sub("^rx__sens_rx_r__BY_(ETA_[0-9]+_)__$", "rx_rvar1_\\1", .has)
+  .has[.has == "rx_pred_"] <- "rx_predf_"
+  .has[.has == "rx_r_"] <- "rx_rvarf_"
+  if (!all(.has %in% .mv$lhs)) {
+    return(NULL)
+  }
+  .split <- function(.x) {
+    .l <- trimws(unlist(strsplit(paste(.x, collapse = "\n"), "\n", fixed = TRUE)))
+    sub(";$", "", .l[nzchar(.l)])
+  }
+  .in <- .split(inner$model[["normModel"]])
+  .in <- .in[!grepl("^(params?|cmt|dvid|mtime|locf|linear|nocb|midpoint)\\(", .in)]
+  .in <- gsub("(ETA|THETA)\\[([0-9]+)\\]", "\\1_\\2_", .in)
+  .lhsRe <- "^((d/dt|f|F|alag|lag|rate|dur)\\([^()]+\\)|[A-Za-z_.][A-Za-z0-9_.]*(\\(0\\))?)[=~]"
+  if (!all(grepl(.lhsRe, .in)) || any(grepl("[{}]|linCmt|delay\\(|past\\(", .in))) {
+    return(NULL)
+  }
+  .target <- function(.l) sub("[=~].*$", "", .l)
+  .out <- .target(.in) %in% c(inner$lhs, "rx_yj_", "rx_lambda_", "rx_hi_", "rx_low_")
+  # the other assignments are temporaries: their own names, apart from the adjoint model's
+  .tmp <- .target(.in)[!.out]
+  .tmp <- unique(.tmp[!grepl("(", .tmp, fixed = TRUE) & !startsWith(.tmp, "rx__")])
+  .from <- c(inner$state, .tmp)
+  .to <- c(.st, sub("^(rx_)?", "rx_in_", .tmp))
+  .words <- gregexpr("[A-Za-z_.][A-Za-z0-9_.]*", .in)
+  regmatches(.in, .words) <- lapply(regmatches(.in, .words), function(.w) {
+    .i <- match(.w, .from)
+    ifelse(is.na(.i), .w, .to[.i])
+  })
+  .own <- .split(rxode2::rxModelVars(paste(body, collapse = "\n"))$model[["normModel"]])
+  .own <- .own[!grepl("^params?\\(", .own)]
+  .own <- .own[!(grepl(.lhsRe, .own) & .target(.own) %in% .target(.in))]
+  # equations where the adjoint model's first one stood (after its temporaries), outputs at the end
+  .i <- max(0L, which(startsWith(.own, "d/dt("))[1L] - 1L, na.rm = TRUE)
+  c(append(.own, .in[!.out], after = .i), .in[.out])
 }
 
 #' The adjoint route's part of the pooled gradient setup
@@ -538,12 +800,17 @@
 #' @param am augmented model (`augMod`, `adj`)
 #' @return list for the C++ loader, or NULL when the companion does not build
 #' @noRd
-.foceiAdjointSetup <- function(am) {
-  .a <- am$adj
+.foceiAdjointSetup <- function(am, sweepOnly = FALSE) {
+  .a <- am[["adj"]]
   .lhs <- rxode2::rxModelVars(am$augMod)$lhs
   .cs <- rep(NA_integer_, length(.a$type))
   .cs[.a$type == 2L] <- match(.a$cs, .lhs)
-  .comp <- .foceiHessianSweepCompanion(am, .a$jacComp$text)
+  # sweepOnly: the sweep Hessian's solve serves every gradient, so the Jacobian companion is not compiled
+  .comp <- if (sweepOnly) {
+    list(trans = character(0), n = 0L)
+  } else {
+    .foceiHessianSweepCompanion(am, .a$jacComp$text)
+  }
   if (is.null(.comp) || is.null(.comp$trans) || anyNA(.cs[.a$type == 2L])) {
     return(NULL)
   }
@@ -562,8 +829,11 @@
       integer(0)
     },
     adjChkPar = as.integer(.a$chkPar),
+    adjBlk = if (isTRUE(getOption("nlmixr2est.adjointBlocks", TRUE))) as.integer(.a$blk) else integer(0),
     adjTrans = .comp$trans,
     adjN = .comp$n,
+    adjSweepOnly = sweepOnly,
+    adjCovVaries = isTRUE(.a$covVaries),
     adjJacRow = as.integer(.a$jacComp$row),
     adjJacCol = as.integer(.a$jacComp$col),
     adjJacVal = as.integer(.a$jacComp$val),
@@ -583,11 +853,12 @@
 #' `nlmixr2global$foceiPoolParams` while it builds the outer model.
 #' @param modTxt model text
 #' @param private parameters of this model alone, declared last
+#' @param drop pool parameters this model is not given (the Laplace weights of a plain node model)
 #' @return the text with a leading `param()` line (unchanged without the pool's order and without private ones)
 #' @noRd
-.foceiPoolParamLine <- function(modTxt, private = character(0)) {
+.foceiPoolParamLine <- function(modTxt, private = character(0), drop = character(0)) {
   .p0 <- setdiff(rxode2::rxModelVars(modTxt)$params, private)
-  .pool <- .foceiUnbracket(nlmixr2global$foceiPoolParams)
+  .pool <- setdiff(.foceiUnbracket(nlmixr2global$foceiPoolParams), drop)
   if (length(.pool) && all(.p0 %in% .pool)) {
     .p0 <- .pool
   } else if (!length(private)) {
@@ -673,6 +944,60 @@
   invisible(NULL)
 }
 
+#' The sweep serves an `adjointGrad = TRUE` fit and no adjoint is run: the polish the flag switched off is given back
+#'
+#' `etaPolish = "none"` is what the adjoint needs; an `etaPolish` the caller passed stays.
+#' @param ui model UI holding the fit's control
+#' @param env the fit environment, whose control is already built
+#' @return invisibly NULL
+#' @noRd
+.foceiAdjointSweepPolish <- function(ui, env) {
+  .pass <- rxode2::rxGetControl(ui, "adjointPassed", NULL)
+  if (is.null(.pass) || !is.null(.pass[["etaPolish"]])) {
+    return(invisible(NULL))
+  }
+  .polish <- suppressWarnings(suppressMessages(do.call(foceiControl, .pass)))$etaPolish
+  rxode2::rxAssignControlValue(ui, "etaPolish", .polish)
+  env$control$etaPolish <- .polish
+  invisible(NULL)
+}
+
+#' Say once that an `adjointGrad = TRUE` fit got no adjoint gradient setup (message only, nothing else changes)
+#'
+#' `.foceiGradPooledSetup()` gives `NULL` when the pooled gradient is out of scope or its build failed, and gives no
+#' adjoint layout when the adjoint companion did not build.  Either way the C++ gradient runs without the adjoint
+#' route, and the fit would not say so.
+#' @param ui model UI holding the fit's control
+#' @param setup the setup list (or `NULL`)
+#' @param err message of the error that stopped the build, or `NULL`
+#' @return invisibly the message, or `NULL`
+#' @noRd
+.foceiAdjointSetupNote <- function(ui, setup, err = NULL) {
+  if (!isTRUE(tryCatch(rxode2::rxGetControl(ui, "adjointGrad", FALSE), error = function(e) FALSE))) {
+    return(invisible(NULL))
+  }
+  .why <- if (!is.null(err)) {
+    paste0("the gradient setup failed (", .foceiAnalyticClip(.foceiAnalyticOneLine(err)), ")")
+  } else if (is.null(setup)) {
+    "the analytic gradient setup declined this model"
+  } else if (is.null(setup$adjType) && is.null(setup$adjLost) && !isTRUE(setup$adjSweepOnly)) {
+    # (a fit on the sweep Hessian takes its gradient from the sweep's solve and builds no companion)
+    "the adjoint companion did not build"
+  }
+  if (is.null(.why) || identical(.foceiAdjointWhy$noted, .why)) {
+    return(invisible(NULL))
+  }
+  .foceiAdjointWhy$noted <- .why
+  # (without a pooled setup the C++ has no analytic gradient at all; without the companion it has the forward one)
+  .m <- sprintf(
+    "adjointGrad: %s; the gradient runs without the adjoint%s",
+    .why,
+    if (is.null(setup)) " (finite differences)" else ""
+  )
+  .minfo(.m)
+  invisible(.m)
+}
+
 #' Set up an `adjointGrad = TRUE` fit: the data facts, and the forward gradient when the decline table
 #' rules the route out before anything is built
 #' @param ui model UI holding the fit's control
@@ -683,13 +1008,36 @@
   if (!isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) {
     return(invisible(NULL))
   }
-  rxode2::rxAssignControlValue(ui, "adjointDataFacts", .foceiAdjointFacts(ui, data))
-  .dir <- tryCatch(if (.foceiLapAdjScope(ui)) .foceiOuterDirsLL(ui) else .foceiOuterDirs(ui), error = function(e) NULL)
-  if (is.null(.foceiAdjointSplit(ui, .dir))) {
-    .foceiAdjointSay(.foceiAdjointWhy$split, ui)
+  .foceiAdjointWhy$noted <- NULL
+  .facts <- .foceiAdjointFacts(ui, data)
+  rxode2::rxAssignControlValue(ui, "adjointDataFacts", .facts)
+  # (a censored fit the Laplace route does not cover has already lost `fast` for this reason: say it)
+  .why <- if (isTRUE(.facts$cens)) .foceiLapAdjCensWhy(ui)
+  if (is.null(.why)) {
+    .dir <- tryCatch(if (.foceiLapAdjScope(ui)) .foceiOuterDirsLL(ui) else .foceiOuterDirs(ui), error = function(e) {
+      NULL
+    })
+    if (is.null(.foceiAdjointSplit(ui, .dir))) .why <- .foceiAdjointWhy$split
+  }
+  if (!is.null(.why)) {
+    .foceiAdjointSay(.why, ui)
     .foceiAdjointUndo(ui)
   }
   invisible(NULL)
+}
+
+#' Does an error message say that rxode2 refused a subject of the adjoint solve at run time?
+#' @param msg error message
+#' @return logical
+#' @noRd
+.foceiAdjointRefusedMsg <- function(msg) {
+  grepl(
+    paste0(
+      "^adjointGrad: (rxode2 declined|the second-order sensitivities of the adjoint solve",
+      "|the adjoint gradient was refused|the quadrature grid or its weights)"
+    ),
+    msg
+  )
 }
 
 #' Did rxode2 refuse a subject of the adjoint solve at run time (the C++ gradient stopped the fit)?
@@ -697,11 +1045,5 @@
 #' @return logical
 #' @noRd
 .foceiAdjointRefused <- function(x) {
-  grepl(
-    paste0(
-      "^adjointGrad: (rxode2 declined|the second-order sensitivities of the adjoint solve",
-      "|the adjoint gradient was refused)"
-    ),
-    conditionMessage(attr(x, "condition"))
-  )
+  .foceiAdjointRefusedMsg(conditionMessage(attr(x, "condition")))
 }

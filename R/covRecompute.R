@@ -86,13 +86,14 @@
   .fit2 <- try(
     suppressMessages(suppressWarnings(
       .nlmixr2PriorGateBypass(
-        nlmixr2(
+        .nlmixr2Nested(
           .a$ui,
           data = .a$data,
           est = est,
           control = control,
           likPenalty = .likPenaltyRefitSpecs(fit)
-        )
+        ),
+        fit
       )
     )),
     silent = TRUE
@@ -262,6 +263,8 @@
 #' @return list(cov, covMethod, extras) or NULL
 #' @noRd
 .covRecompute <- function(fit, method, control = NULL) {
+  # the engine would evaluate the likelihood without the fit's bounds
+  .llikClampRefuse(fit$control, paste0("covMethod=\"", method, "\""))
   if (identical(method, "sa")) {
     return(.covRecomputeSa(fit, control = control))
   }
