@@ -433,8 +433,7 @@ static void odeSwapRegisterPeer(OdeModelReg &r, SEXP tr, rxSolveF *fns) {
     r.peer.fns.dur != NULL && r.peer.calc_lhs != NULL;
 }
 
-// its own splitBolus() targets (the tangent compartments of an adjoint model): a steady-state dose finds its tangent
-// doses by them
+// its own splitBolus() targets: rxode2 splits a dose the model gives during a peer's solve by them
 static void odeSwapRegisterPeerSplit(OdeModelReg &r, const List &mv) {
   r.splitBolus.clear();
   if (mv.containsElementNamed("splitBolus")) {
