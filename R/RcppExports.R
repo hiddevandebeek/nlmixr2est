@@ -44,6 +44,10 @@ rxode2hasLlik <- function() {
     .Call(`_nlmixr2est_rxode2hasLlik`)
 }
 
+foceiSetEtasHeld_ <- function(held) {
+    .Call(`_nlmixr2est_foceiSetEtasHeld_`, held)
+}
+
 foceiSubjectRFR_ <- function(a, A, Ath, aR, AR, AthR, dvSens, dvSens2, censv, limv, fv, yv, Rv, ehat, Oi, dOi, d2Oi, d2LD, neta, ndir, ndirP, nom, dirP) {
     .Call(`_nlmixr2est_foceiSubjectRFR_`, a, A, Ath, aR, AR, AthR, dvSens, dvSens2, censv, limv, fv, yv, Rv, ehat, Oi, dOi, d2Oi, d2LD, neta, ndir, ndirP, nom, dirP)
 }
@@ -86,6 +90,10 @@ foceiIndEventCounts_ <- function() {
     .Call(`_nlmixr2est_foceiIndEventCounts_`)
 }
 
+foceiLhsStoreN_ <- function(reset) {
+    .Call(`_nlmixr2est_foceiLhsStoreN_`, reset)
+}
+
 foceiInnerLp <- function(eta, id = 1L) {
     .Call(`_nlmixr2est_foceiInnerLp`, eta, id)
 }
@@ -120,6 +128,10 @@ likInner <- function(eta, id = 1L) {
 
 .foceiOuterDeclined <- function() {
     .Call(`_nlmixr2est_foceiOuterDeclinedGet`)
+}
+
+foceiLapCensPartials <- function(cens, dv, lim, f, r, yj, lambda, low, hi, nu) {
+    .Call(`_nlmixr2est_foceiLapCensPartials`, cens, dv, lim, f, r, yj, lambda, low, hi, nu)
 }
 
 foceiLapChain <- function(M, lap, iiF, jjF, nd, i3, j3, k3) {
@@ -227,6 +239,19 @@ sqrtm <- function(m) {
     .Call(`_nlmixr2est_sqrtm`, m)
 }
 
+#' Differences next to a moving event for the analytic covariance (`DiffPoints`)
+#'
+#' @param at,p,m values at the centre, +h and -h, observations in rows
+#' @param h the step
+#' @param noise the relative noise of the solves
+#' @param p2,m2 values at +h/2 and -h/2, or `NULL`
+#' @return the derivatives at the centre: central without `p2`, and `NULL` when a jump may lie between
+#'   the two points; with `p2` one side per observation, and `NULL` when both sides of one hold a jump
+#' @noRd
+foceiDiffRows_ <- function(at, p, m, h, noise, p2 = NULL, m2 = NULL) {
+    .Call(`_nlmixr2est_foceiDiffRows_`, at, p, m, h, noise, p2, m2)
+}
+
 #' Fit/Evaluate FOCEi
 #'
 #' This shouldn't be called directly.
@@ -255,6 +280,10 @@ vaeInnerLik <- function(etaMat, cores, grad = FALSE, preds = FALSE) {
 
 vaeOuterSolve_ <- function(thVals, ebes, cols, cores, tol = NA_real_) {
     .Call(`_nlmixr2est_vaeOuterSolve_`, thVals, ebes, cols, cores, tol)
+}
+
+foceiGradShareSweep <- function(on) {
+    invisible(.Call(`_nlmixr2est_foceiGradShareSweep`, on))
 }
 
 #' Analytic outer gradient at a caller-supplied theta / eta / omega

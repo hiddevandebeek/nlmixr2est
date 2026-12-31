@@ -528,6 +528,18 @@ nmTest({
     expect_gte(.off$n, 1L)
     expect_true(is.matrix(.off$h) && all(is.finite(.off$h)))
     expect_lt(.rel(.off$h, .on$fd), 2e-5)
+    # a transformed endpoint: DV and LIMIT on the scale of the prediction; the censored t density is declined
+    .err <- function(err) {
+      .src <- gsub("cp ~ add(add.sd) + prop(prop.sd)", err, deparse(one), fixed = TRUE)
+      eval(parse(text = grep("prop.sd <-", .src, value = TRUE, invert = TRUE, fixed = TRUE)))
+    }
+    .d <- .d[!(.d$EVID == 0 & .d$TIME == 0), ]
+    .d$LIMIT[!is.na(.d$LIMIT)] <- 0.01
+    .ln <- .lapSweepProbe(.err("cp ~ lnorm(add.sd)"), .d, adj = TRUE, step = 3e-3)
+    expect_true(is.matrix(.ln$h) && all(is.finite(.ln$h)))
+    expect_lt(.rel(.ln$h, .ln$fd), 2e-5)
+    .t <- .lapSweepProbe(.err("cp ~ add(add.sd) + dt(5)"), .d, ref = "none")
+    expect_true(is.character(.t$h))
   })
 
   test_that("Laplace sweep Hessian: fixed etas (maxInnerIterations = 0) are declined, not answered with the profiled curvature", {
