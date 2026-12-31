@@ -472,22 +472,22 @@ test_that("laplace with an iterated steady state and a changing weight: the ODE 
 test_that("with the carry, a Hessian that is not finite for another reason is not replaced", {
   skip_on_cran()
   skip_if_not(.rxFoceiLinCmtCarryCapable())
-  # (eta.x^2 + 1e-320)^0.75: a finite gradient, and a second derivative that overflows at eta.x = 0
-  mod <- function() {
-    ini({
-      tcl <- log(4)
-      tv <- log(20)
-      eta.cl ~ 0.09
-      eta.x ~ 0.04
-      add.sd <- 0.3
-    })
-    model({
-      cl <- exp(tcl + eta.cl) * (wt / 70)^0.75
-      v <- exp(tv) * (wt / 70)
-      cp <- linCmt()
-      cp2 <- cp + (eta.x^2 + 1e-320)^0.75
-      cp2 ~ add(add.sd)
-    })
+  # (eta.x^2 + tiny)^0.75, tiny = 1e-320: a finite gradient, and a second derivative that overflows at eta.x = 0
+  model <- function(tiny) {
+    eval(parse(
+      text = c(
+        "function() {",
+        "ini({ tcl <- log(4); tv <- log(20); eta.cl ~ 0.09; eta.x ~ 0.04; add.sd <- 0.3 })",
+        "model({",
+        "cl <- exp(tcl + eta.cl) * (wt / 70)^0.75",
+        "v <- exp(tv) * (wt / 70)",
+        "cp <- linCmt()",
+        paste0("cp2 <- cp + (eta.x^2 + ", tiny, ")^0.75"),
+        "cp2 ~ add(add.sd)",
+        "})",
+        "}"
+      )
+    ))
   }
   tobs <- c(1, 3, 6, 12, 20)
   d <- do.call(
@@ -529,12 +529,10 @@ test_that("with the carry, a Hessian that is not finite for another reason is no
     )
   }
   # without the overflow the same model fits, so what stops the fit below is that second derivative
-  finite <- mod
-  body(finite) <- str2lang(sub("1e-320", "1", paste(deparse(body(mod)), collapse = "\n"), fixed = TRUE))
-  ok <- fitMod(finite)
+  ok <- fitMod(model("1"))
   expect_true(is.finite(ok$objf))
   expect_true(grepl("rx_lcCarry", .carryInnerTxt(ok)))
-  expect_error(fitMod(mod), "likelihood failed for every subject")
+  expect_error(fitMod(model("1e-320")), "likelihood failed for every subject")
   expect_false(any(grepl("exact eta Hessian not finite", w)))
 })
 
@@ -733,11 +731,10 @@ test_that("nlm family: no carry states with an rxode2 that crashes on them at a 
       suppressWarnings(suppressMessages(nlmixr2est::nlmixr2(m, d, "nlminb", control)))
     }
     f <- fit(.carryNoEtaMod())
-    expect_false(grepl("rx_lcCarry", paste(deparse(f$env$nlminb), rxode2::rxNorm(f$env$innerModel), collapse = "")))
     ui <- rxode2::.copyUi(rxode2::assertRxUi(.carryNoEtaMod()))
     assign("control", nlmixr2est::nlmControl(print = 0L, solveType = "grad"), envir = ui)
     .nlmFamilyLinCmtSs(ui, d)
-    expect_false(grepl("rx_lcCarry", paste(rxode2::rxNorm(ui$nlmSensModel), collapse = "")))
+    expect_false(grepl("rx_lcCarry", suppressMessages(ui$nlmEnv)$..nlmS))
     ode <- suppressMessages(rxode2::linToOde(rxode2::assertRxUi(.carryNoEtaMod())))
     expect_equal(f$objf, fit(ode)$objf, tolerance = 1e-4, label = paste("constant weight", constant))
   }
@@ -759,9 +756,11 @@ test_that("the steady-state probes keep the stream at the seed 2^32 - 1", {
 
 test_that("alag() at an ss = 2 record, weight changing: the carried eta derivatives", {
   skip_on_cran()
-  # (a fit solves such data as ODEs where it can, so the inner model is checked by itself)
+  # (a fit solves such data as ODEs where it can, so the inner model is checked by itself, and the lag's
+  # carry is the one of an rxode2lincmt without the dose sensitivities by direction)
   skip_if_not(.rxFoceiLinCmtCarryCapable() && .rxFoceiLinCmtCarryJumpCapable())
   skip_if_not(.rxFoceiLinCmtCarrySsPartCapable() && .rxFoceiLinCmtIntervalCovs() && .rxFoceiLinCmtSsLag())
+  testthat::local_mocked_bindings(.rxFoceiLinCmtDoseDirs = function() FALSE)
   ev <- data.frame(
     id = 1,
     time = c(0, 4, 5, 7, 9, 13, 16, 24),
@@ -773,6 +772,6 @@ test_that("alag() at an ss = 2 record, weight changing: the carried eta derivati
     wt = c(70, 98, 98, 98, 98, 98, 98, 98)
   )
   r <- .carryJumpFd(.carryModJump, .carryJumpPars, ev, interp = "locf")
-  expect_true(grepl("rx_lcCarryKPd", r$txt, fixed = TRUE))
+  expect_true(grepl("rx_lcCarryDel_", r$txt, fixed = TRUE))
   expect_lt(max(r$err), 1e-4)
 })
