@@ -5751,8 +5751,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 35: the outer model and the exact ll() inner Hessian of a linCmt() model carry the estimated lag.
   ## Version 38 (30-36: other open pull requests): dropZeroSens defaults to TRUE for every route.
   ## Version 41: the dose terms beside the linCmt() eta carry; ar() from the residual's own line.
-  ## Version 42: the versions above together.
-  .cacheFormat <- 42L
+  ## Version 44: the versions above together (one number per pull request).
+  .cacheFormat <- 44L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
