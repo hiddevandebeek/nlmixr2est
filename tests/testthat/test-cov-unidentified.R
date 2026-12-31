@@ -439,4 +439,54 @@ nmTest({
       expect_equal(.a, .se(.fixed, .fast), tolerance = 1e-4, info = paste("fast =", .fast))
     }
   })
+
+  test_that("a weakly informed theta is not taken for one that moves nothing", {
+    # the standard error of t1 (40) is large against its first probe (0.1)
+    set.seed(1)
+    d <- data.frame(ID = 1:20, TIME = 0, SEX = rep(0:1, 10))
+    e <- rnorm(20, 0, 100)
+    d$DV <- 1000 + 0.5 * d$SEX + e - ave(e, d$SEX)
+    lin <- function() {
+      ini({
+        t0 <- 990
+        t1 <- 0.4
+        add.sd <- 100
+      })
+      model({
+        cp <- t0 + t1 * SEX
+        cp ~ add(add.sd)
+      })
+    }
+    f <- .fit(lin, d, covMethod = "r")
+    x <- cbind(1, d$SEX)
+    se <- sqrt(mean(resid(lm(DV ~ SEX, d))^2) * diag(solve(crossprod(x))))
+    expect_equal(unname(f$parFixedDf[c("t0", "t1"), "SE"]), unname(se), tolerance = 1e-3)
+    # a wide prior is all that tells tcl, tf and tv apart
+    wide <- suppressMessages(rxode2::ini(rxode2::rxode2(.m), prior(tv) ~ dnorm(3.45, 10)))
+    .expectKept(.fit(wide, .data(.m), maxOuterIterations = 0, covMethod = "r"))
+  })
+
+  test_that("sensScale leaves eventSens = \"fd\" with a modeled dose parameter alone", {
+    iv <- function() {
+      ini({
+        tcl <- 1
+        tv <- 3.45
+        eta.cl ~ 0.1
+        eta.v ~ 0.1
+        add.sd <- 0.5
+      })
+      model({
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        d/dt(cp) <- -cl / v * cp
+        f(cp) <- 1 / v
+        cp ~ add(add.sd)
+      })
+    }
+    d <- .data(iv)
+    obj <- function(on) {
+      .fit(iv, d, sensScale = on, eventSens = "fd", maxOuterIterations = 0, covMethod = "")$objf
+    }
+    expect_equal(obj(TRUE), obj(FALSE))
+  })
 })

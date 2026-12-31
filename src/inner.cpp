@@ -17064,30 +17064,46 @@ static double foceiCovObjAt(arma::vec theta) {
   return foceiOfv0(theta.memptr());
 }
 
+// theta k moved to x, kept inside its bounds
+static double foceiCovClip(double x, unsigned int k) {
+  auto bound = [k](double *b) { return op_focei.boundsScaled ? scaleUnscalePar(&op_focei, b, k) : b[k]; };
+  if (R_FINITE(op_focei.lower[k])) x = std::max(x, bound(op_focei.lower));
+  if (R_FINITE(op_focei.upper[k])) x = std::min(x, bound(op_focei.upper));
+  return x;
+}
+
 // Is the objective the same at both ends of the direction a, or of the difference a - b?  (Both ends: a prior can give
-// the same value at theta and at one point on the other side of its mean.)  The limit is far above the round-off of the
-// solves (5e-6 at sigdig = 2, 2e-7 at the default) and means a standard error of 10 along a 10% change.  A probe that
-// moves no theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat direction.
+// the same value at theta and at one point on the other side of its mean.)  Seen so, the step is taken 25 times as far:
+// nothing moves along a direction that moves nothing, while a weakly informed one (a large standard error on the scale
+// of the step, a wide prior, an estimate in the flat tail of a transform) grows with the square of the distance.  The
+// limit is far above the round-off of the solves (5e-6 at sigdig = 2, 2e-7 at the default).  A probe that moves no
+// theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat direction.  clip keeps the
+// far probe inside the bounds (not for a direction, which clipping would leave).
 static bool foceiCovFlat(List a, const List *b, const arma::vec &theta, const std::vector<int> &at, double f0,
-                         std::set<int> &moved) {
+                         std::set<int> &moved, bool clip = false) {
   std::set<int> m;
-  for (int way = 0; way < 2; ++way) { // up, down
-    arma::vec th = theta;
-    auto step = [&](List to) {
-      NumericVector mult = as<NumericVector>(to["mult"]), shift = as<NumericVector>(to["shift"]);
-      for (size_t i = 0; i < at.size(); ++i) th[at[i]] = th[at[i]] * mult[i] + shift[i];
-    };
-    step(a[way]);
-    if (b != NULL) step((*b)[1 - way]);
-    bool any = false;
-    for (size_t i = 0; i < at.size(); ++i) {
-      if (std::fabs(th[at[i]] - theta[at[i]]) > 1e-8 * std::fabs(theta[at[i]]) + 1e-12) {
-        m.insert((int)i);
-        any = true;
+  for (int reach : {1, 25}) {
+    for (int way = 0; way < 2; ++way) { // up, down
+      arma::vec th = theta;
+      auto step = [&](List to) {
+        NumericVector mult = as<NumericVector>(to["mult"]), shift = as<NumericVector>(to["shift"]);
+        for (size_t i = 0; i < at.size(); ++i) {
+          th[at[i]] = th[at[i]] * std::pow(mult[i], reach) + reach * shift[i];
+        }
+      };
+      step(a[way]);
+      if (b != NULL) step((*b)[1 - way]);
+      bool any = false;
+      for (size_t i = 0; i < at.size(); ++i) {
+        if (clip && reach > 1) th[at[i]] = foceiCovClip(th[at[i]], at[i]);
+        if (std::fabs(th[at[i]] - theta[at[i]]) > 1e-8 * std::fabs(theta[at[i]]) + 1e-12) {
+          m.insert((int)i);
+          any = true;
+        }
       }
+      if (!any && reach == 1) return false;
+      if (!(std::fabs(foceiCovObjAt(th) - f0) <= 1e-4) || foceiLik0NBad > 0) return false;
     }
-    if (!any) return false;
-    if (!(std::fabs(foceiCovObjAt(th) - f0) <= 1e-4) || foceiLik0NBad > 0) return false;
   }
   moved.insert(m.begin(), m.end());
   return true;
@@ -17121,7 +17137,7 @@ static bool foceiCovAlone(const arma::vec &theta, std::set<int> &flat, std::vect
   try {
     CovProbeGuard _probe;
     f0held = foceiCovObjAt(theta);
-    for (size_t i = 0; i < at.size(); ++i) foceiCovFlat(foceiCovSingle(theta, at, i), NULL, theta, at, f0held, alone);
+    for (size_t i = 0; i < at.size(); ++i) foceiCovFlat(foceiCovSingle(theta, at, i), NULL, theta, at, f0held, alone, true);
   } catch (std::exception &) {
     return false; // a failed test says nothing
   }
