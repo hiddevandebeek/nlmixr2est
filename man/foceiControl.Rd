@@ -46,9 +46,12 @@ foceiControl(
   covGrad = fast,
   corWarn = 0.95,
   covFull = TRUE,
+  covExact = getOption("nlmixr2est.covExact", TRUE),
   fast = FALSE,
-  sensPrune = getOption("nlmixr2est.sensPrune", fast),
+  dropZeroSens = .foceiDropZeroSensOption(),
+  sensPrune = NULL,
   outerShare = TRUE,
+  sensScale = getOption("nlmixr2est.sensScale", FALSE),
   priorMethod = c("auto", "general", "nwpri", "tnpri", "none"),
   fdOutlierZ = 3.5,
   fdOutlierScale = TRUE,
@@ -497,6 +500,25 @@ theta-only stage runs separately (with them) for a mixture, a mu-referenced
 model, a generalized log-likelihood, \code{gillKcov = 0} or
 \code{covDerivMethod = "forward"}.}
 
+\item{covExact}{\code{TRUE} (default; \code{options(nlmixr2est.covExact = FALSE)} changes
+the default): a \code{fast = FALSE} fit whose covariance
+would come from the finite-difference stencil (\code{covMethod} \code{"r,s"},
+\code{"r"} or \code{"s"}, \code{covFull = TRUE}) gets its covariance from the
+exact route instead: after the fit, the covariance is recomputed at the
+converged estimates with the analytic gradient model (the same route
+\code{fast = TRUE} uses: the exact one-sweep Hessian where it serves, else the
+central difference of the exact gradient, see \code{covGrad}).  The fit's own
+stencil step is left out, so the stencil is not computed twice.  The stencil's
+omega entries carry a bias of up to several percent that the exact route does not.
+The recompute builds the analytic gradient model, a one-time compile.  A model
+the exact route does not cover (\code{covFull = FALSE}, an explicit
+\code{covGrad = FALSE}, an \code{invWishart()} omega prior, \code{fo = TRUE}, a model the gradient model
+declines such as a mixture, a \code{linCmt()} model with a steady-state infusion at least as long as its
+interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58, or Laplace) keeps the
+stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
+covariance of the fit itself.
+\code{fit$env$covExactNote} holds the reason when the exact route did not serve.}
+
 \item{fast}{When \code{TRUE}, compute the outer (population) gradient
 analytically from Almquist (2015) sensitivity equations instead of by
 finite differences, and use the Eq-48 random-effect extrapolation for the
@@ -518,25 +540,46 @@ the outer optimizer defaults to \code{"trust"} for FOCEi and FOCE and
 \code{fast=FALSE}); pairing \code{fast=TRUE} with a derivative-free
 \code{outerOpt} reverts to \code{fast=FALSE}.  The \code{*f} methods (e.g.
 \code{foceif}) default this to \code{TRUE}.  With the default
-\code{outerOpt="trust"} the curvature comes from the damped-BFGS update
-(\code{outerTrustHessian="auto"}); the exact outer Hessian is
+\code{outerOpt="trust"} the curvature (\code{outerTrustHessian="auto"}) is the damped-BFGS update;
+\code{options(nlmixr2est.outerHessianSweep=TRUE)} makes it the exact outer Hessian from one backward sweep
+on a fit the sweep serves.  The exact outer Hessian is
 \code{outerTrustHessian="analytic"}, and \code{"hybrid"} reseeds BFGS from it.}
 
-\item{sensPrune}{When \code{TRUE}, the inner and outer
+\item{dropZeroSens}{When \code{TRUE}, the inner and outer
 sensitivity models leave out structurally zero sensitivity states (zero
 initial value, no direct parameter term and depending only on other zero
 states), for example the depot's sensitivity to clearance.  The default is
-\code{getOption("nlmixr2est.sensPrune", fast)}, so the fast gradient prunes.  It needs an rxode2 whose
+\code{getOption("nlmixr2est.dropZeroSens", TRUE)} (the old option
+\code{nlmixr2est.sensPrune} is still read when it is unset).  It needs an rxode2 whose
 \code{.rxSens()} has \code{prune=}; otherwise it has no effect.
 \code{matExp()}/\code{indLin()}, \code{linCmt()} and lag-variable models,
 data with replace/multiply events or a compartment turned off, and fits with a
 registered estimation interceptor, stay unpruned.}
 
+\item{sensPrune}{Deprecated alias of \code{dropZeroSens}: a supplied value is
+used as \code{dropZeroSens} and a message says so once per session.  Giving both
+with different values is an error.}
+
 \item{outerShare}{When \code{TRUE} (default), the outer model of the
 \code{fast=TRUE} gradient writes each repeated sub-expression once, which
 shortens the set-up of large models; the gradient is the same to round-off.
 It needs an rxode2 whose \code{.rxSens()} has \code{share=}, and has no
-effect with \code{adjointGrad=TRUE}.}
+effect with \code{adjointGrad=TRUE} or for a \code{linCmt()} model.}
+
+\item{sensScale}{When \code{TRUE}, a sensitivity direction that follows from
+the others by a scale symmetry of the model is computed from them instead
+of being integrated.  Example: with random effects on both clearance and
+volume of a one-compartment model only their ratio enters the equations, so
+the amounts' sensitivity to the volume is minus that to the clearance.  The
+relations are found from the model's equations, separately for the etas of
+the inner model and for the directions of the outer gradient; a model
+without one is not changed.  Each relation is tested on the model's
+equations before it is used.  A theta that multiplies (\code{cl <- tcl *
+exp(eta)}) can be left out only when its lower bound is above 0.  It needs
+\code{sensPrune} (which is off for the
+models and data listed there); the adjoint gradient and the outer Hessian
+sweep keep every direction.  The default is
+\code{getOption("nlmixr2est.sensScale", FALSE)}.}
 
 \item{priorMethod}{Which of the shared prior kernel's three omega
     conventions (nlmixr2/rxode2#1270) to evaluate an \code{ini({})}
@@ -1089,7 +1132,8 @@ of each solve.}
 For \code{"nlminb"}, \code{"auto"}, \code{"hybrid"} and \code{"bfgs"} leave
 curvature to its BFGS approximation; \code{"analytic"} and \code{"fd"} request a Hessian.
 For \code{"trust"}, \code{"auto"} (default) is \code{"bfgs"}, which reached
-the exact-Hessian optimum in less time.  \code{"hybrid"} is the
+the exact-Hessian optimum in less time (with \code{options(nlmixr2est.outerHessianSweep=TRUE)}
+it is the exact Hessian from one backward sweep on a fit the sweep serves).  \code{"hybrid"} is the
 damped-BFGS update reseeded from the analytical outer Hessian on its first
 curvature call and every \code{outerTrustHybridEvery} after.  \code{"analytic"}
 uses the analytical outer Hessian at every iteration.  Both require
@@ -1727,8 +1771,9 @@ inverse of the inner Hessian the objective computed), and one solve and one
 sweep give the log-determinant derivative and the gradient of every
 structural parameter.  The per-subject reversal check, the tolerance ladder
 and the per-subject finite difference above are the same there.  Censored
-observations of a Gaussian endpoint are covered.  Censored `t` / `cauchy`
-or transformed endpoints, an eta in a modeled bioavailability, lag, rate
+observations of a Gaussian, `t` or `cauchy` endpoint (transformed or not) are
+covered, and those of other `ll()` endpoints keep their own density, as in the
+objective.  Censored `t` endpoints with an estimated `nu`, an eta in a modeled bioavailability, lag, rate
 or duration, steady-state doses the engine does not cross and `linCmt()`
 keep the forward gradient there.
 The objective is evaluated with the first-order mode correction (the
