@@ -27,6 +27,7 @@
     return(NULL)
   }
   thPos <- as.integer(ini$ntheta[thRows] - 1L) # 0-based position in fullTheta
+  thFree <- thPos # of all free thetas: the order of the gradient's own map (the stage may hold out some of them)
   thNames <- ini$name[thRows]
   Om <- get("omega", e)
   pairs <- .omegaDeclaredPairs(Om, ini) # Omega lower-triangle (a>=b)
@@ -43,10 +44,11 @@
   )
   pairs <- pairs[tie$free, , drop = FALSE]
   if (nrow(pairs) == 0L) {
-    return(list(thPos = thPos, omA = integer(0), omB = integer(0), names = thNames))
+    return(list(thPos = thPos, thFree = thFree, omA = integer(0), omB = integer(0), names = thNames))
   }
   list(
     thPos = thPos,
+    thFree = thFree,
     omA = as.integer(pairs[, 1]),
     omB = as.integer(pairs[, 2]),
     cpA = tie$cpA,
@@ -175,7 +177,8 @@
 #'
 #' The sandwich is usable only when `Rinv` and `solve(S)` both are: built from
 #' an indefinite `Rinv` it is still positive semi-definite, so it can pass the
-#' check on its own.
+#' check on its own.  An S with too few subjects (`.covSFewSubjects()`) gives
+#' neither.
 #' @param Rinv full Hessian inverse (`.fdFullCov`)
 #' @param S full score cross-product (`.fdFullS`), or `NULL`
 #' @return named list ("r", "s", "r,s") of `.covGuard()` results, the matrices
@@ -196,6 +199,13 @@
   }
   if (!.shapes$r$ok || !.shapes$s$ok) {
     .shapes[["r,s"]] <- list(ok = FALSE, reason = paste0("needs a positive-definite ", if (.shapes$r$ok) "S" else "R"))
+  }
+  .few <- if (is.matrix(S)) .covSFewSubjects(S) else ""
+  if (nzchar(.few)) {
+    .shapes$s <- list(ok = FALSE, reason = paste0("is not PD: ", .few))
+    if (.shapes$r$ok) {
+      .shapes[["r,s"]] <- .shapes$s # an unusable R keeps its own reason
+    }
   }
   .shapes
 }
@@ -287,7 +297,8 @@
         rm(list = .slot, envir = .ret)
       }
     }
-  } else {
+  } else if (!(grepl("subjects <= ", .full[[.type]]$reason) && any(grepl("subjects <= ", .ret$covTried$outcome)))) {
+    # the theta-only step already said that there are too few subjects
     .covRejectWarn(.ret, .covFullName(.type), .full[[.type]]$reason)
   }
   for (.n in names(.nat)) {
@@ -391,6 +402,24 @@
   }
   if (isTRUE(.ret$covRSweep)) {
     .src <- "sweep"
+    # the exact information of parameters that are not separately identified is singular: say so (a
+    # finite-difference R hides it in its noise).  Condition number of R scaled to a unit diagonal, threshold 1e8
+    .R <- get0("R", envir = .ret, inherits = FALSE)
+    .d <- if (is.matrix(.R) && all(is.finite(.R)) && all(diag(.R) > 0)) 1 / sqrt(diag(.R))
+    .k <- if (!is.null(.d)) {
+      tryCatch(kappa(.R * tcrossprod(.d), exact = TRUE), error = function(e) NA_real_)
+    } else {
+      NA_real_
+    }
+    if (is.finite(.k) && .k > 1e8) {
+      message(sprintf(
+        paste0(
+          "covariance R from the sweep: numerically singular (condition number %.1e of the scaled matrix, above 1e8); ",
+          "a combination of parameters is not identified and its standard errors are not meaningful"
+        ),
+        .k
+      ))
+    }
     # an explicit covMethod = "analytic" is replaced on a fit the sweep serves (covSweepTakesR)
     if (identical(.control$covType, "analytic") && isTRUE(.control$covMethodExplicit)) {
       message("covMethod = \"analytic\": R is from the exact sweep Hessian instead (\"r,s\" shape)")
@@ -400,7 +429,12 @@
       # the default sweep leaves a requested analytic covariance alone
       !(identical(.control$covType, "analytic") && !.foceiSweepExplicit())
   ) {
-    .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
+    # the reason the set-up gave, which knows more than the plan (the model did not build, ...) and than the
+    # covariance step ("the fit has no sweep model")
+    .why <- rxode2::rxGetControl(.ret$ui, "declines", list())$outerHessianSweep
+    if (is.null(.why)) {
+      .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
+    }
     # "no sweep model" is what a plan decline leaves: the plan names the reason
     if (is.null(.why) || identical(.why, "the fit has no sweep model")) {
       .why <- c(tryCatch(.foceiHessianSweepPlan(.ret$ui)$why, error = function(e) NULL), .why)[1L]
