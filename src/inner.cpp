@@ -1821,6 +1821,7 @@ struct focei_ind {
   int parWarnBadHess=0;  // deferred "non-positive definite Hessian" warning
   int parErrorNoEta=0;   // deferred "could not find best eta" error
   int parWarnBadSolve=0; // deferred "bad solve during optimization" warning
+  int innerFail=0; // the last inner search failed: eta was put to 0 without optimizing
   double curF;
   double curT;
   double *curS;
@@ -3881,6 +3882,8 @@ double likInner0(double *eta, int id) {
     } else if (fInd->doFD == 0) {
       neqGuard.reset(new OdeSwapScope(odeSlotInner, ind, op));
       {
+        // the record is replayed by a solve under this numbering of CMT (a larger pooled peer numbers it otherwise)
+        OdeSwapCmtScope cmtKept(odeSlotInner, op, ind);
         AdjKeepStashScope stashOn(adjKeepWant(_rxId, eta));
         j = likInner0InnerSolve(op, ind, fInd, _rxId);
       }
@@ -7834,6 +7837,7 @@ static inline int didInnerResetFail(focei_ind *indF, int& id) {
 
 static inline void resetToZeroWithoutOpt(focei_ind *indF, int& id) {
   // Just use ETA=0
+  indF->innerFail = 1;
   std::fill(&indF->eta[0], &indF->eta[0] + op_focei.neta, 0.0);
   if (!innerEval(id)) {
     indF->lik[0] = NA_REAL;
@@ -7850,6 +7854,8 @@ static inline void innerOptId(int id) {
   indF->parWarnBadHess = 0;
   indF->parErrorNoEta = 0;
   indF->parWarnBadSolve = 0;
+  // a scoring pass (maxInnerIterations = 0) searches nothing and keeps the verdict
+  if (op_focei.maxInnerIterations > 0) indF->innerFail = 0;
   if (!innerOpt1(id, 0)) {
     // First try resetting ETA
     if (didInnerResetFail(indF, id)) {
@@ -14417,6 +14423,28 @@ static double foceiEbeRestart(double *x, double fmin, const std::vector<double> 
   return ret;
 }
 
+// Says in e["penalSubj"] which subjects (1-based) have the badSolveObjfAdj constant in the
+// last objective (no component with a finite likelihood), and in e["etaFailSubj"] which of
+// the others are evaluated at eta = 0 because their inner search failed
+static void foceiSetFailedSubj(Environment &e) {
+  const int nsub = (int)getRxNsub(rx), nMix = (int)op_focei.mixIdxN + 1;
+  std::vector<int> pen, eta0;
+  for (int i = 0; i < nsub; ++i) {
+    bool finite = false, failed = false;
+    for (int m = 0; m < nMix; ++m) {
+      focei_ind *fInd = &(inds_focei[i + m*nsub]);
+      finite = finite || R_FINITE(fInd->lik[0]);
+      failed = failed || (fInd->innerFail == 1 &&
+                          std::all_of(fInd->eta, fInd->eta + op_focei.neta,
+                                      [](double v) { return v == 0.0; }));
+    }
+    if (!finite) pen.push_back(i + 1);
+    else if (failed) eta0.push_back(i + 1);
+  }
+  e["penalSubj"] = wrap(pen);
+  e["etaFailSubj"] = wrap(eta0);
+}
+
 void foceiOuterFinal(double *x, Environment e){
   AdjKeepReleaseScope adjKeepFree;
   // reset the optimal step size to have reproducible likelihoods with
@@ -14446,6 +14474,7 @@ void foceiOuterFinal(double *x, Environment e){
   fmin = foceiFinalBestEta(x, fmin);
   _finalObfCalc = false;
   fmin = foceiEbeCheck(e, x, fmin);
+  foceiSetFailedSubj(e);
   // Natural-scale final objective for the worse-than-initial guard; the same
   // un-scaling nlmixr2EnvSetup() applies before reporting.
   op_focei.finalOfv = op_focei.scaleObjective ?
@@ -24296,9 +24325,14 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
 // solved again, and a finished one keeps its earlier solve (handed back if it has not moved)
 static void foceNewtonSolvedEta(bool pol, const std::vector<char> &active, const arma::mat &etaOut,
                                 arma::mat &solvedEta) {
-  if (!pol || solvedEta.n_elem != etaOut.n_elem) {
+  if (!pol) {
     solvedEta = etaOut;
     return;
+  }
+  if (solvedEta.n_elem != etaOut.n_elem) {
+    // a subject skipped before the first solve has none, so that solve is not handed on as the gradient's
+    solvedEta.set_size(etaOut.n_rows, etaOut.n_cols);
+    solvedEta.fill(arma::datum::nan);
   }
   for (size_t i = 0; i < active.size(); ++i) if (active[i]) solvedEta.row(i) = etaOut.row(i);
 }
@@ -26180,6 +26214,17 @@ static int lapAgqNodeOuter(LapAgqW &W, AgqNodeSel &N, const arma::mat &etaK, con
   N.batch.reset(new OdeSwapEsBatch(odeSlotOuterNode));
   return site;
 }
+// the k-th prime, k = 0 giving 2
+static int lapPrime(int k) {
+  int n = 1;
+  for (int found = 0; found <= k;) {
+    ++n;
+    int d = 2;
+    while (d * d <= n && n % d != 0) ++d;
+    if (d * d > n) ++found;
+  }
+  return n;
+}
 // Does the log-density of a constant observation at the nodes etaK follow the parameters after all (a factor of the
 // protected term that moves, as DV * v / (sd * center) at center = 0)?  Its subjects are solved again a step away.
 static bool lapAgqFlatFollows(const LapAgqW &W, const AgqNodeSel &N, const arma::mat &etaK,
@@ -26189,8 +26234,9 @@ static bool lapAgqFlatFollows(const LapAgqW &W, const AgqNodeSel &N, const arma:
   for (size_t i = 0; i < flat.size(); ++i)
     only[i] = std::find(flat[i].begin(), flat[i].end(), 1) != flat[i].end();
   if (std::find(only.begin(), only.end(), 1) == only.end()) return false;
-  // steps of different sizes, so that no two of them cancel
-  auto step = [](double x, int k) { return x + 1e-4 * (1.0 + 0.1 * k) * (1.0 + std::fabs(x)); };
+  // one joint step, its sizes in the ratios of square roots of distinct primes: no rational combination of them is
+  // zero, so the derivatives of several parameters do not cancel
+  auto step = [](double x, int k) { return x + 1e-4 * std::sqrt((double)lapPrime(k)) * (1.0 + std::fabs(x)); };
   std::vector<double> th = *W.thVals;
   arma::mat eta = etaK;
   for (int p = 0; p < W.nth; ++p) {
@@ -27566,12 +27612,13 @@ static bool adjKeepOneModel() {
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
 // is the fit of the kind whose inner solves can keep their forward record for the gradient's solve: the adjoint
-// route on liblsodaadj, one model serving both, options(nlmixr2est.adjKeepLast) not FALSE
+// route, one model serving both, options(nlmixr2est.adjKeepLast) not FALSE
 static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
   // only the outer optimizer asks for gradients: not the final objective, nor the covariance step
   if (!op_foceiUseAnalyticGrad || _finalObfCalc || _covStage >= 0) return false;
-  if (!G.ok || !G.adjOn || G.adjSweepOnly || G.isLL || G.nAGQ > 1 || G.adjMethod != 202) return false;
+  if (!G.ok || !G.adjOn || G.adjSweepOnly || G.isLL || G.nAGQ > 1) return false;
+  // (which solvers keep a record is rxode2's answer after each solve: one without is solved again)
   // the solver stops at a dose and at the last record: there liblsoda reads a covariate as inside the interval that ends,
   // the sweep of liblsodaadj as at the record, so a record kept by the one is not reversed exactly by the other
   if (G.adjCovVaries) return false;
@@ -27636,11 +27683,10 @@ static void adjKeepEnd() {
   adjUnregister();
   for (size_t i = 0; i < _akl.nSolve.size(); ++i) _akl.nKept += nmAdjKeepCtl(5, (int)i, NULL);
 }
-// the solve at the modes may replay every subject's kept record
+// the solve at the modes may replay every subject's kept record, another one none (one that the modes' solve left)
 static void adjKeepAllow(const AdjMode &mode) {
   const int one = 1;
-  if (mode.kind != adjEta) return;
-  for (size_t i = 0; i < _akl.nSolve.size(); ++i) nmAdjKeepCtl(3, (int)i, &one);
+  for (size_t i = 0; i < _akl.nSolve.size(); ++i) nmAdjKeepCtl(3, (int)i, mode.kind == adjEta ? &one : NULL);
 }
 // the subjects whose kept record the solve took
 static void adjKeepCount(const AdjMode &mode) {
@@ -28181,7 +28227,7 @@ static bool foceiHessianSweepSolve(const FoceiGradPooledSetup &g, const std::vec
 struct SweepShare {
   bool on = false, valid = false;
   std::vector<double> theta;
-  arma::mat eta;
+  arma::mat eta, omegaInv;   // the sweep's seeds read Omega too
   std::vector<VaeOuterE> base;
   std::vector<arma::mat> corr;
   void clear() { valid = false; base.clear(); corr.clear(); }
@@ -28210,6 +28256,7 @@ static bool sweepShareSolve(const FoceiGradPooledSetup &G, const std::vector<dou
   if (!_sweepShare.on) return true;   // a gradient of its own (no Hessian call takes the solve)
   _sweepShare.theta = thVals;
   _sweepShare.eta = eta;
+  _sweepShare.omegaInv = op_focei.omegaInv;
   _sweepShare.base = std::move(base);
   _sweepShare.corr = std::move(corr);
   _sweepShare.valid = true;
@@ -28222,7 +28269,8 @@ static bool sweepShareSolve(const FoceiGradPooledSetup &G, const std::vector<dou
 static bool sweepShareTake(const std::vector<double> &theta, const arma::mat &eta, std::vector<VaeOuterE> &base,
                            std::vector<arma::mat> &corr, std::vector<arma::mat> &corr0) {
   if (!_sweepShare.valid || _sweepShare.theta != theta || _sweepShare.eta.n_rows != eta.n_rows ||
-      _sweepShare.eta.n_cols != eta.n_cols || !arma::approx_equal(_sweepShare.eta, eta, "absdiff", 0.0)) return false;
+      _sweepShare.eta.n_cols != eta.n_cols || !arma::approx_equal(_sweepShare.eta, eta, "absdiff", 0.0) ||
+      !arma::approx_equal(_sweepShare.omegaInv, op_focei.omegaInv, "absdiff", 0.0)) return false;
   base = std::move(_sweepShare.base);
   corr = std::move(_sweepShare.corr);
   corr0.clear();
