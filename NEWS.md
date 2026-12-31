@@ -181,6 +181,11 @@
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
 
+- With `adjointGrad = TRUE`, a gradient setup that fails with an error, is out of scope, or has no adjoint
+  companion now says so once ("adjointGrad: ...; the gradient runs without the adjoint"). Before, the fit
+  ran without the adjoint and gave no message.
+- With `adjointGrad = TRUE`, the covariance step (`covGrad`) now takes its predicted-mode gradient from the adjoint
+  instead of re-solving the inner problem at every step (warfarin FOCEI covariance step 2.94 s to 0.91 s).
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
@@ -672,6 +677,24 @@
   step was very long and a subject could end at a wrong eta.  An oral and IV model with an eta on
   `alag(central)` had an objective of 5508 instead of -88 at the same parameters.
   Such a Hessian is also no longer kept to start the searches of the finite-difference gradient and covariance.
+- The bounds of a `mix()` proportion (`p1 <- c(0, 0.5, 1)`) were applied to `mlogit(p1)`, which held
+  `p1` inside [0.5, 0.731] without saying so; the fit ended "Boundary issue" with no covariance.  With
+  two components the bounds are now on the probability.  `saem` no longer errors on a bounded proportion.
+  `saem`, `imp`, `impmap`, `its`, `qrpem`, `npag`, `npb` and `vae` set the proportion themselves: they
+  now warn that narrower bounds are not used.  When the estimate ends
+  outside bounds that were not used, the fit shows the bounds [0, 1] instead.  With more than two components
+  the warning comes once, and only where something is estimated.
+- The observation count the VAE/VI data preps and `augPred()` take from data
+  not yet through `etTrans()` follows the installed rxode2 on `NaN` again: with
+  current rxode2 an `EVID` 0 record with a `NaN` `DV` and a dose amount is an
+  observation, and one with a missing `DV` and a `NaN` amount is not.
+- With `adjointGrad = TRUE`, a gradient setup that lost the adjoint layout (or whose layout the engine
+  could not load) no longer runs the forward analytic gradient on the adjoint's model, which gave a
+  covariate coefficient the gradient of its theta; the fit now runs again as `adjointGrad = FALSE`.
+- FOCE fits whose gradient is taken at the FOCE mode rather than the inner EBEs (`adjointGrad = TRUE`,
+  `etaPolish = "none"`, or `foce+`) now start the covariance step's (`covGrad`) predicted modes from that
+  mode.
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
