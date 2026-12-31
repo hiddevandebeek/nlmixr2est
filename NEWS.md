@@ -2,6 +2,10 @@
 
 ## Bug fixes
 
+- Doses that the model gives itself: a condition of a dosing call that reads a parameter (`if (t > 5 & v < 100)
+  bolus(20, depot)`) stopped `adjointGrad = TRUE` with a theta mismatch, made the analytic covariance fall back to finite
+  differences and made the Laplace adjoint decline.
+
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
