@@ -198,6 +198,11 @@ test_that("alag() with a covariate that changes at a later dose: objective and e
     expect_equal(f$objective, o$objective, tolerance = 1e-7, label = lab)
     expect_equal(f$eta$eta.lag, o$eta$eta.lag, tolerance = 1e-4, label = lab)
     expect_false(any(grepl("approximate", unlist(f$runInfo), fixed = TRUE)))
+    # a steady state with an estimated alag() never reaches the carry: such data is solved as ODEs
+    if (case[[1]] == 2) {
+      expect_true(any(grepl("linCmt() solved as ODEs", unlist(f$runInfo), fixed = TRUE)), label = lab)
+      expect_false(grepl("rx_lcCarry", .carryInnerTxt(f)), label = lab)
+    }
   }
 })
 
