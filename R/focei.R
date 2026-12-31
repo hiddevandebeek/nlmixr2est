@@ -6011,7 +6011,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 41: the dose terms beside the linCmt() eta carry; ar() from the residual's own line.
   ## Version 42: the default Laplace finite-difference Hessian and the linCmt() dose directions key the bundle.
   ## Version 43: an adjoint model is kept only for checked dosing modifiers, and the bundle gained stateLag and fdWhy.
-  .cacheFormat <- 43L
+  ## Version 44: extended mu-referencing expands inside exponents: more thetas reuse an eta's sensitivity states.
+  .cacheFormat <- 44L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
