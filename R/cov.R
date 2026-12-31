@@ -901,6 +901,8 @@
   )) {
     if (exists(.n, envir = .env2, inherits = FALSE)) .extras[[.n]] <- get(.n, envir = .env2)
   }
+  # the route of this covariance, also when an earlier one of the fit was from the sweep
+  .extras$covRSweep <- isTRUE(.env2$covRSweep)
   list(
     cov = .fit2$cov,
     covMethod = .fit2$covMethod,
