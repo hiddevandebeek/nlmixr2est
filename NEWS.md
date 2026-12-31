@@ -126,6 +126,22 @@
   `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
   A covariate coefficient keeps its multiplier where its `eta`'s first derivatives vanish (the standard error was
   too small there) and a steady-state dose that `splitBolus()` moves into a lagged compartment counts as lagged.
+- The FOCEi family no longer reports standard errors for thetas that cannot be told apart, for example clearance,
+  volume and bioavailability estimated together, where round-off made the singular information matrix invertible.
+  Directions are read from the model and then tested on the objective at the ETAs of the estimates: when it does not
+  change, no covariance is computed and a warning names the thetas (#2663, #2664).  Priors, penalties, `ar()`, other
+  endpoints and events are part of that objective.  `covMethod = "sa"` / `"imp"` are not checked.
+  Each theta is tested by itself too: one that moves nothing (an `mtime()` that nothing reads, the effect of a
+  covariate that is 0) is held out of the covariance, as a fixed theta is, and a warning names it; its standard
+  error is `NA` and the others are those of the model with it fixed.  This also comes before the step search of the
+  covariance, which doubled the step of such a parameter until a solve failed (8 minutes for 2 subjects).
+
+## New features
+
+- `foceiControl(sensScale = TRUE)` (off by default) computes a sensitivity direction from the others when the model has
+  a scale symmetry, instead of integrating it: with etas on clearance and volume of a one-compartment model the
+  sensitivity of the amounts to the volume is minus that to the clearance.  The inner and outer sensitivity
+  models get smaller; objective and gradient change at the level of the solver tolerance.
 
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
@@ -6185,30 +6201,6 @@
 
 ### Other
 
-- An omega block declaring one of its covariances at exactly `0` (for example
-  `eta.ka + eta.cl + eta.v ~ c(0.1, 0.01, 0.1, 0, 0.01, 0.1)`) no longer aborts
-  the fit with `theta has to have N elements`.  The block's cholesky factor is
-  dense, so that `0` cannot be held; it is now estimated from ~0, as a `0`
-  element of a NONMEM `$OMEGA BLOCK` is, and `$runInfo` names the random
-  effects involved.  The same applies to a correlated pair that is not adjacent
-  in eta order (`eta.a` with `eta.c`, `eta.b` between them), which used to be
-  refused as well.  The FOCEi family, `est="vae"` and the general-likelihood
-  inner driver all took the same route (#1079, rxode2#1365).  A covariance
-  declared at `0` in a two-eta block is unchanged: it leaves the two etas
-  uncorrelated, as it always has.
-- `foceiControl(warm="save")` now restarts the n1qn1 inner problem from the
-  curvature the subject's previous inner solve left, as it was always meant
-  to.  It reconstructed that Hessian from a buffer it had just zeroed, so
-  n1qn1 was handed an all-zero factorization and self-initialized on every
-  inner solve -- the option reused nothing since FOCEi was first imported
-  (#1043).  A single-eta model was additionally unseedable because the
-  one-by-one case multiplied the factorization back out as a zero matrix.
-  With `mceta` sampling the `eta=0` floor pass now gets that same seed rather
-  than self-initializing, so it stays the run `mceta=0` would have made.  The
-  previous self-initialized behavior is available as the new
-  `foceiControl(warm="none")`, and `warm="save"` reuse is reported in the fit's
-  `$nWarmSave`.
-
 - `nlmixr2()` names a model the way `rxode2()` does, through
   `rxode2::rxModelNameFromExpr()`: a symbol keeps its name, a call becomes its
   text or the name its `rxModelName()` method gives, and an anonymous model
@@ -9386,11 +9378,6 @@
 - The model to calculate the residuals more closely matches the model
   used for estimation to remove small rounding differences that may
   occur in the models.
-
-- Different types of additive and proportional errors can be used for
-  each endpoint using ` + combined1()` or `+ combined2()` otherwise it
-  takes the supplied `addProp` option to figure out which type of
-  combined model is run (by default `combined2()`)
 
 - Parameter history and printout now uses standard deviation for
   additive only components, matching the estimation of the components.
