@@ -7,6 +7,8 @@
   There the sweep Hessian and the predicted modes are used as well, and a
   residual error parameter below 0.1 is differenced with a step relative to
   itself (a small one had standard errors that were too small).
+- A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
+  outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
@@ -207,6 +209,12 @@
 - A `logitNorm()`/`probitNorm()` + `boxCox()` endpoint (lambda not fixed at 1)
   also warns on uncensored DV at or below the midpoint of its bounds, where the
   logit/probit value Box-Cox is applied to is not positive (#2038).
+
+- `est = "laplace"` (and `ll()` models) with `options(nlmixr2est.outerHessianSweep = TRUE)` now get the exact outer
+  Hessian (the observed information of the full Laplace objective, omega block included) from one seeded reverse
+  sweep over the solves, as `est = "focei"` already did: `outerOpt = "trust"` with `outerTrustHessian = "analytic"`
+  uses it, and so does the covariance step (R and S).  A model the sweep does not cover says why at set-up; a
+  trust fit then keeps the quasi-Newton approximation.  The objective and the gradient are unchanged.
 
 ## Performance
 
