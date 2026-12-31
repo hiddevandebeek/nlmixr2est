@@ -133,6 +133,7 @@ nmTest({
   test_that("an eta in the lag of a replaced compartment is served", {
     .skip()
     .check(.mk(TRUE), .data$multiplyDose())
+    .check(.mk(TRUE), .data$replaceUnderLag())
   })
   test_that("data without a CMT column keep the adjoint with an eta in a lag", {
     .skip()
