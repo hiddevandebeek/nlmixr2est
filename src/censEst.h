@@ -559,6 +559,18 @@ static inline CensJet4 censRho4M4(double cens, double dv, double lim, const Cens
   const double la = Rf_pnorm5(a0, 0.0, 1.0, upper ? 0 : 1, 1), lb = Rf_pnorm5(b0, 0.0, 1.0, upper ? 0 : 1, 1);
   const double logD = a0 > b0 ? (upper ? lb + censLog1mExp(la - lb) : la + censLog1mExp(lb - la)) : R_NaN;
   if (!R_FINITE(logD)) return censJetScale(censJetConst(1.0), R_NaN);   // (every coefficient NaN)
+  if (upper && la - lb < -0.7) {
+    // rho = -log(1 - w), w = (1 - Phi(a)) / (1 - Phi(b)): small in the upper tail, so it is taken through log w,
+    // where the two large parts of the form below would have to cancel
+    double ga[5], gb[5];
+    ga[0] = la; censLogPhiDer(-a0, 4, ga);
+    gb[0] = lb; censLogPhiDer(-b0, 4, gb);
+    const CensJet4 q = censJetAdd(censJetCompose(censJetScale(a, -1.0), ga), censJetCompose(censJetScale(b, -1.0), gb), -1.0);
+    const double w = exp(q.c[0][0]), v = -expm1(q.c[0][0]);
+    const double hq[5] = {-censLog1mExp(q.c[0][0]), w / v, w / (v * v), w * (1.0 + w) / (v * v * v),
+                          w * (1.0 + w * (4.0 + w)) / (v * v * v * v)};
+    return censJetCompose(q, hq);
+  }
   double ha[5], hb[5], hA[5];
   censDerivPhiScaled(a0, logD, ha);
   censDerivPhiScaled(b0, logD, hb);
