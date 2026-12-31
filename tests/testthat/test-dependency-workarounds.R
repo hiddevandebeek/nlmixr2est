@@ -71,7 +71,8 @@
   "(rxode2 PR 1517): remove R/foceiLinCmtCarryInterval.R and its calls in",
   ".rxFoceiLinCmtCarryMidCovs() and .rxFoceiLinCmtCarryCovInterval()",
   "(R/foceiLinCmtCarryCompose.R), .carryTwinInterps() (helper-lincmt-carry.R), the",
-  "probe's skips in test-focei-lincmt-carry-fit.R and test-focei-lincmt-carry-iov.R",
+  "probe's skips in test-focei-lincmt-carry-fit.R, test-focei-lincmt-carry-iov.R",
+  "and test-focei-lincmt-carry-fit-fallback.R",
   "and its check in test-focei-lincmt-carry-emit.R, and this block"
 )
 
@@ -272,8 +273,8 @@ test_that("the carry-cap probe gives 8 when rxode2's count fails or is no count"
   "and this block; if no entry is left, also the rest of the rxode2Optional machinery:",
   "src/rxode2Optional.h (and its entry in src/Makevars.in HEADERS), iniRxode2Optional() and rxode2Optional() in src/inner.cpp,",
   "their registration in src/init.c, .rxode2Optional() in R/zzz.R (and its uses in",
-  "R/tablePool.R, R/foceiHessianSweep.R, R/foceiAdjoint.R and test-table-pool.R, test-focei-adjoint-check.R, test-laplace-adjoint.R,",
-  "test-focei-adjoint-refusal.R, test-odeswap-peer-solvable.R) and its tests in test-lhs-walk-newind.R"
+  "R/tablePool.R, R/foceiHessianSweep.R, R/foceiAdjoint.R and test-table-pool.R, test-focei-adjoint-check.R, test-focei-adjoint-blocks.R,",
+  "test-laplace-adjoint.R, test-focei-adjoint-refusal.R, test-odeswap-peer-solvable.R) and its tests in test-lhs-walk-newind.R"
 )
 
 # The slot-104 block's warning for the installed rxode2
@@ -405,6 +406,40 @@ test_that("slot-123 work-around: warns only for a release with the adjoint entri
   expect_null(.depSlot123Warning(present = TRUE))
 })
 
+.depSlot143Remove <- paste(
+  "rxode2's rxode2AdjXComb() (slot 143): remove nmAdjXComb and nmSlotAdjXComb from src/rxode2Optional.h,",
+  "its row of rxode2OptionalSlots and the NULL checks (adjPairSetBlocks())",
+  "in src/inner.cpp, the blk / adjBlk fields of the adjoint set-up (R/foceiAdjoint.R), test-focei-adjoint-blocks.R, and this block"
+)
+
+# The slot-143 block's warning for the installed rxode2
+.depSlot143Warning <- function(present = .rxode2Optional()[["adjXComb"]]) {
+  .depWorkaroundWarning(.rxode2Version(), "5.1.8.9000", .depSlot143Remove, present = present)
+}
+
+.depBlocks$slot143 <- list(
+  remove = .depSlot143Remove,
+  anchor = "rxode2Optional.h",
+  symbols = c("nmAdjXComb", "nmSlotAdjXComb")
+)
+
+test_that("slot-143 work-around: warns only for a release with rxode2AdjXComb()", {
+  local_mocked_bindings(.rxode2Version = .depVersion519)
+  expect_null(.depSlot143Warning(present = FALSE))
+  expect_match(.depSlot143Warning(present = TRUE), "rxode2 5.1.9 is a release after 5.1.8.9000", fixed = TRUE)
+  local_mocked_bindings(.rxode2Version = .depVersionDev)
+  expect_null(.depSlot143Warning(present = TRUE))
+})
+
+test_that("slot-143 work-around: rxode2's rxode2AdjXComb()", {
+  skip_on_cran()
+  .w <- .depSlot143Warning()
+  if (!is.null(.w)) {
+    warning(.w, call. = FALSE)
+  }
+  succeed()
+})
+
 .depSlot146Remove <- paste(
   "rxode2's rxPeerSolvable() (slot 146): remove nmPeerSolvable from src/rxode2Optional.h",
   "and its peerSolvable row of rxode2OptionalSlots in src/inner.cpp; call rxPeerSolvable()",
@@ -434,6 +469,41 @@ test_that("slot-146 work-around: warns only for a release with rxPeerSolvable()"
 test_that("slot-146 work-around: rxode2's rxPeerSolvable()", {
   skip_on_cran()
   .w <- .depSlot146Warning()
+  if (!is.null(.w)) {
+    warning(.w, call. = FALSE)
+  }
+  succeed()
+})
+
+.depSlot147Remove <- paste(
+  "rxode2's rxLhsStoreSet()/rxLhsStoreGet() (slots 147-148): remove nmLhsStoreSet and",
+  "nmLhsStoreGet from src/rxode2Optional.h and their rows of rxode2OptionalSlots in",
+  "src/inner.cpp; the NULL check in lhsStoreFoceiEnsure(); the skip in test-focei-lhs-store.R;",
+  "the lhsStore rows in test-lhs-walk-newind.R; and this block"
+)
+
+# The slot-147 block's warning for the installed rxode2
+.depSlot147Warning <- function(present = all(.rxode2Optional()[c("lhsStoreSet", "lhsStoreGet")])) {
+  .depWorkaroundWarning(.rxode2Version(), "5.1.8.9000", .depSlot147Remove, present = present)
+}
+
+.depBlocks$slot147 <- list(
+  remove = .depSlot147Remove,
+  anchor = "inner.cpp",
+  symbols = c("nmLhsStoreSet", "nmLhsStoreGet", "lhsStoreSet", "lhsStoreGet")
+)
+
+test_that("slot-147 work-around: warns only for a release with rxLhsStoreSet()", {
+  local_mocked_bindings(.rxode2Version = .depVersion519)
+  expect_null(.depSlot147Warning(present = FALSE))
+  expect_match(.depSlot147Warning(present = TRUE), "rxode2 5.1.9 is a release after 5.1.8.9000", fixed = TRUE)
+  local_mocked_bindings(.rxode2Version = .depVersionDev)
+  expect_null(.depSlot147Warning(present = TRUE))
+})
+
+test_that("slot-147 work-around: rxode2's rxLhsStoreSet()", {
+  skip_on_cran()
+  .w <- .depSlot147Warning()
   if (!is.null(.w)) {
     warning(.w, call. = FALSE)
   }
