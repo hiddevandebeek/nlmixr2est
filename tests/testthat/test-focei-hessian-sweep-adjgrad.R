@@ -198,4 +198,64 @@ nmTest({
       expect_equal(.on$h, .off$h, tolerance = 1e-8)
     }
   })
+  test_that("the Hessian does not take the gradient call's sweep of another Omega", {
+    skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
+    one <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        add.sd <- 0.7
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    .hess <- function(share) {
+      .h <- NULL
+      .probe <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+        # the last parameter is an Omega one; with no inner iterations the etas stay the same
+        .p2 <- par
+        .p2[length(par)] <- par[length(par)] + 0.3
+        fn(par)
+        if (share) {
+          foceiGradShareSweep(TRUE)
+          on.exit(foceiGradShareSweep(FALSE))
+        }
+        gr(par)
+        fn(.p2)
+        .h <<- control$hessian(.p2)
+        list(x = par, convergence = 0L, message = "probe")
+      }
+      withr::with_options(
+        list(nlmixr2est.outerHessianSweep = TRUE),
+        suppressMessages(suppressWarnings(nlmixr2(
+          one,
+          nlmixr2data::theo_sd,
+          "focei",
+          foceiControl(
+            print = 0L,
+            calcTables = FALSE,
+            covMethod = "",
+            sigdig = 8L,
+            fast = TRUE,
+            etaPolish = "none",
+            maxInnerIterations = 0L,
+            outerOpt = .probe,
+            rxControl = rxode2::rxControl(atol = 1e-11, rtol = 1e-11, atolSens = 1e-11, rtolSens = 1e-11)
+          )
+        )))
+      )
+      .h
+    }
+    expect_equal(.hess(TRUE), .hess(FALSE), tolerance = 1e-8)
+  })
 })

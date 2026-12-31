@@ -67,7 +67,7 @@ nmTest({
     expect_identical(.on$objf, .off$objf)
   })
   # the gradients of an optimizer's calls in an unusual order: twice at one point, after a trial at another point
-  .grads <- function(keep, cores, d, interaction = TRUE, mod = .mod) {
+  .grads <- function(keep, cores, d, interaction = TRUE, mod = .mod, method = "liblsoda", twice = FALSE) {
     withr::local_options(list(nlmixr2est.adjKeepLast = keep))
     .g <- list()
     .opt <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
@@ -76,6 +76,10 @@ nmTest({
       .add <- function(v) .g[[length(.g) + 1L]] <<- v
       fn(par)
       .add(gr(par))
+      if (twice) {
+        .add(gr(par))
+        return(list(x = par, convergence = 0L, message = ""))
+      }
       fn(.x)
       .add(gr(.x))
       .add(gr(.x))
@@ -99,7 +103,7 @@ nmTest({
         etaPolish = "none",
         outerOpt = .opt,
         sigdig = 6,
-        rxControl = rxode2::rxControl(method = "liblsoda", cores = cores)
+        rxControl = rxode2::rxControl(method = method, cores = cores)
       )
     )))
     list(g = .g, keep = .f$env$nAdjKeep, seeded = unlist(.f$env$nAdjSeeded))
@@ -126,6 +130,24 @@ nmTest({
       expect_equal(.off$keep[["replayed"]], 0)
     }
   })
+  for (.m in c("dop853", "ros4")) {
+    test_that(paste0(.m, ": the gradient reverses the steps of the last inner solve"), {
+      .skipAdj()
+      .on <- .grads(TRUE, 1L, .d, method = .m)
+      skip_if(isTRUE(.on$seeded[1] == 0), "the adjoint gradient does not serve this solver here")
+      .off <- .grads(FALSE, 1L, .d, method = .m)
+      skip_if(.on$keep[["kept"]] == 0, "this rxode2 keeps no record of this solver")
+      expect_gt(.on$keep[["replayed"]], 0)
+      expect_equal(.off$keep[["replayed"]], 0)
+      # (the inner solve's steps instead of the gradient's own: equal to the accuracy of the solves)
+      expect_equal(.on$g, .off$g, tolerance = 1e-5)
+      # a record is replayed once: asked again at the same point, the gradient solves again
+      .two <- lapply(c(TRUE, FALSE), function(k) .grads(k, 1L, .d, method = .m, twice = TRUE)$g)
+      expect_false(identical(.two[[1]][[1]], .two[[2]][[1]]))
+      expect_identical(.two[[1]][[2]], .two[[2]][[2]])
+      expect_identical(.grads(TRUE, 4L, .d, method = .m)$g, .on$g)
+    })
+  }
   test_that("a subject tightened by the reversal check is not served the record of the looser inner solve", {
     .skipAdj()
     withr::local_envvar(c(NLMIXR2EST_ADJ_CHECK_FORCE = "1:2,4:1"))
@@ -249,5 +271,84 @@ nmTest({
     .on <- .grads(TRUE, 1L, .d)
     expect_gt(.on$seeded[1], 0)
     expect_equal(.on$keep[["replayed"]], 0)
+  })
+  test_that("several endpoints and a larger pooled model: the inner solve's record is still replayed", {
+    .skipAdj()
+    .m <- function() {
+      ini({
+        tka <- 0.3
+        tcl <- -1
+        tv <- 1.5
+        tr <- 1
+        eta.cl ~ 0.1
+        eta.r ~ 0.1
+        add.sd <- 0.2
+        add.e <- 0.3
+      })
+      model({
+        ka <- exp(tka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        d/dt(resp) <- 1 - 0.6 * resp
+        resp(0) <- exp(tr + eta.r)
+        cp <- center / v
+        cp ~ add(add.sd) | cpc
+        e <- resp
+        e ~ add(add.e) | resp
+      })
+    }
+    .t <- c(0, 0.5, 1, 2, 4, 8, 12, 24)
+    .d2 <- do.call(
+      rbind,
+      lapply(1:6, function(.i) {
+        rbind(
+          data.frame(ID = .i, TIME = 0, EVID = 1L, AMT = 100, CMT = "depot", DV = NA_real_),
+          data.frame(
+            ID = .i,
+            TIME = rep(.t, each = 2),
+            EVID = 0L,
+            AMT = 0,
+            CMT = rep(c("cpc", "resp"), length(.t)),
+            DV = as.vector(rbind(10 * exp(-0.08 * .t) * (1 - exp(-1.35 * .t)) + 0.1, 2 + 0.01 * .t)) + 0.02 * .i
+          )
+        )
+      })
+    )
+    # the conditional Hessian model has the most states: it sizes the solve pool and renumbers CMT for the others
+    .grads2 <- function(keep) {
+      withr::local_options(list(nlmixr2est.adjKeepLast = keep, nlmixr2est.adjKeepStep = Inf))
+      .g <- list()
+      .opt <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+        fn(par)
+        .g[[1L]] <<- gr(par)
+        .y <- par + 0.02 * rep_len(c(1, -1), length(par))
+        fn(par)
+        fn(.y)
+        .g[[2L]] <<- gr(.y)
+        list(x = par, convergence = 0L, message = "")
+      }
+      .f <- suppressMessages(suppressWarnings(nlmixr2(
+        .m,
+        .d2,
+        "focei",
+        foceiControl(
+          print = 0L,
+          covMethod = "",
+          calcTables = FALSE,
+          fast = TRUE,
+          adjointGrad = TRUE,
+          etaPolish = "none",
+          innerHessian = "conditional",
+          outerOpt = .opt
+        )
+      )))
+      list(g = .g, keep = .f$env$nAdjKeep)
+    }
+    .on <- .grads2(TRUE)
+    .off <- .grads2(FALSE)
+    expect_gt(.on$keep[["replayed"]], 0)
+    expect_equal(.on$g, .off$g, tolerance = 1e-8)
   })
 })

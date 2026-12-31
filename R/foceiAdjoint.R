@@ -218,12 +218,18 @@
     },
     trustHessian = function(x) {
       # main's analytic Hessian needs the full forward grid, unless the sweep Hessian serves the fit
-      if (identical(rxode2::rxGetControl(x$ui, "outerTrustHessian", "auto")[1L], "analytic")) {
+      .trust <- identical(rxode2::rxGetControl(x$ui, "outerTrustHessian", "auto")[1L], "analytic")
+      # (control$hessian of a registered optimizer is the same Hessian)
+      if (.trust || .foceiOuterOptUserHessian(rxode2::rxGetControl(x$ui, "outerOptTxt", ""))) {
         .p <- .foceiHessianSweepPlan(x$ui)
         # (the data's facts are read after this table: their refusal is checked when the model is built)
         .ok <- is.null(.p$why) || identical(.p$why, "the data could not be read")
         if (!(.foceiHessianSweepOpt(x$ui) && .p$ask && .ok)) {
-          "outerTrustHessian = \"analytic\" is not covered"
+          if (.trust) {
+            "outerTrustHessian = \"analytic\" is not covered"
+          } else {
+            "an outer optimizer registered with hessian = TRUE is not covered"
+          }
         }
       }
     },
@@ -247,6 +253,8 @@
         "censored observations are not covered with nAGQ > 1"
       } else if (.k > 1L && any(as.character(x$ui$predDfFocei$distribution) != "norm")) {
         "an ll() endpoint with nAGQ > 1 is not covered"
+      } else if (.k > 1L && !identical(as.integer(rxode2::rxGetControl(x$ui, "interaction", 1L)), 1L)) {
+        "nAGQ > 1 without interaction is not covered"
       }
     },
     ll = function(x) {

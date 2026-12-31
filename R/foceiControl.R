@@ -3088,6 +3088,11 @@ foceiControl <- function(
   if (!is.null(.xtra$est)) {
     .ret$est <- .xtra$est
   }
+  # the etas a data fallback differences (.foceiFamilyReturn()): a refit with this control decides
+  # that fallback again and needs to know it was one
+  if (!is.null(.xtra$foceiLinCmtFdEta)) {
+    .ret$foceiLinCmtFdEta <- .xtra$foceiLinCmtFdEta
+  }
   if (!is.null(.xtra$covMaxInnerIterations)) {
     checkmate::assertCount(.xtra$covMaxInnerIterations, positive = TRUE)
     .ret$covMaxInnerIterations <- as.integer(.xtra$covMaxInnerIterations)
