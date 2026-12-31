@@ -17634,6 +17634,9 @@ static bool foceiFdFullStoreS(List st, int np, arma::mat &S) {
   return true;
 }
 
+static inline void foceiFdFullStoreSweep(Environment &e, const List &st) {
+  if (st.containsElementNamed("sweep") && as<bool>(st["sweep"])) e["covRSweep"] = true;
+}
 // Read a stored full stage (e$.fdFullStore, from setCov()'s lookup) taken about this point;
 // S alone is computed, at the stored steps, when it is needed and was not stored.
 static bool foceiFdFullFromStore(Environment e, bool needS, FdFullResult &res) {
@@ -17656,7 +17659,7 @@ static bool foceiFdFullFromStore(Environment e, bool needS, FdFullResult &res) {
   // whether the exact gradient gave the stored R (covGrad), carried to this fit
   const bool grad = st.containsElementNamed("grad") && as<bool>(st["grad"]);
   if (grad) e["covRGrad"] = true;
-  if (st.containsElementNamed("sweep") && as<bool>(st["sweep"])) e["covRSweep"] = true;
+  foceiFdFullStoreSweep(e, st);
   res.okS = foceiFdFullStoreS(st, np, res.S);
   if (needS && !res.okS) {
     FdFullStateGuard _restore;
@@ -35258,6 +35261,11 @@ static bool foceiHessianSweepOn(const FoceiGradPooledSetup &g) {
   return (g.interaction != 0 || ((g.foceType == 0 || g.foceType == 1) && g.nAGQ <= 1)) &&
     (int)g.hsDirSrc.size() == g.nd;
 }
+static void hsDirScaleCurv(const arma::cube &C, arma::uword nobs, int s, int m, double &num, double &den) {
+  if (C.n_rows != nobs || (int)C.n_cols <= s || (int)C.n_slices <= m) return;
+  den += arma::dot(C.slice(m).col(m), C.slice(m).col(m));
+  num += arma::dot(C.slice(m).col(s), C.slice(m).col(m));
+}
 // direction s of the layout = scale x sweep direction: a covariate direction is its eta's times the covariate
 // (from df/d and dR/d together: an eta only in the variance has df/deta = 0; where both vanish, from the
 // second derivatives along the source's own direction, which scale by the same multiplier)
@@ -35278,13 +35286,7 @@ static arma::vec hsDirScale(const FoceiGradPooledSetup &g, const arma::mat &a, c
     if (m == s) continue;
     double den = arma::dot(a.col(m), a.col(m)), num = arma::dot(a.col(s), a.col(m));
     if (useR) { den += arma::dot(aR.col(m), aR.col(m)); num += arma::dot(aR.col(s), aR.col(m)); }
-    if (!(den > 0.0)) {
-      for (const arma::cube *C : {&A, &AR}) {
-        if (C->n_rows != a.n_rows || (int)C->n_cols <= s || (int)C->n_slices <= m) continue;
-        den += arma::dot(C->slice(m).col(m), C->slice(m).col(m));
-        num += arma::dot(C->slice(m).col(s), C->slice(m).col(m));
-      }
-    }
+    if (!(den > 0.0)) { hsDirScaleCurv(A, a.n_rows, s, m, num, den); hsDirScaleCurv(AR, a.n_rows, s, m, num, den); }
     sc[s] = den > 0.0 ? num / den : 0.0;
   }
   return sc;
