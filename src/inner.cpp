@@ -1795,6 +1795,7 @@ struct focei_ind {
   double *x;
   unsigned int uzm;
   int doChol=1;
+  int hessRepaired; // the last eta Hessian was not positive definite
   int doFD=0;
   int doEtaNudge;
   int badSolve=0;
@@ -3678,6 +3679,26 @@ static inline int likInner0DensityMode() {
   }
 }
 
+// A dose row has no likelihood; one the model pushed has no llikObs slot either
+static inline void foceiLlikObsNA(focei_ind *fInd, int kk) {
+  if (kk < fInd->nAllData) fInd->llikObs[kk] = NA_REAL;
+}
+
+// Restore the solve the finite differences replaced.  After the model's own doses
+// the record table is that of the last leg, and the solve may have moved, so
+// solve again instead: whether the saved solve pushed doses or the last leg did
+// (a dose under a condition may fire in one and not in the other)
+static void foceiRestoreAfterFd(rx_solving_options_ind *ind, rx_solving_options *op, focei_ind *fInd, int rxId,
+                                bool predSolve, int dSlot, rxSolveF &dModel, IndSolveSnapshot &solveSave) {
+  if (getIndNallTimes(ind) <= fInd->nAllData && solveSave.nAll <= fInd->nAllData) {
+    solveSave.restore(ind);
+    return;
+  }
+  setIndSolve(ind, -1);
+  odeSwapSolveInd(predSolve ? dSlot : odeSlotInner, rxId);
+  iniSubjectE(rxId, 1, ind, op, rx, predSolve ? dModel.update_inis : rxInner.update_inis);
+}
+
 // An analytic eta sensitivity that is not a number: lp is NaN at a finite density and eta
 // (FO: the sensitivities themselves, at finite residuals)
 static inline bool likInner0SensNA(bool predSolve, bool densityOnly, const arma::mat &lp,
@@ -3697,26 +3718,6 @@ static inline double likInner0Checked(double *eta, int id, focei_ind *fInd, bool
   fInd->doFD = 1;
   op_focei.nEtaSensNA.fetch_add(1, std::memory_order_relaxed);
   return likInner0(eta, id);
-}
-
-// A dose row has no likelihood; one the model pushed has no llikObs slot either
-static inline void foceiLlikObsNA(focei_ind *fInd, int kk) {
-  if (kk < fInd->nAllData) fInd->llikObs[kk] = NA_REAL;
-}
-
-// Restore the solve the finite differences replaced.  After the model's own doses
-// the record table is that of the last leg, and the solve may have moved, so
-// solve again instead: whether the saved solve pushed doses or the last leg did
-// (a dose under a condition may fire in one and not in the other)
-static void foceiRestoreAfterFd(rx_solving_options_ind *ind, rx_solving_options *op, focei_ind *fInd, int rxId,
-                                bool predSolve, int dSlot, rxSolveF &dModel, IndSolveSnapshot &solveSave) {
-  if (getIndNallTimes(ind) <= fInd->nAllData && solveSave.nAll <= fInd->nAllData) {
-    solveSave.restore(ind);
-    return;
-  }
-  setIndSolve(ind, -1);
-  odeSwapSolveInd(predSolve ? dSlot : odeSlotInner, rxId);
-  iniSubjectE(rxId, 1, ind, op, rx, predSolve ? dModel.update_inis : rxInner.update_inis);
 }
 
 // did likInner0() take a variance of 0 as 1 since the last reset?
@@ -4959,6 +4960,30 @@ static void etaHessNearPd(mat &H) {
   if (how == 2 && !_etaRidgeTrial) op_focei.nNearPdDiag.fetch_add(1, std::memory_order_relaxed);
 }
 
+// n1qn1's starting matrix where the exact eta Hessian H is not positive definite (usual away from the mode, often
+// at eta = 0).  The nearest positive definite matrix has eigenvalues near 0 there, so the first quasi-Newton step
+// is very long and can end in another mode or on a jump of the likelihood (a lagged dose that reaches an
+// observation).  This keeps the size of the data's curvature, |H - Omega^-1| by eigenvalue, on top of the prior's.
+static bool etaHessSeedAbs(mat &H) {
+  arma::vec d;
+  mat Q, S = H - curOmegaInv();
+  if (!eig_sym(d, Q, 0.5 * (S + S.t()))) return false;
+  S = Q * diagmat(arma::abs(d)) * Q.t() + curOmegaInv();
+  S = 0.5 * (S + S.t());
+  if (!S.is_sympd()) return false;
+  H = S;
+  return true;
+}
+
+// Makes the eta Hessian positive definite.  With n1qn1 a Hessian for the optimization is only the starting matrix.
+// Returns whether H needed the repair.
+static bool etaHessRepair(mat &H, bool forOptimization) {
+  if (H.is_sympd()) return false;
+  if (forOptimization && op_focei.innerOpt == 1 && etaHessSeedAbs(H)) return true;
+  etaHessNearPd(H);
+  return true;
+}
+
 // The conditional model serves two consumers that can be switched on
 // independently: the inner optimizer (innerHessian) and the objective's
 // log-determinant (detHessian).
@@ -5043,7 +5068,7 @@ bool calcEtaHessian(double *eta, int likId, int id,
   if (conditional && forOptimization && innerOptTrustFamily(op_focei.innerOpt)) return H.is_finite();
   // the factorizations below throw on a non-finite H, and this runs on worker threads
   if (!H.is_finite()) return false;
-  etaHessNearPd(H);
+  fInd->hessRepaired = etaHessRepair(H, forOptimization);
   if (fInd->doChol) {
     arma::mat Hout, Hin = H;
     bool success = chol_sym(Hout, Hin);
@@ -5200,9 +5225,11 @@ static inline double logAddExp(double a, double b) {
   return R_FINITE(hi) ? hi + log1p(exp(lo - hi)) : hi;
 }
 
-// the base point's (the final objective's) and the fit's own evaluations; not a derivative leg or a covariance probe
+// the base point's (the final objective's) and the fit's own evaluations; not a derivative leg or a covariance probe.
+// A repaired Hessian (eigenvalues near 0) is no seed: an empty one makes warmZm() evaluate a fresh Hessian.
 static void hSeedKeepBase(int likId, int id, const mat &H) {
-  if (_finalObfCalc || (!op_focei.calcGrad && !_covEtaStartOn)) hSeedKeep(likId, id, H);
+  if (!_finalObfCalc && (op_focei.calcGrad || _covEtaStartOn)) return;
+  hSeedKeep(likId, id, inds_focei[id].hessRepaired ? mat() : H);
 }
 
 // ---- the objective as the Lagrangian at the computed mode (options(nlmixr2est.objLagrangian)) ----
@@ -15490,32 +15517,42 @@ RObject nlmixr2Hess_(RObject thetaT, RObject fT, RObject e,
 ////////////////////////////////////////////////////////////////////////////////
 // Covariance functions
 
-// S = G'G/4 is formed from one score row per subject.  A row adds to its rank when it
-// is not zero (a penalized subject's is) and is the subject's own (not substituted by
-// the pooled gradient, _sSubst).  At the optimum the rows sum to about zero, so S of p
-// parameters is singular unless more than p rows add: the rule of .covSFewSubjects()
-// in R/covSelect.R.  The number travels with S as attr "nScore".
+// S = G'G/4 is formed from one score row per subject.  A row adds to the rank of a block
+// of S when it is not zero in that block's columns and is the subject's own (not
+// substituted by the pooled gradient, _sSubst).  At the optimum the rows sum to about
+// zero unless the objective has a term outside the subjects (a prior or a population
+// penalty): the rule of .covSFewSubjects() in R/covSelect.R.  The number travels with S
+// as attr "nScore", the premise as attr "sumZero".
 static std::vector<char> _sSubst;
-static int _sNScore = 0;
+static arma::umat _sScored;  // of the full covariance stage: which entries add a score
 
-static int foceiSNScore(const arma::mat &G) {
+static arma::umat foceiSScored(const arma::mat &G) {
+  arma::umat s = (G != 0.0);
+  for (arma::uword i = 0; i < s.n_rows; ++i) {
+    if (i < _sSubst.size() && _sSubst[i]) s.row(i).zeros();
+  }
+  return s;
+}
+
+static int foceiSNScore(const arma::umat &scored) {
   int n = 0;
-  for (arma::uword i = 0; i < G.n_rows; ++i) {
-    if (arma::any(G.row(i) != 0.0) && !(i < _sSubst.size() && _sSubst[i])) ++n;
+  for (arma::uword i = 0; i < scored.n_rows; ++i) {
+    if (arma::any(scored.row(i))) ++n;
   }
   return n;
 }
 
-// S from the score rows of the full covariance stage; its count stays in _sNScore
+// S from the score rows of the full covariance stage; what each adds stays in _sScored
 static arma::mat foceiSFromScores(const arma::mat &G) {
   _sSubst.clear();
-  _sNScore = foceiSNScore(G);
+  _sScored = foceiSScored(G);
   return 0.25 * (G.t() * G);
 }
 
 static NumericMatrix foceiSWithCount(const arma::mat &S, int nScore) {
   NumericMatrix ret = wrap(S);
   ret.attr("nScore") = nScore;
+  ret.attr("sumZero") = op_focei.priorSpec == NULL && nlmixrPenNPop() == 0;
   return ret;
 }
 
@@ -15556,11 +15593,13 @@ static bool foceiCovUsable(Environment e, const std::string &X, const arma::mat 
   return true;
 }
 
-// The S twin of foceiCovUsable().  Too few scores (see foceiSNScore()) make S
+// The S twin of foceiCovUsable().  Too few scores (see foceiSScored()) make S
 // singular, whatever the factorization makes of the noise.
 static bool foceiSUsable(Environment e, std::string &lab, bool &checkSandwich) {
   const arma::mat S0 = as<arma::mat>(e["S0"]);
-  return foceiSCount(e["S0"]) > (int)S0.n_rows && foceiCovUsable(e, "S", S0, lab, checkSandwich);
+  RObject s(e["S0"]);
+  const int sumZero = s.hasAttribute("sumZero") ? (int)as<bool>(s.attr("sumZero")) : 1;
+  return foceiSCount(e["S0"]) - sumZero >= (int)S0.n_rows && foceiCovUsable(e, "S", S0, lab, checkSandwich);
 }
 
 // X^{-1} from X = U'U (U upper triangular), through the pseudo-inverse of U, with a
@@ -16160,7 +16199,7 @@ int foceiS(double *theta, Environment e, bool &hasZero){
   // S matrix = S/4
   // According to https://github.com/cran/nmw/blob/59478fcc91f368bb3bbc23e55d8d1d5d53726a4b/R/Objs.R
   S=S*0.25;
-  e["S0"] = foceiSWithCount(S, foceiSNScore(G));
+  e["S0"] = foceiSWithCount(S, foceiSNScore(foceiSScored(G)));
   sInfoPer = sInfoPer / (npars * getRxNsub(rx));
   e["Sper"] = sInfoPer;
   // fixme hard coded
@@ -17246,6 +17285,13 @@ static bool foceiFdFullKerToX(const FdFullCtx &c, const std::vector<int> &row, i
   for (int q = 0; q < c.nom; ++q) out[c.nth + q] = k[G.nth + G.nsg + q];
   return out.is_finite();
 }
+// The covariance stage's Omega columns (its free elements) in the kernel's setup and in the sweep's view of it
+struct FdFullOmegaCols {
+  ScopedRestore<int> kernel, sweep;
+  explicit FdFullOmegaCols(int nom) : kernel(_gradPooled.nom), sweep(_gradPooledHs.nom) {
+    _gradPooled.nom = _gradPooledHs.nom = nom;
+  }
+};
 // The kernel's gradient at the state's thetas and Omega, taken at the etas `ebes`; the
 // caller has not necessarily solved the inner problem there (see foceiFdFullGradPred).
 // g: gradient on x; sub: each subject's d(-2LL_i)/dx; etaP: d eta / d kernel parameter.
@@ -17257,8 +17303,7 @@ static bool foceiFdFullKernelAt(const FdFullCtx &c, const std::vector<int> &row,
   const FoceiGradPooledSetup &G = _gradPooled;
   // the kernel's Omega columns are the dOi slices given here: the stage's free elements,
   // without the fixed ones and same() copies its own (optimizer) count carries
-  ScopedRestore<int> _nom(_gradPooled.nom);
-  _gradPooled.nom = c.nom;
+  FdFullOmegaCols _nom(c.nom);
   rx = getRxSolve_();
   const int neta = op_focei.neta, nsub = (int)getRxNsub(rx), nKer = G.nth + G.nsg + G.nom;
   std::vector<double> thv(op_focei.fullTheta, op_focei.fullTheta + op_focei.ntheta);
@@ -17309,8 +17354,9 @@ static bool foceiFdFullGradAt(const FdFullCtx &c, const std::vector<int> &row,
 }
 
 // Kernel row of each fullTheta slot (natural scale).  gMap is over the estimation's parameters: the free
-// thetas in order (c.thFree: the stage's c.thPos and those it holds out), then Omega.  Not through fixedTrans: the covariance step has dropped
-// the skipCov thetas (an IOV standard deviation) from it, which the full stage keeps.
+// thetas in order (c.thFree: the stage's c.thPos and those it holds out), then Omega.  Not through fixedTrans:
+// the covariance step has dropped the skipCov thetas (an IOV standard deviation) from it, which the full stage
+// keeps.
 static bool foceiFdFullRows(const FdFullCtx &c, std::vector<int> &row) {
   const FoceiGradPooledSetup &G = _gradPooled;
   if ((int)G.gMap.size() < (int)c.thFree.size()) return false;
@@ -17341,10 +17387,15 @@ static bool foceiFdFullGradOk(const FdFullCtx &c) {
   if (op_focei.maxInnerIterations <= 0 || nlmixrContribBreaksAnalyticGrad()) return false;
   return op_focei.priorSpec == NULL && nlmixrPenNSubject() == 0 && nlmixrPenNPop() == 0;
 }
-// Scale below which a parameter's relative step stops shrinking: 0.1 for a theta, the
-// variance itself for a diagonal Omega element, sqrt(Om_aa Om_bb) for an off-diagonal one
-static double foceiFdFullStepFloor(const FdFullCtx &c, int k) {
-  if (k < c.nth) return 0.1;
+// Scale below which a parameter's relative step stops shrinking: 0.1 for a theta (a
+// residual-error parameter below that is its own scale: the likelihood moves with it
+// relatively), the variance itself for a diagonal Omega element, sqrt(Om_aa Om_bb) for
+// an off-diagonal one
+static double foceiFdFullStepFloor(const FdFullCtx &c, const std::vector<int> &row, int k, double x) {
+  if (k < c.nth) {
+    const int r = row[(size_t)c.thPos[k]] - _gradPooled.nth;
+    return (r >= 0 && r < _gradPooled.nsg && x != 0.0) ? std::min(std::fabs(x), 0.1) : 0.1;
+  }
   const int q = k - c.nth, a = c.omA[q] - 1, b = c.omB[q] - 1;
   return std::sqrt(std::fabs(c.Om0(a, a) * c.Om0(b, b)));
 }
@@ -17386,7 +17437,7 @@ static bool foceiFdFullGradStep(const FdFullCtx &c, const std::vector<int> &row,
 static bool foceiFdFullGradSides(const FdFullCtx &c, const std::vector<int> &row, const std::vector<double> &x0,
                                  bool pred, int k, double &h, const arma::mat &ebes0, const arma::cube &etaP0,
                                  DiffPoints &pts, arma::vec &col) {
-  const double noise = diffFitNoise(1e3), size = std::max(std::fabs(x0[k]), foceiFdFullStepFloor(c, k));
+  const double noise = diffFitNoise(1e3), size = std::max(std::fabs(x0[k]), foceiFdFullStepFloor(c, row, k, x0[k]));
   arma::vec g;
   auto at = [&](double d, arma::mat &sub) {
     return foceiFdFullGradStep(c, row, x0, pred, k, d, ebes0, etaP0, g, sub);
@@ -17426,7 +17477,8 @@ static bool foceiFdFullGradDiff(const FdFullCtx &c, const std::vector<int> &row,
   for (int k = 0; k < np; ++k) {
     // a relative step, unless one was given.  A theta at 0 is floored at 0.1; an Omega
     // element at the scale of its variances, so a small variance is not stepped past 0
-    double hk = (R_FINITE(h[k]) && h[k] > 0) ? h[k] : rel * std::max(std::fabs(x0[k]), foceiFdFullStepFloor(c, k));
+    double hk = (R_FINITE(h[k]) && h[k] > 0) ? h[k] :
+      rel * std::max(std::fabs(x0[k]), foceiFdFullStepFloor(c, row, k, x0[k]));
     if (!foceiFdFullGradSides(c, row, x0, pred, k, hk, ebes0, etaP0, pts, col)) return false;
     h[k] = hk;   // the steps used, for the covariance store
     H.col(k) = col;
@@ -17458,7 +17510,7 @@ static bool foceiFdFullGradRS(const FdFullCtx &c, const std::vector<double> &x0,
   // evaluate: re-converge the modes at x0 +- h instead
   // predicted modes for FOCEI and FOCE; the exact Laplace and AGQ re-converge them
   const bool pred = !_gradPooled.isLL && _gradPooled.nAGQ <= 1 && etaP0.n_slices == ebes0.n_rows && etaP0.n_rows == ebes0.n_cols &&
-    etaP0.n_cols == (arma::uword)(_gradPooled.nth + _gradPooled.nsg + _gradPooled.nom) && etaP0.is_finite();
+    etaP0.n_cols == (arma::uword)(_gradPooled.nth + _gradPooled.nsg + c.nom) && etaP0.is_finite();
   bool ok = pred && foceiFdFullGradDiff(c, row, x0, true, 1e-4, ebes0, etaP0, sub, h, H);
   if (!ok) {
     h = h0;
@@ -17628,9 +17680,9 @@ static bool foceiFdFullStoreAtPoint(FdFullResult &res, const NumericMatrix &Rs,
 static bool foceiFdFullStoreS(List st, int np, arma::mat &S) {
   if (!st.containsElementNamed("S") || Rf_isNull(st["S"])) return false;
   NumericMatrix Ss = as<NumericMatrix>(st["S"]);
-  if (Ss.nrow() != np || Ss.ncol() != np) return false;
+  if (Ss.nrow() != np || Ss.ncol() != np || !Ss.hasAttribute("scored")) return false;
   S = as<arma::mat>(Ss);
-  _sNScore = foceiSCount(st["S"]);
+  _sScored = as<arma::umat>(Ss.attr("scored"));
   return true;
 }
 
@@ -17702,7 +17754,8 @@ static bool foceiFdFullStash(Environment e, const FdFullResult &res) {
     e[".fdFullPrecursor"] = rec;
   }
   if (res.okS) {
-    NumericMatrix Sout = foceiSWithCount(res.S, _sNScore);
+    NumericMatrix Sout = foceiSWithCount(res.S, foceiSNScore(_sScored));
+    Sout.attr("scored") = wrap(_sScored);  // for a theta block of a stored S
     Sout.attr("dimnames") = List::create(res.nm, res.nm);
     e[".fdFullS"] = Sout;                        // Sfull (feeds "s" and the sandwich)
   }
@@ -17757,7 +17810,7 @@ static void foceiFdFullInstallTheta(Environment e, const FdFullResult &res, cons
   foceiCovChol(e, R0, "R");
   if (res.okS) {
     arma::mat S0 = res.S.submat(idx, idx);
-    e["S0"] = foceiSWithCount(S0, _sNScore);
+    e["S0"] = foceiSWithCount(S0, foceiSNScore(_sScored.cols(idx)));
     e["Sper"] = 1.0;
     foceiCovChol(e, S0, "S");
   }
@@ -36204,6 +36257,8 @@ static bool foceiFdFullSweepR(const FdFullCtx &c, const std::vector<int> &row, c
     if (!okG) { why = "the exact gradient was not available"; return false; }
   }
   if (needS && !(S = foceiSFromScores(sub)).is_finite()) { why = "the scores were not finite"; return false; }
+  // the sweep's Omega columns are the stage's free elements, as in foceiFdFullKernelAt()
+  FdFullOmegaCols _nom(c.nom);
   ScopedRestore<bool> _keepTol(OdeFitTolGuard::covKeep);
   OdeFitTolGuard::covKeep = true;
   FoceiHessianCall d{arma::vec(), 0.0};
