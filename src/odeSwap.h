@@ -159,6 +159,8 @@ private:
   OdeSwapEsThread(const OdeSwapEsThread &);
   OdeSwapEsThread &operator=(const OdeSwapEsThread &);
 };
+// The slot's adjoint layout with solver code `method` (ODESWAP_ADJ_LAY_N ints); false: the slot has none
+bool odeSwapAdjLay(int slot, int method, int *lay);
 // Whether this slot's event-sensitivity shape is the live one (an OdeSwapEsBatch
 // for a slot already live does not arm, but its solves are still bound).
 bool odeSwapEsSlotLive(int slot);
