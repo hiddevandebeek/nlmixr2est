@@ -24105,9 +24105,14 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
 // solved again, and a finished one keeps its earlier solve (handed back if it has not moved)
 static void foceNewtonSolvedEta(bool pol, const std::vector<char> &active, const arma::mat &etaOut,
                                 arma::mat &solvedEta) {
-  if (!pol || solvedEta.n_elem != etaOut.n_elem) {
+  if (!pol) {
     solvedEta = etaOut;
     return;
+  }
+  if (solvedEta.n_elem != etaOut.n_elem) {
+    // a subject skipped before the first solve has none, so that solve is not handed on as the gradient's
+    solvedEta.set_size(etaOut.n_rows, etaOut.n_cols);
+    solvedEta.fill(arma::datum::nan);
   }
   for (size_t i = 0; i < active.size(); ++i) if (active[i]) solvedEta.row(i) = etaOut.row(i);
 }
