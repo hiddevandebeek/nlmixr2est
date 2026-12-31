@@ -8925,7 +8925,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   local({
     # steady-state records: the carry needs rxode2lincmt's read of the steady
     # state's own part, and the outer gradient its direction carry to follow them
-    .ss <- rxode2:::.rxEventsHaveSs(env$data)
+    .ss <- .rxFoceiLinCmtHasSs(env$data)
     .ssBad <- .ss && !.rxFoceiLinCmtCarrySsServed(env$data)
     .ssNoGrad <- .ss && !.rxFoceiLinCmtCarrySsCapable()
     rxode2::rxAssignControlValue(ui, "foceiLinCmtSsNoGrad", .ssNoGrad)
@@ -8995,9 +8995,11 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     }
     if (!is.null(.why)) {
       rxode2::rxAssignControlValue(ui, "linCmtSensCarry", "none")
-      # without the carry these etas have no exact sensitivity: records it cannot follow difference them
-      if (.bad || .ssBad) {
-        rxode2::rxAssignControlValue(ui, "foceiLinCmtFdEta", unique(as.integer(gsub("[^0-9]", "", .pairs$eta))))
+      # without the carry an eta whose covariates change has no exact sensitivity: records it cannot follow
+      # difference it (one of constant covariates keeps its own, which the conditional Hessian needs)
+      .vary <- .pairs$eta[!.rxFoceiLinCmtCarryConstPairs(.pairs, .const)]
+      if ((.bad || .ssBad) && length(.vary) > 0L) {
+        rxode2::rxAssignControlValue(ui, "foceiLinCmtFdEta", unique(as.integer(gsub("[^0-9]", "", .vary))))
       }
       # (the steady-state reason says what it costs, and stays one line of $runInfo)
       .off <- if (!identical(.why, .ssWhy)) ": linCmt() carry gradient off for this fit"
