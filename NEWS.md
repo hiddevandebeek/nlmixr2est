@@ -134,9 +134,10 @@
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
 
-- The FOCE/FOCEi `adjointGrad = TRUE` gradient (`liblsoda`) replays the last inner solve's recorded steps instead of
-  solving each subject again.  Needs an rxode2 with `rxode2AdjKeepCtl`; `options(nlmixr2est.adjKeepLast = FALSE)` solves
-  again, with the same gradient.
+- The FOCE/FOCEi `adjointGrad = TRUE` gradient reverses the last inner solve's recorded steps instead of solving
+  each subject again, with every solver whose steps rxode2 keeps (`rxode2AdjKeepCtl`).
+  `options(nlmixr2est.adjKeepLast = FALSE)` solves again: the same gradient with `liblsoda`, equal to the accuracy
+  of the solves with `dop853` and `ros4`.
 
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
