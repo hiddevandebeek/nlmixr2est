@@ -486,6 +486,10 @@
   ) {
     return(.no("a model with delay(), mtime(), evid_() or a condition at an estimated time is not covered"))
   }
+  # the relations hold for the sensitivities with their jumps at the doses, which only eventSens = "jump" integrates
+  if (!identical(rxode2::rxGetControl(ui, "eventSens", "jump"), "jump") && .foceiAnalyticDosed(s)) {
+    return(.no("a modeled dosing parameter with eventSens = \"fd\" is not covered"))
+  }
   .st <- rxode2::rxStateOde(s)
   if (length(.st) == 0L) {
     return(NULL)
