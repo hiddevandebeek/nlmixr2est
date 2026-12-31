@@ -150,6 +150,15 @@ private:
   OdeSwapAdjScope(const OdeSwapAdjScope &);
   OdeSwapAdjScope &operator=(const OdeSwapAdjScope &);
 };
+// The calling thread solves the second-order model under the shape nmHess2EsFork()
+// took; every other thread keeps the installed one.  For use inside a subject loop.
+struct OdeSwapEsThread {
+  OdeSwapEsThread();
+  ~OdeSwapEsThread();
+private:
+  OdeSwapEsThread(const OdeSwapEsThread &);
+  OdeSwapEsThread &operator=(const OdeSwapEsThread &);
+};
 // The slot's adjoint layout with solver code `method` (ODESWAP_ADJ_LAY_N ints); false: the slot has none
 bool odeSwapAdjLay(int slot, int method, int *lay);
 // Whether this slot's event-sensitivity shape is the live one (an OdeSwapEsBatch
@@ -160,7 +169,10 @@ bool odeSwapHasEs(int slot);
 
 int  odeSwapNeq(int slot);       // 0 when unloaded; matches rxode2's op->neq
 int  odeSwapNlhs(int slot);      // 0 when unloaded
-int  odeSwapNSens(int slot);     // length($sens): sensitivity compartments
+// Does the model read the dose history (tad(), podo(), ...)?  true when unloaded
+bool odeSwapDoseHist(int slot);
+bool odeSwapLinCarry(int slot);  // does the model have the states of a linCmt() sensitivity carry?
+int  odeSwapNSens(int slot);     // sensitivity compartments, the linCmt() carry states included
 bool odeSwapAnyNdiffSet();       // true if any registered slot declared an ndiff (see odeSwap.cpp)
 
 // Endpoint (CMT) rebasing for a pooled solve.
@@ -206,12 +218,17 @@ private:
   rx_solving_options *_op = NULL;
   rx_solving_options_ind *_ind = NULL;
   bool _on = false;
-  int _poolBase = 0, _poolSens = 0, _slotBase = 0, _slotSens = 0;   // rxode2's own _CMT thresholds and offsets
+  int _fromBase = 0, _fromSens = 0, _slotBase = 0, _slotSens = 0;   // rxode2's own _CMT thresholds and offsets
+  const rx_solving_options_ind *_prevInd = NULL;                    // the enclosing scope's subject and model
+  int _prevSlot = -1;
   void shift();
   void unshift();                                  // restore what shift() overwrote
-  std::vector<std::pair<int,int> > _saved;         // (row, pool-basis CMT) shift() wrote
+  std::vector<std::pair<int,int> > _saved;         // (row, CMT before) of each row shift() wrote
 };
+// Does OdeSwapCmtScope rewrite the CMT rows for `slot`'s model?
+bool odeSwapCmtRebased(int slot);
 SEXP odeSwapModelSEXP(int slot); // R_NilValue when unloaded
+SEXP odeSwapModelVarsSEXP(int slot); // its model variables; R_NilValue when unloaded
 
 // Private trailing parameters of a pooled model.
 //
