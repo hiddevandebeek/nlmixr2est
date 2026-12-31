@@ -1335,9 +1335,9 @@
   non-identifiable models the installed covariance method or the standard
   errors can differ from before (`"r,s"` can fall back to `"r"`), and a model
   with collinear parameters can get no standard errors, with a message that
-  names the parameters.  Known cases: a Poisson Laplace fit (standard errors of
-  0.18 / 0.23 / 0.04 before, 5.3 / 5.3 / 1.05 now: the old route was the better
-  one there), a model whose `f(depot)` is confounded with other parameters, and
+  names the parameters.  Known cases: a Poisson Laplace fit whose `tcl`, `tv` and
+  `ts` cannot be told apart (standard errors of 0.18 / 0.23 / 0.04 before, which
+  were misleading, 5.3 / 5.3 / 1.05 now), a model whose `f(depot)` is confounded with other parameters, and
   one with `tcl1` and `tcl2` as two clearances.  `covGrad = FALSE` gives the
   previous covariance.
 - `nlmixr2ModelAverage()` averages the individual predictions of several
