@@ -303,7 +303,7 @@ test_that("the exact-covariance recompute records its fallback and a failed sten
   .env <- new.env()
   .env$covExactDeferred <- TRUE
   testthat::local_mocked_bindings(.foceiRecomputeCov = function(...) list(what = "r,s", cov = NULL))
-  .w2 <- .covSite(".foceiExactCovStencil", {
+  .w2 <- .covSite(".foceiExactCovFailed", {
     .covSiteWarning(.foceiExactCovStencil(NULL, "focei", .env, list()))
   })
   expect_identical(.env$covMethod, "failed")
