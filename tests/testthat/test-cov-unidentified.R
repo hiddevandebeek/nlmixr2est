@@ -241,8 +241,20 @@ nmTest({
       )
     }
     expect_identical(.left(.s()), .without(.left(.s())))
-    # the reference run tests nothing: it names neither thetas that move nothing nor ones that move together
-    expect_false(any(grepl("do not change the objective|collinear", .without(.fit(.m, .data(.m)))$runInfo)))
+    # the reference run tests nothing: not even a theta that moves nothing is named
+    unused <- function() {
+      ini({
+        ka <- 1.5
+        unused <- 1
+        add.sd <- 0.7
+      })
+      model({
+        cp <- ka + 0 * unused
+        cp ~ add(add.sd)
+      })
+    }
+    f <- .without(.fit(unused, nlmixr2data::theo_sd, maxOuterIterations = 0, covMethod = "r"))
+    expect_false(any(grepl("change the objective", f$runInfo)))
   })
 
   test_that("a test evaluation that fails says nothing, an interrupt stays one", {
