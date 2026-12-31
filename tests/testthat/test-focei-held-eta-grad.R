@@ -158,6 +158,134 @@ nmTest({
     expect_true(.foceiEtasHeld(foceiControl(maxInnerIterations = 0L)))
   })
 
+  test_that("the exact outer Hessian with held etas is the derivative of the gradient (#2510)", {
+    skip_on_cran()
+    .cases <- list(
+      focei = list(.m, "focei", foceiControl),
+      foce = list(.m, "foce", foceControl),
+      agq = list(.m, "agq", agqControl, nAGQ = 3)
+    )
+    .sweeps <- FALSE
+    if (withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep())) {
+      .sweeps <- c(FALSE, TRUE)
+    }
+    for (.sweep in .sweeps) {
+      withr::local_options(list(nlmixr2est.outerHessianSweep = .sweep))
+      for (.n in names(.cases)) {
+        .st <- new.env()
+        .probe <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+          fn(par)
+          gr(par)
+          .st$H <- control$hessian(par)
+          .fd <- vapply(
+            seq_along(par),
+            function(i) {
+              .e <- replace(numeric(length(par)), i, 1e-4)
+              (gr(par + .e) - gr(par - .e)) / 2e-4
+            },
+            par
+          )
+          .st$fd <- (.fd + t(.fd)) / 2
+          list(x = par, convergence = 0L, message = "probe")
+        }
+        .c <- .cases[[.n]]
+        .args <- c(list(fast = TRUE, outerOpt = .probe, maxOuterIterations = 5L), .c[-(1:3)])
+        .fit(.c[[1]], .c[[2]], do.call(.ctl, c(list(.c[[3]]), .args)))
+        expect_equal(unname(.st$H), unname(.st$fd), tolerance = 1e-6, info = paste(.n, "sweep", .sweep))
+      }
+    }
+  })
+
+  test_that("the mu families with held etas have an exact outer Hessian (#2510)", {
+    skip_on_cran()
+    .mu <- function() {
+      ini({
+        level <- 0.1
+        add.sd <- fix(0.5)
+        eta.l ~ 0.3
+      })
+      model({
+        pred <- exp(level + eta.l)
+        pred ~ add(add.sd)
+      })
+    }
+    .d <- data.frame(ID = rep(1:4, each = 2), TIME = 1:2, DV = c(1.2, 1.4) + rep(c(0, 0.3, -0.2, 0.1), each = 2))
+    for (.est in c("mfocei", "ifocei", "mfoce")) {
+      .st <- new.env()
+      .probe <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
+        fn(par)
+        gr(par)
+        .st$H <- control$hessian(par)
+        .fd <- vapply(
+          seq_along(par),
+          function(i) {
+            .e <- replace(numeric(length(par)), i, 1e-4)
+            (gr(par + .e) - gr(par - .e)) / 2e-4
+          },
+          par
+        )
+        .st$fd <- matrix((.fd + t(.fd)) / 2, length(par))
+        list(x = par, convergence = 0L, message = "probe")
+      }
+      .ctl <- if (.est == "mfoce") foceControl else foceiControl
+      suppressMessages(suppressWarnings(nlmixr2(
+        .mu,
+        .d,
+        .est,
+        .ctl(
+          print = 0L,
+          covMethod = "",
+          calcTables = FALSE,
+          fast = TRUE,
+          outerOpt = .probe,
+          maxOuterIterations = 5L,
+          maxInnerIterations = 0L,
+          etaMat = matrix(0.2, 4, 1)
+        )
+      )))
+      expect_equal(matrix(.st$H, nrow(.st$fd)), .st$fd, tolerance = 1e-6, info = .est)
+    }
+  })
+
+  test_that("the mu families report the covariance at held etas, as focei does (#2510)", {
+    skip_on_cran()
+    .lin <- function() {
+      ini({
+        level <- 3
+        add.sd <- fix(0.5)
+        eta.l ~ fix(0.5)
+      })
+      model({
+        pred <- level + eta.l
+        pred ~ add(add.sd)
+      })
+    }
+    .eta <- sqrt(0.4) * c(1, -1, 1, -1)
+    .d <- data.frame(ID = rep(1:4, each = 2), TIME = rep(1:2, 4))
+    .d$DV <- 3 + 1.25 * rep(.eta, each = 2) + rep(c(1, -1), 4) * 0.5 / sqrt(2)
+    for (.est in c("mfocei", "ifocei", "mfoce")) {
+      .ctl <- if (.est == "mfoce") foceControl else foceiControl
+      for (.cov in c("analytic", "r")) {
+        .f <- suppressMessages(suppressWarnings(nlmixr2(
+          .lin,
+          .d,
+          .est,
+          .ctl(
+            print = 0L,
+            calcTables = FALSE,
+            covMethod = .cov,
+            maxInnerIterations = 0L,
+            maxOuterIterations = 0L,
+            etaMat = matrix(.eta, 4, 1)
+          )
+        )))
+        # eight observations of sd 0.5 around level + eta with the etas held: se = 0.5 / sqrt(8)
+        expect_equal(unname(sqrt(diag(.f$cov))[1]), 0.5 / sqrt(8), tolerance = 1e-4, info = paste(.est, .cov))
+        expect_true(any(grepl("conditional on the ETAs", .f$runInfo)), info = paste(.est, .cov))
+      }
+    }
+  })
+
   test_that("a refit that holds a fit's modes keeps d eta-hat / d theta", {
     .f <- .fit(.m, "focei", foceiControl(print = 0L, covMethod = "", calcTables = FALSE, maxOuterIterations = 0L))
     expect_false(.foceiEtasHeld(.f$foceiControl))
@@ -166,5 +294,119 @@ nmTest({
     .obj <- function(tk) suppressWarnings(nlmixr2ObjGrad(.f, theta = c(tk = tk))$objective)
     .tk <- .f$theta[["tk"]]
     expect_equal(.g$gradient[["tk"]], (.obj(.tk + .h) - .obj(.tk - .h)) / (2 * .h), tolerance = 1e-3)
+  })
+
+  test_that("an inner problem set up outside a fit does not leave ETAs held", {
+    .f <- .fit(.m, "focei", foceiControl(print = 0L, covMethod = "", calcTables = FALSE, maxOuterIterations = 0L))
+    .r <- function() {
+      suppressMessages(suppressWarnings(foceiCovAnalytic(.f)))$R
+    }
+    .before <- .r()
+    expect_true(is.matrix(.before))
+    # sets up an inner problem at supplied ETAs (maxInnerIterations = 0) with no fit around it
+    suppressMessages(suppressWarnings(foceiLikLoad(.m, .d)))
+    foceiLikUnload()
+    # .r() sets the rule of .f itself, so read the flag before it
+    expect_false(foceiSetEtasHeld_(FALSE))
+    rm(".covAnalytic", envir = .f$env)
+    expect_equal(.r(), .before)
+  })
+
+  test_that("covMethod = 'analytic' with held etas is the covariance at those etas (#2510)", {
+    .one <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        add.sd <- 0.7
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv)
+        d / dt(depot) <- -ka * depot
+        d / dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    .iov <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        add.sd <- 0.7
+        eta.ka ~ 0.6
+        eta.cl ~ 0.3
+        iov.cl ~ 0.1 | occ
+      })
+      model({
+        ka <- exp(tka + eta.ka)
+        cl <- exp(tcl + eta.cl + iov.cl)
+        v <- exp(tv)
+        d / dt(depot) <- -ka * depot
+        d / dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    .d <- nlmixr2data::theo_sd
+    .d$occ <- ifelse(.d$TIME > 3, 2, 1)
+    .cov <- function(model, est, ctl, neta, covMethod, ...) {
+      suppressMessages(suppressWarnings(nlmixr2(
+        model,
+        .d,
+        est,
+        ctl(
+          print = 0L,
+          calcTables = FALSE,
+          covMethod = covMethod,
+          covFull = FALSE,
+          fast = FALSE,
+          maxInnerIterations = 0L,
+          maxOuterIterations = 0L,
+          etaMat = matrix(rep(c(0.2, -0.15, 0.1, -0.1, 0.12), length.out = 12L * neta), 12L, neta),
+          ...
+        )
+      )))
+    }
+    .cases <- list(
+      focei = list(.one, "focei", foceiControl, 2L),
+      agq = list(.one, "agq", agqControl, 2L, nAGQ = 3L),
+      iov = list(.iov, "focei", foceiControl, 4L)
+    )
+    for (.n in names(.cases)) {
+      .c <- .cases[[.n]]
+      .args <- list(.c[[1]], .c[[2]], .c[[3]], .c[[4]])
+      .a <- do.call(.cov, c(.args, list("analytic"), .c[-(1:4)]))
+      .r <- do.call(.cov, c(.args, list("r"), .c[-(1:4)]))
+      expect_match(.a$covMethod, "analytic", info = .n)
+      expect_equal(sqrt(diag(.a$cov)), sqrt(diag(.r$cov)), tolerance = 0.01, info = .n)
+      expect_true(any(grepl("conditional on the ETAs", .a$runInfo)), info = .n)
+    }
+    # setCov() after the fit, at a point whose information is positive definite
+    .quiet <- function(x) suppressMessages(suppressWarnings(x))
+    .m <- .quiet(nlmixr2(.one, .d, "focei", foceiControl(print = 0L, covMethod = "", calcTables = FALSE)))
+    .held <- function(covMethod) {
+      .quiet(nlmixr2(
+        .m$finalUi,
+        .d,
+        "focei",
+        foceiControl(
+          print = 0L,
+          calcTables = FALSE,
+          covMethod = covMethod,
+          maxInnerIterations = 0L,
+          maxOuterIterations = 0L,
+          etaMat = as.matrix(.m$eta[, -1])
+        )
+      ))
+    }
+    .a <- .held("analytic")
+    .r <- .held("r")
+    .quiet(setCov(.r, "analytic"))
+    expect_equal(.r$cov, .a$cov[rownames(.r$cov), rownames(.r$cov)], tolerance = 1e-6)
   })
 })

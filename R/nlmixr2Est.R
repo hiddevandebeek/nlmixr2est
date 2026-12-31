@@ -92,7 +92,12 @@ nlmixr2Est <- function(env, ...) {
   } else if (!inherits(get("ui", envir = env), "rxUi")) {
     stop("'ui' is not an rxode2 object", call. = FALSE)
   }
+  # here, not in nlmixr2Est0(): nlmixr2CreateOutputFromUi() and a direct call skip that
+  .modelDoseCheck(get("ui", envir = env), class(env)[1])
   if (!inherits(env, "output")) {
+    # this estimation's only: a later output pass must not read it
+    .iniDf00 <- nlmixr2global$nlmixr2EstEnv$iniDf0
+    on.exit(nlmixr2global$nlmixr2EstEnv$iniDf0 <- .iniDf00, add = TRUE)
     nlmixr2global$nlmixr2EstEnv$iniDf0 <- data.frame(get("ui", envir = env)$iniDf)
     # nlmixr2CreateOutputFromUi() reads iniDf0 above only inside a run
     .depth <- nlmixr2global$nlmixr2EstEnv$estDepth
@@ -173,6 +178,23 @@ nlmixr2Est.default <- function(env, ...) {
   )
 }
 
+#' Carry the bounds of the mixture proportions over with their estimates
+#'
+#' A fit drops bounds it did not use (`.nlmixr2FitUpdateParams()`); the original
+#' model's would come back under an estimate outside them.
+#' @param iniDf the original model's `iniDf`
+#' @param fitted the fit's `iniDf`
+#' @param mix names of the mixture proportions
+#' @return `iniDf`
+#' @noRd
+.copyMixBounds <- function(iniDf, fitted, mix) {
+  .w <- which(iniDf$name %in% intersect(mix, fitted$name))
+  .f <- match(iniDf$name[.w], fitted$name)
+  iniDf$lower[.w] <- fitted$lower[.f]
+  iniDf$upper[.w] <- fitted$upper[.f]
+  iniDf
+}
+
 #' For models with zero omega values or fixed values, update the
 #' original model
 #'
@@ -246,7 +268,7 @@ nlmixr2Est.default <- function(env, ...) {
           .finalIni$est[which(.finalIni$neta1 == .eta1 & .finalIni$neta2 == .eta2)] <- .etas$est[.i]
         }
       }
-      assign("iniDf", .finalIni, .final)
+      assign("iniDf", .copyMixBounds(.finalIni, .iniDf, .ui$mixProbs), .final)
       assign("ui", .final, envir = ret$env)
       assign("omega", .final$omega, envir = ret$env)
       .minfo("initial model updated with final estimates, some zero etas are excluded from output")
@@ -268,7 +290,7 @@ nlmixr2Est.default <- function(env, ...) {
         double(1),
         USE.NAMES = FALSE
       )
-      assign("iniDf", .iniDf2, envir = .final)
+      assign("iniDf", .copyMixBounds(.iniDf2, .iniDf0, ret$env$ui$mixProbs), envir = .final)
       assign("ui", .final, envir = ret$env)
       assign("fixef", .final$theta, envir = ret$env)
     }
@@ -322,6 +344,10 @@ nlmixr2Est.default <- function(env, ...) {
 nlmixr2Est0 <- function(env, ...) {
   # the zero-start scales are for this estimation only (#1228)
   on.exit(nlmixr2global$nlmixr2EstEnv$zeroThetaScale <- NULL, add = TRUE)
+  # this wrapper runs the post-fit hooks (.foceiExactCovDefer() asks)
+  .postFit <- .covExactBusy$postFit
+  .covExactBusy$postFit <- TRUE
+  on.exit(.covExactBusy$postFit <- .postFit, add = TRUE)
   rxode2::rxUnloadAll()
   .ui <- rxode2::rxUiDecompress(get("ui", env))
   assign("ui", .ui, envir = env)
@@ -460,6 +486,7 @@ nlmixr2Est0 <- function(env, ...) {
     .nlmixr2EstSetRunInfo(.ret, .warnings)
   }
   if (inherits(.ret, "nlmixr2FitCore")) {
+    .nlmixr2KeepFitEnvir(.ret$env, nlmixr2global$nlmixrEvalEnv$envir)
     # the post-fit hooks run after $runInfo is assembled above; collect their
     # warnings into it the same way
     .post <- .collectWarn(.nlmixr2EstPostFit(.ret, env), lst = TRUE)[[2]]
@@ -538,6 +565,9 @@ nlmixr2Est0 <- function(env, ...) {
   ) {
     try(.foceiInstallMuCov(ret, .estName), silent = TRUE)
   }
+  # a fast = FALSE fit has no gradient model: its covariance step used the stencil, so
+  # the exact route is run post-fit (covExact), and the stencil kept where it declines
+  try(.foceiInstallExactCov(ret, .estName), silent = TRUE)
   # A foreign covariance ("sa"/"imp") requested via covMethod= on a family
   # whose kernel does not compute it (focei/saem/imp/vae/vi/np): recompute at
   # the converged estimates and install.  Native requests carry no deferred
