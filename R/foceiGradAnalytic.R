@@ -1224,20 +1224,7 @@ rxUiGet.foceiOuter <- function(x, ...) {
       is.null(.am$hs) &&
       (is.null(.plan$why) || !.foceiOuterAutoTrust(.ui))
   ) {
-    .plan$why <- if (!is.null(.am$hsWhy)) {
-      .am$hsWhy
-    } else if (.foceiHessianSweepJump()) {
-      paste0(
-        "its model did not build (a dosing modifier that reads a state, delay(), or tangent states that are not ",
-        "closed)"
-      )
-    } else {
-      paste0(
-        "its model did not build (a dosing modifier that reads a direction together with steady-state doses, ",
-        "ss = 2 doses, multiply records on a compartment whose F or lag reads one, or equations that read time; ",
-        "or the model's tangent states are not closed)"
-      )
-    }
+    .plan$why <- .foceiHessianSweepNoHs(.am)
     if (!.foceiOuterAutoTrust(.ui)) {
       .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = FALSE)
     }
