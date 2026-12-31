@@ -417,12 +417,13 @@
 #' @return `modTxt` with each mtime variable replaced by its parenthesized value
 #' @noRd
 .foceiAdjointMtimeInline <- function(modTxt, mtime) {
-  .re <- "^\\s*mtime\\(\\s*([A-Za-z._][A-Za-z0-9._]*)\\s*\\)\\s*[~=]\\s*(.*?);?\\s*$"
+  # (a time switch that reads no theta or eta is a plain `rx_tsw_<k>_` assignment among the mtime() lines)
+  .re <- "^\\s*(?:mtime\\(\\s*([A-Za-z._][A-Za-z0-9._]*)\\s*\\)|(rx_tsw_[0-9]+_))\\s*[~=]\\s*(.*?);?\\s*$"
   for (.l in rev(grep(.re, .foceiUnbracket(mtime), value = TRUE, perl = TRUE))) {
-    .v <- gsub(".", "\\.", sub(.re, "\\1", .l, perl = TRUE), fixed = TRUE)
+    .v <- gsub(".", "\\.", sub(.re, "\\1\\2", .l, perl = TRUE), fixed = TRUE)
     modTxt <- gsub(
       paste0("(?<![A-Za-z0-9_.])", .v, "(?![A-Za-z0-9_.])"),
-      paste0("(", sub(.re, "\\2", .l, perl = TRUE), ")"),
+      paste0("(", sub(.re, "\\3", .l, perl = TRUE), ")"),
       modTxt,
       perl = TRUE
     )
