@@ -8892,11 +8892,16 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .ssNoGrad <- .ss && !.rxFoceiLinCmtCarrySsCapable()
     rxode2::rxAssignControlValue(ui, "foceiLinCmtSsNoGrad", .ssNoGrad)
     rxode2::rxAssignControlValue(ui, "foceiLinCmtSs", .ss)
+    # A carry that an earlier call with this control switched off for its data (setCov(), a refit
+    # with fit$foceiControl) is decided again from the data: that "none" is not the user's.
+    if (!is.null(rxode2::rxGetControl(ui, "foceiLinCmtFdEta", NULL))) {
+      rxode2::rxAssignControlValue(ui, "linCmtSensCarry", "auto")
+    }
     rxode2::rxAssignControlValue(ui, "foceiLinCmtFdEta", NULL)
     .noF <- if (.ss) .rxFoceiLinCmtNoFSs2(ui, env$data)
     if (!is.null(.noF)) {
       # said again where the fit stops (every subject failed)
-      warning(.noF, ": linCmt() carry gradient off for this fit", call. = FALSE)
+      warning(.noF, call. = FALSE)
     }
     if (!identical(rxode2::rxGetControl(ui, "linCmtSensCarry", "auto"), "auto")) {
       return(invisible(NULL))
@@ -8941,7 +8946,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .ssBad <- .ssBad && !all(.rxFoceiLinCmtCarryConstPairs(.pairs, .const))
     # an approximate carry is kept where the fit stops without one
     .ssKeep <- .ssBad && .rxFoceiCarryLagSs2(.pairs, .rd, .const)
-    .ssWhy <- "steady-state rows need a newer rxode2 or rxode2lincmt, so the objective is approximate"
+    .ssWhy <- "steady state needs newer rxode2/rxode2lincmt: objective is approximate"
     .why <- if (.bad) {
       "evid=2 rows"
     } else if (.ssBad && !.ssKeep) {
@@ -8956,7 +8961,9 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
       if (.bad || .ssBad) {
         rxode2::rxAssignControlValue(ui, "foceiLinCmtFdEta", unique(as.integer(gsub("[^0-9]", "", .pairs$eta))))
       }
-      warning(.why, ": linCmt() carry gradient off for this fit", call. = FALSE)
+      # (the steady-state reason says what it costs, and stays one line of $runInfo)
+      .off <- if (!identical(.why, .ssWhy)) ": linCmt() carry gradient off for this fit"
+      warning(.why, .off, call. = FALSE)
     } else if (.ssKeep) {
       warning(.ssWhy, call. = FALSE)
     }
