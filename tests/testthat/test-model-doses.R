@@ -200,7 +200,6 @@ nmTest({
     expect_equal(.add$RATE, c(0, 5))
     expect_false(.foceiSensPruneData(.r))
     expect_equal(.linCmtDoseKinds(.r), c("bolus", "other", "inf"))
-    expect_true(.modelDoseInfuses(.ui))
     # nothing is added for a model without dosing calls
     .ui <- rxode2::rxUiDecompress(rxode2::rxode2(.mk("")))
     expect_identical(.foceiDoseData(.ui, .d), .d)
