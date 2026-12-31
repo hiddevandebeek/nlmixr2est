@@ -161,7 +161,13 @@ NULL
 .foceiLapAugModel <- function(ui, dir, split, sweep = FALSE, plain = FALSE) {
   .key <- tryCatch(
     paste0(
-      if (sweep) "lapSweep|" else if (plain) "lapplain|" else "lap|",
+      if (sweep) {
+        "lapSweep|"
+      } else if (plain) {
+        "lapplain|"
+      } else {
+        "lap|"
+      },
       rxUiGet.foceiModelDigest(list(ui)),
       "|",
       paste(c(split$dirs, split$adjTheta, split$type, split$scale), collapse = ","),

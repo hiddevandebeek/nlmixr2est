@@ -37480,6 +37480,13 @@ static void lsCensTheta(int ne, int nth, int n1, const arma::mat &gt, const doub
     }
   }
 }
+// The seeds of an observation that is not censored: 1 on a_l, L, kappa and, from the outputs n1 on, dL/dtheta_j
+static void lsSeedPlain(int ne, int nth, int n1, double *seed, size_t stride) {
+  for (int l = 0; l < ne; ++l) seed[(size_t)l * stride + 1 + l] = 1.0;
+  seed[(size_t)ne * stride] = 1.0;
+  seed[(size_t)(ne + 1) * stride + 1 + ne] = 1.0;
+  for (int j = 0; j < nth; ++j) seed[(size_t)(ne + 2 + j) * stride + n1 + j] = 1.0;
+}
 // The seeds of every observation of a subject (a censored one's output-space part goes to T); false: refused
 static bool lsSeedObs(int cSub, int nobs, int ng, int nDir, int nOut, const arma::mat &cz,
                       const std::vector<char> &flat, LapInfoWork &X, double *outSeed, arma::cube &T) {
@@ -37508,10 +37515,7 @@ static bool lsSeedObs(int cSub, int nobs, int ng, int nDir, int nOut, const arma
       lsCensTheta(ne, nDir - ne, X.G.hsDim[2], gt, D, outSeed + (size_t)oo * nOut, (size_t)nobs * nOut);
       continue;
     }
-    for (int l = 0; l < ne; ++l) outSeed[((size_t)l * nobs + oo) * nOut + 1 + l] = 1.0;
-    outSeed[((size_t)ne * nobs + oo) * nOut] = 1.0;
-    outSeed[((size_t)(ne + 1) * nobs + oo) * nOut + 1 + ne] = 1.0;
-    for (int j = 0; j < nDir - ne; ++j) outSeed[((size_t)(ne + 2 + j) * nobs + oo) * nOut + X.G.hsDim[2] + j] = 1.0;
+    lsSeedPlain(ne, nDir - ne, X.G.hsDim[2], outSeed + (size_t)oo * nOut, (size_t)nobs * nOut);
   }
   return true;
 }
