@@ -163,6 +163,9 @@
 #' @noRd
 .linCmtCarryDataWhy <- function(pairs, data) {
   .d <- .rxFoceiCarryPlainEvid(data)
+  if (any(.d$EVID == 2)) {
+    return("evid=2 rows")
+  }
   if (.linCmtDoseUnusual(.d)) {
     return("unusual dose records")
   }

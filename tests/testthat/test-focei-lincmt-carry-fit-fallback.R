@@ -223,7 +223,7 @@ test_that("the steady-state read is only in the model of data with a steady stat
   expect_true(grepl(",-15,", txt(s), fixed = TRUE))
 })
 
-test_that("evid=2 rows fall back to the standard gradient with a runInfo note", {
+test_that("evid=2 rows are solved as ODEs with a runInfo note", {
   skip_on_cran()
   skip_if_not(.rxFoceiLinCmtCarryCapable())
   d <- data.frame(
@@ -238,8 +238,7 @@ test_that("evid=2 rows fall back to the standard gradient with a runInfo note", 
   fit <- suppressWarnings(suppressMessages(
     nlmixr2est::nlmixr2(.carryModCov, d, est = "focei", control = .carryFitCtl("auto"))
   ))
-  expect_identical(fit$foceiControl$linCmtSensCarry, "none")
-  expect_true(any(grepl("carry gradient off", unlist(fit$runInfo))))
+  expect_true(any(grepl("linCmt() solved as ODEs", unlist(fit$runInfo), fixed = TRUE)))
   expect_false(grepl("rx_lcCarry", .carryInnerTxt(fit)))
   # without the carry the etas are differenced: the ODE model's objective
   ode <- suppressMessages(rxode2::linToOde(rxode2::assertRxUi(.carryModCov)))
