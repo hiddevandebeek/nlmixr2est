@@ -16901,8 +16901,8 @@ static bool foceiFdFullS(const FdFullCtx &c, const std::vector<int> &row,
 static bool foceiFdFullGradOk(const FdFullCtx &c) {
   const FoceiGradPooledSetup &G = _gradPooled;
   if (G.nom < c.nom || G.nLam > 0 || op_focei.mixIdxN != 0) return false;
-  // ETAs held fixed (a conditional covariance, CovEtaStart): the gradient assumes the modes;
-  // an external likelihood contribution is invisible to the kernel
+  // ETAs held fixed (a conditional covariance, CovEtaStart): left to the finite differences of
+  // the objective; an external likelihood contribution is invisible to the kernel
   if (op_focei.maxInnerIterations <= 0 || nlmixrContribBreaksAnalyticGrad()) return false;
   return op_focei.priorSpec == NULL && nlmixrPenNSubject() == 0 && nlmixrPenNPop() == 0;
 }
@@ -34983,7 +34983,8 @@ static void foceiHessianAssemble(void *ptr) {
     if (!(d.nat ? foceiHessianOmegaNat(*d.nat,doi,d2oi,d2ld) : foceiHessianOmega(doi,d2oi,d2ld))) return;
     arma::mat information(np,np,arma::fill::zeros);
     std::vector<arma::mat> modeSens;
-    const bool mu = d.nat == nullptr && op_focei.muModel != 0 && op_focei.muGroupN > 0;
+    // held ETAs: the mu regression does not respond to the parameters (db/dp = 0), so nothing is profiled
+    const bool mu = d.nat == nullptr && op_focei.muModel != 0 && op_focei.muGroupN > 0 && !foceiEtasHeld;
     if (!foceiHessianInformation(d,g,ns,foce,frozen,doi,d2oi,d2ld,information,mu ? &modeSens : nullptr)) return;
     if (mu && !foceiHessianMuProfile(g,modeSens,information)) return;
     foceiHessianFinish(d,g,information);
