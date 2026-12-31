@@ -12299,8 +12299,11 @@ struct CovEtaStart {
         // The pass runs foceiOfv0()'s ODE-tolerance retries; their flags and counters
         // describe the estimation (the "tolerances were temporarily increased" warning),
         // so they are put back afterwards.
+        // So is the final objective's record of the inner Hessians (hessSingWarn()), which
+        // this pass would replace with the Hessians of its own ETAs.
         struct FinalObjGuard {
           int calcGrad, objfRecalN, stickyRecalcN1, stickyTol, reducedTol;
+          std::vector<double> lamMin = _hessLamMin, lamMax = _hessLamMax;
           FinalObjGuard() : calcGrad(op_focei.calcGrad), objfRecalN(op_focei.objfRecalN),
                             stickyRecalcN1(op_focei.stickyRecalcN1),
                             stickyTol(op_focei.stickyTol.load()),
@@ -12310,6 +12313,8 @@ struct CovEtaStart {
           }
           ~FinalObjGuard() {
             _finalObfCalc = false;
+            _hessLamMin.swap(lamMin);
+            _hessLamMax.swap(lamMax);
             op_focei.calcGrad = calcGrad;
             op_focei.objfRecalN = objfRecalN;
             op_focei.stickyRecalcN1 = stickyRecalcN1;
