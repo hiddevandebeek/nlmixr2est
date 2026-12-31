@@ -8384,6 +8384,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   if (exists("est", envir = env)) {
     .control$est <- env$est
   }
+  .askedFast <- isTRUE(.control$fast)
   # est="laplace": evaluate Gaussian endpoints by their log-density (as
   # `+ dnorm()` does) for the exact Laplace Hessian, like rxUiGet.nlmModel0
   # or, when the fit is in scope, by the closed (f, R) form with the Hessian of
@@ -8621,6 +8622,11 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .control$covMethod <- 1L
   }
   .control <- .foceiEtaPriorWeightControl(.ui, .control, noOuter = noOuter)
+  # covExact is for a fit that was not asked for fast = TRUE (a downgraded one has no gradient model for the
+  # recompute either) and that has ETAs
+  if ((.askedFast && !isTRUE(.control$fast)) || !any(!is.na(.ui$iniDf$neta1))) {
+    .control$covExact <- FALSE
+  }
   if (!.foceiInvWishartPrior(.ui)) {
     .control <- .foceiExactCovDefer(.control, type, noOuter = noOuter)
   }
