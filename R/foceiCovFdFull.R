@@ -27,6 +27,7 @@
     return(NULL)
   }
   thPos <- as.integer(ini$ntheta[thRows] - 1L) # 0-based position in fullTheta
+  thFree <- thPos # of all free thetas: the order of the gradient's own map (the stage may hold out some of them)
   thNames <- ini$name[thRows]
   Om <- get("omega", e)
   pairs <- .omegaDeclaredPairs(Om, ini) # Omega lower-triangle (a>=b)
@@ -43,10 +44,11 @@
   )
   pairs <- pairs[tie$free, , drop = FALSE]
   if (nrow(pairs) == 0L) {
-    return(list(thPos = thPos, omA = integer(0), omB = integer(0), names = thNames))
+    return(list(thPos = thPos, thFree = thFree, omA = integer(0), omB = integer(0), names = thNames))
   }
   list(
     thPos = thPos,
+    thFree = thFree,
     omA = as.integer(pairs[, 1]),
     omB = as.integer(pairs[, 2]),
     cpA = tie$cpA,
@@ -370,8 +372,31 @@
   }
   if (isTRUE(.ret$covRSweep)) {
     .src <- "sweep"
+    # the exact information of parameters that are not separately identified is singular: say so (a
+    # finite-difference R hides it in its noise).  Condition number of R scaled to a unit diagonal, threshold 1e8
+    .R <- get0("R", envir = .ret, inherits = FALSE)
+    .d <- if (is.matrix(.R) && all(is.finite(.R)) && all(diag(.R) > 0)) 1 / sqrt(diag(.R))
+    .k <- if (!is.null(.d)) {
+      tryCatch(kappa(.R * tcrossprod(.d), exact = TRUE), error = function(e) NA_real_)
+    } else {
+      NA_real_
+    }
+    if (is.finite(.k) && .k > 1e8) {
+      message(sprintf(
+        paste0(
+          "covariance R from the sweep: numerically singular (condition number %.1e of the scaled matrix, above 1e8); ",
+          "a combination of parameters is not identified and its standard errors are not meaningful"
+        ),
+        .k
+      ))
+    }
   } else if (!(is.numeric(.control$covMethod) && identical(as.integer(.control$covMethod), 0L))) {
-    .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
+    # the reason the set-up gave, which knows more than the plan (the model did not build, ...) and than the
+    # covariance step ("the fit has no sweep model")
+    .why <- rxode2::rxGetControl(.ret$ui, "declines", list())$outerHessianSweep
+    if (is.null(.why)) {
+      .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
+    }
     if (is.null(.why)) {
       .why <- tryCatch(.foceiHessianSweepPlan(.ret$ui)$why, error = function(e) NULL)
     }
