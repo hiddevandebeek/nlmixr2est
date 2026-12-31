@@ -72,6 +72,15 @@ nmTest({
     }
   })
 
+  test_that("the AGQ adjoint gradient with dop853 is the forward one", {
+    .skipAdj()
+    skip_if_not(.foceiAdjointTanJump(), "this rxode2 has no one-step adjoint for these fits")
+    .f1 <- .fit(TRUE, method = "dop853")
+    .f0 <- .fit(FALSE, method = "dop853", etaPolish = "none")
+    expect_gt(.f1$env$nAdjSeeded, 0L)
+    expect_equal(.foceiGradDirect(.f1), .foceiGradDirect(.f0), tolerance = 1e-6)
+  })
+
   # the gradient and a central Richardson difference of the fit's own objective, at the start values
   .gradFd <- function(...) {
     .st <- new.env()
@@ -265,8 +274,8 @@ nmTest({
     )
     expect_equal(.r$fit$env$nAdjSeeded, 0L)
     # another solver
-    .r <- .fitMsg(.agqMod, .ctl(TRUE, iter = 2L, method = "dop853"))
-    expect_equal(sum(grepl("adjointGrad: the 'dop853' solver is not covered", .r$msg)), 1L)
+    .r <- .fitMsg(.agqMod, .ctl(TRUE, iter = 2L, method = "lsoda"))
+    expect_equal(sum(grepl("adjointGrad: the 'lsoda' solver is not covered", .r$msg)), 1L)
     expect_equal(.r$fit$env$nAdjSeeded, 0L)
     # censored observations with nAGQ > 1
     .dc <- .d
