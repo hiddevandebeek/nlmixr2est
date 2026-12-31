@@ -323,7 +323,9 @@ nmTest({
     expect_gte(.r$n, 1L)
     expect_lt(.rel(.r$h, .r$fd), 1e-5)
     expect_gt(max(abs(.r$h[4L, ])), 1)
-    .r <- .lapSweepProbe(mk("f(depot) <- exp(tf)", "tf <- 0.1;"), .ss, adj = TRUE)
+    # (the reference is differences of the gradient: at tol 1e-10 and step 1e-3 their noise is 1.3e-5, at this
+    # tolerance and step 1e-6, and the matrix is the same to 1e-8)
+    .r <- .lapSweepProbe(mk("f(depot) <- exp(tf)", "tf <- 0.1;"), .ss, adj = TRUE, tol = 1e-11, step = 4e-3)
     expect_gte(.r$n, 1L)
     expect_lt(.rel(.r$h, .r$fd), 1e-5)
     expect_gt(max(abs(.r$h[4L, ])), 1)
