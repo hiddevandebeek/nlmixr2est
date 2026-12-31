@@ -108,14 +108,14 @@
   inner Hessian is used (before, such fits ran one subject at a time whatever `cores` was).  Each thread solves
   the second-order model under its own dose-event sensitivities; results are identical for any number of threads.
   Needs rxode2 with `rxode2EventSensThreadShape()`; with an older rxode2 the loop stays serial.
-- User-visible change: the default covariance of a `fast = FALSE` FOCEi/FOCE fit (`covMethod = "r,s"`, `"r"`, `"s"`)
+- User-visible change: the default covariance of a `fast = FALSE` FOCEi/FOCE/Laplace fit (`covMethod = "r,s"`, `"r"`, `"s"`)
   now comes from the exact route instead of the finite-difference stencil, whose SEs were off by up to 9 percent
   (warfarin omega) against a tight Richardson reference; the exact route is within 0.06 percent.  The fit's own
   stencil step is left out; after the fit the covariance is computed at the converged estimates on the analytic
   gradient model (the exact sweep Hessian where it serves, else the central difference of the exact gradient).  A
   model it does not cover (`covFull = FALSE`, an explicit `covGrad = FALSE`, an `invWishart()` omega prior,
-  `fo = TRUE`, a model the gradient model declines such as a mixture or, in some cases, fixed parameters,
-  Laplace until its sweep Hessian serves it) gets the stencil afterwards and says why in one message
+  `fo = TRUE`, a model the gradient model declines such as a mixture or, in some cases, fixed parameters)
+  gets the stencil afterwards and says why in one message
   (`fit$env$covExactNote`).  `setCov()` takes the same route with the same message, also on a fit made with
   `covMethod = ""` or `covFull = FALSE`.  A `linCmt()` model with a steady-state infusion at least as long as `II`
   keeps the stencil, also with `fast = TRUE`, unless rxode2lincmt has nlmixr2/rxode2lincmt#58.  The label of a full
@@ -1353,9 +1353,9 @@
   non-identifiable models the installed covariance method or the standard
   errors can differ from before (`"r,s"` can fall back to `"r"`), and a model
   with collinear parameters can get no standard errors, with a message that
-  names the parameters.  Known cases: a Poisson Laplace fit (standard errors of
-  0.18 / 0.23 / 0.04 before, 5.3 / 5.3 / 1.05 now: the old route was the better
-  one there), a model whose `f(depot)` is confounded with other parameters, and
+  names the parameters.  Known cases: a Poisson Laplace fit whose `tcl`, `tv` and
+  `ts` cannot be told apart (standard errors of 0.18 / 0.23 / 0.04 before, which
+  were misleading, 5.3 / 5.3 / 1.05 now), a model whose `f(depot)` is confounded with other parameters, and
   one with `tcl1` and `tcl2` as two clearances.  `covGrad = FALSE` gives the
   previous covariance.
 - `nlmixr2ModelAverage()` averages the individual predictions of several
