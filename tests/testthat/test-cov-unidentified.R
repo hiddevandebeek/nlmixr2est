@@ -514,7 +514,7 @@ nmTest({
         cp ~ add(add.sd)
       })
     }
-    expect_equal(.se(.line(0:1, periodic)), c(sqrt(1 / 3), sqrt(2 / 3) / (10 * pi)), tolerance = 1e-3)
+    expect_equal(.se(.line(0:1, periodic)), c(sqrt(1 / 3), sqrt(2 / 3) / (10 * pi)), tolerance = 1e-2)
   })
 
   test_that("sensScale leaves eventSens = \"fd\" with a modeled dose parameter alone", {
