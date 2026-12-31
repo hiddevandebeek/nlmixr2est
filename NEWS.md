@@ -157,12 +157,10 @@
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
 
-- Fitting the last fitted model with a `dnorm()`, `t()` or `cauchy()` endpoint again reuses the models its
-  tables need instead of building them again.
-
-- A Laplace, `t()`, `cauchy()` or `dnorm()` fit with `adjointGrad = TRUE` no longer generates its inner
-  models a second time at the start of the fit, which also about halves the time of an `nlmixr2ObjGrad()`
-  call on such a fit.
+- The FOCE/FOCEi `adjointGrad = TRUE` gradient reverses the last inner solve's recorded steps instead of solving
+  each subject again, with every solver whose steps rxode2 keeps (`rxode2AdjKeepCtl`).
+  `options(nlmixr2est.adjKeepLast = FALSE)` solves again: the same gradient with `liblsoda`, equal to the accuracy
+  of the solves with `dop853` and `ros4`.
 
 - Fits now give the doses a model gives itself (`bolus()`, `evid_()`, `infuse()`, `reset()`, ...); before, they
   were silently ignored (needs the matching rxode2, which gives the dosing lines).  A model that adds records which
@@ -191,6 +189,13 @@
   ran without the adjoint and gave no message.
 - With `adjointGrad = TRUE`, the covariance step (`covGrad`) now takes its predicted-mode gradient from the adjoint
   instead of re-solving the inner problem at every step (warfarin FOCEI covariance step 2.94 s to 0.91 s).
+- Fitting the last fitted model with a `dnorm()`, `t()` or `cauchy()` endpoint again reuses the models its
+  tables need instead of building them again.
+
+- A Laplace, `t()`, `cauchy()` or `dnorm()` fit with `adjointGrad = TRUE` no longer generates its inner
+  models a second time at the start of the fit, which also about halves the time of an `nlmixr2ObjGrad()`
+  call on such a fit.
+
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
@@ -500,6 +505,9 @@
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
 
+- `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
+  again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value
+  of the preceding doses, and the gradient could be wrong without a message.
 - A censored observation (`CENS = 1` or `-1`) of an `lnorm()`, `boxCox()`, `yeoJohnson()`, logit or probit endpoint no
   longer adds the log-Jacobian of the DV transformation to the FOCEi-family, importance sampling and nonparametric
   objectives: it contributes a probability, which is the same on both scales.  With a fixed transformation only the
@@ -507,10 +515,6 @@
 - The objective, AIC and BIC of an `est = "saem"` fit with censored data scored a censored observation as one measured
   at the limit and ignored `LIMIT`, for every residual error model.  They now use the censored likelihood (M2, M3 and
   M4), as FOCEi does.  The estimates are unchanged (#2577).
-
-- `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
-  again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value
-  of the preceding doses, and the gradient could be wrong without a message.
 
 - `nlm`, `nlminb`, `bobyqa`, `optim`, `trust` and the other likelihood optimizers of that family left the
   log-Jacobian of the DV transformation out of the likelihood for `lnorm()`, `boxCox()`, `yeoJohnson()`, `logitNorm()`

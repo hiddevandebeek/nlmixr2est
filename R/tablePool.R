@@ -110,6 +110,8 @@
   } else {
     pars <- as.matrix(pars)
   }
+  # the unified adjoint model spells the parameters THETA_i_ / ETA_i_ (as .tablePoolSetup() passes them)
+  pars <- .foceiParsForModel(model, pars)
   .idx <- function(x, from) {
     .i <- match(x, from)
     if (anyNA(.i)) {
