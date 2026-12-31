@@ -124,7 +124,8 @@ nmTest({
         "focei",
         foceiControl(print = 0, calcTables = FALSE, maxOuterIterations = 0, covMethod = "s", fast = .fast)
       )))
-      expect_identical(attr(.f$env$S0, "nScore"), 2L)
+      # fast = FALSE: the exact route rejects its S and leaves none
+      expect_identical(attr(.f$env$S0, "nScore"), if (.fast) 2L)
       expect_identical(.f$covMethod, "failed")
     }
   })
