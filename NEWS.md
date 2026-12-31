@@ -2,6 +2,10 @@
 
 ## Bug fixes
 
+- A residual-error parameter that the predictions, an ODE, `f()`, `alag()` or an initial value also read (e.g.
+  `cp <- central/v + 0.2*add.sd`, or a bias correction `exp(add.sd^2/2)`) had a wrong analytic gradient and analytic
+  covariance with `fast = TRUE` / `covType = "analytic"` (#2699).  It now has the derivative of a structural parameter.
+
 - `$etaBar`, the eta normality tests and the inter-occasion shrinkage counted an occasion that a subject does
   not have as a deviation of 0.  Only the occasions present in the data count now; `$iov` itself is unchanged
   (#2570).
