@@ -72,6 +72,13 @@
 
 - `setCov(fit, "analytic")` on a fit with `maxInnerIterations = 0` gives the covariance at the held ETAs, as
   `covMethod = "analytic"` of the fit does; it gave the one for re-optimized ETAs.
+
+## `foceiLikLoad()` and fits
+
+- Calling `foceiLikLoad()` or `foceiLikUnload()` while a fit is running (for example from an `outerOpt`
+  function) is an error; it crashed R.  A fit replaces a system loaded before it, so `foceiLikRun()` after a fit
+  now stops and asks for a reload; it crashed R or evaluated the fit's problem.
+
 ## New features
 
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
@@ -108,6 +115,7 @@
 - FOCEi reads each record's model outputs from rxode2's store of the solve instead of evaluating the model a
   second time, so a `linCmt()` objective evaluation is faster.  Results are unchanged.  Needs an rxode2 whose
   `rxLhsStoreSet()` keeps peer-model rows and transform values.
+- `covMethod = "analytic"` on a Laplace fit (and on a `dnorm()` endpoint) is declined with a message and the finite-difference covariance is used; with `fast = TRUE` it reported standard errors about ten times too small.
 
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
@@ -446,6 +454,27 @@
   flags 11, 12 and 13 (`SS = 3`) as the steady-state doses they are.  Before, an eta in
   `alag()` of a lagged `SS = 3` infusion written that way gave a silently wrong adjoint
   gradient.  The adjoint also counts an `SS = 3` constant infusion (`AMT = 0`) as a dose.
+- `fast = TRUE` with a dot in a state name (`d/dt(cen.tral)`): the analytic outer gradient and `covMethod = "analytic"`
+  are used, as with an underscore.  The fit fell back to a derivative-free outer search and to `covMethod = "r,s"`.
+
+- A state, variable or covariate called `e`, `E`, `I`, `Catalan`, `GoldenRatio` or `EulerGamma` (names rxode2 writes
+  otherwise for symengine) now gets the same gradient, Hessian and covariance as any other name.  The derivative by
+  such a name was taken as zero: a Laplace `fast = TRUE` fit and an `adjointGrad` fit were wrong or declined, and
+  `covMethod = "analytic"` could report other standard errors.
+
+- With an indefinite full information matrix (an omega on its bound), the standard errors of the thetas with
+  `covMethod = "analytic"` are those of `covMethod = "r"`, the inverse of the theta-only Hessian, not a block of the
+  indefinite matrix's inverse.
+
+- `covMethod = "analytic"`, and the analytic solves made one subject at a time, now use the fit's solve settings
+  (`rxControl(covsInterpolation =, method =, maxsteps =, addlKeepsCov =)` and the others).  With linear covariates the
+  standard error of a covariate slope could be twice too large, without a message (#2690).
+
+- `covMethod = "s"`: a subject that adds only to the random-effect parameters no longer counts for the thetas, and with
+  a prior (or a penalty) as many subjects as parameters are enough, since the scores then do not sum to zero.
+
+- A lagged calculated variable in a model with a variable called `tad` or `podo` stopped with
+  `SymEngine exception: Parse error`.
 
 - `nlm`, `nlminb`, `bobyqa`, `nls` and the other optimizers of that family, and `nlme`, dropped the records with a
   missing `DV` (or `EVID = 2`) together with their covariates.  The estimates were wrong, without a message, for ODE and
