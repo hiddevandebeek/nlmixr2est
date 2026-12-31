@@ -6293,15 +6293,15 @@ rxUiGet.foceiModel <- function(x, ...) {
     if (!is.null(.why)) {
       .foceiLlHess2Decline(x[[1]], .why)
     }
-    # and the reason the sweep Hessian declined
-    .d <- attr(.ret, "sweepDecline")
-    if (!is.null(.d)) {
-      .foceiHessianSweepSay(x[[1]], .d$why, .d$keep)
+    # and why the sweep Hessian is not used
+    .hs <- attr(.ret, "hsDecline")
+    if (!is.null(.hs)) {
+      do.call(.foceiHessianSweepSay, c(list(x[[1]]), .hs))
     }
     return(.ret)
   }
-  nlmixr2global$carryCapWarnings <- nlmixr2global$sweepDecline <- NULL
-  on.exit(nlmixr2global$carryCapWarnings <- nlmixr2global$sweepDecline <- NULL, add = TRUE)
+  nlmixr2global$carryCapWarnings <- nlmixr2global$hsDecline <- NULL
+  on.exit(nlmixr2global$carryCapWarnings <- nlmixr2global$hsDecline <- NULL, add = TRUE)
   .ui <- x[[1]]
   .why <- function() rxode2::rxGetControl(.ui, "declines", list())$innerHessian
   .why0 <- .why()
@@ -6316,7 +6316,7 @@ rxUiGet.foceiModel <- function(x, ...) {
     # (a reason given before the build comes from the data or an option, not from the model)
     attr(.ret, "hess2Why") <- .why()
   }
-  attr(.ret, "sweepDecline") <- nlmixr2global$sweepDecline
+  attr(.ret, "hsDecline") <- nlmixr2global$hsDecline
   .store <- .ret
   attr(.store, "nlmixr2estLazy") <- NULL
   .store[] <- lapply(.store, .foceiModelCacheDeflate)
