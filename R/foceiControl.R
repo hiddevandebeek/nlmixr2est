@@ -340,12 +340,15 @@
 #'     method that is installed (\code{covMethod = "r,s"} falls back to
 #'     \code{"r"}, \code{"|r|"} and so on) or the standard errors can change.  A model
 #'     with collinear parameters can get no standard errors at all, with a
-#'     message that names the parameters.  The stencil can be the better route
-#'     there: a Poisson Laplace fit gave standard errors of 0.18 / 0.23 / 0.04 with
-#'     the stencil and 5.3 / 5.3 / 1.05 with the exact gradient.  \code{covGrad = FALSE} gives the previous covariance.
+#'     message that names the parameters.  Small standard errors from the
+#'     stencil can mislead there: a Poisson Laplace fit whose \code{tcl}, \code{tv} and
+#'     \code{ts} cannot be told apart gave 0.18 / 0.23 / 0.04 with the stencil
+#'     and 5.3 / 5.3 / 1.05 with the exact gradient, and the large ones are the
+#'     right sign that the data do not determine them.
+#'     \code{covGrad = FALSE} gives the previous covariance.
 #'
 #' @param covExact \code{TRUE} (default; \code{options(nlmixr2est.covExact = FALSE)} changes
-#'     the default): a \code{fast = FALSE} fit whose covariance
+#'     the default): a \code{fast = FALSE} fit (FOCEi, FOCE, AGQ, Laplace and \code{ll()} models) whose covariance
 #'     would come from the finite-difference stencil (\code{covMethod} \code{"r,s"},
 #'     \code{"r"} or \code{"s"}, \code{covFull = TRUE}) gets its covariance from the
 #'     exact route instead: after the fit, the covariance is recomputed at the
@@ -358,7 +361,7 @@
 #'     the exact route does not cover (\code{covFull = FALSE}, an explicit
 #'     \code{covGrad = FALSE}, an \code{invWishart()} omega prior, \code{fo = TRUE}, a model the gradient model
 #'     declines such as a mixture, a \code{linCmt()} model with a steady-state infusion at least as long as its
-#'     interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58, or Laplace) keeps the
+#'     interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58) keeps the
 #'     stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
 #'     covariance of the fit itself.
 #'     \code{fit$env$covExactNote} holds the reason when the exact route did not serve.
