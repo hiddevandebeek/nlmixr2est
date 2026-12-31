@@ -8,7 +8,7 @@ nmTest({
     expect_error(foceiControl(outerShare = NA))
   })
 
-  test_that("the outer model is shared unless the control or a reverse route says otherwise", {
+  test_that("the outer model is shared unless the control says otherwise", {
     .mod <- function() {
       ini({
         tke <- 0.5
@@ -27,11 +27,10 @@ nmTest({
       .u
     }
     .can <- "share" %in% names(formals(rxode2::.rxSens))
-    withr::local_options(list(nlmixr2est.outerHessianSweep = NULL))
     expect_identical(.foceiOuterShare(.ui()), .can)
     expect_false(.foceiOuterShare(.ui(outerShare = FALSE)))
-    # the adjoint and sweep companions lose the shared definitions (#2217)
-    expect_false(.foceiOuterShare(.ui(adjointGrad = TRUE)))
+    # the reverse sweeps keep the shared definitions they read, so adjointGrad does not switch sharing off
+    expect_identical(.foceiOuterShare(.ui(adjointGrad = TRUE)), .can)
     # other methods' models stay as they are
     .saem <- .ui()
     assign("control", saemControl(), envir = .saem)
@@ -41,8 +40,6 @@ nmTest({
       rxUiGet.foceiModelDigest(list(.ui())),
       rxUiGet.foceiModelDigest(list(.ui(outerShare = FALSE)))
     ))
-    withr::local_options(list(nlmixr2est.outerHessianSweep = TRUE))
-    expect_false(.foceiOuterShare(.ui()))
   })
 
   test_that("a linCmt() model keeps the rxOptExpr() text, which shares the linCmtB() reads", {
@@ -89,6 +86,8 @@ nmTest({
     }
     expect_identical(.nlmixr2estModelPi("a=(pi==b)"), "a=(M_PI==b)")
     skip_on_cran()
+    # sharing is the subject: a fit the sweep serves writes the unshared text
+    withr::local_options(list(nlmixr2est.outerHessianSweep = FALSE))
     skip_if_not("share" %in% names(formals(rxode2::.rxSens)))
     .d <- data.frame(
       ID = rep(1:3, each = 5),
@@ -214,6 +213,8 @@ nmTest({
 
   test_that("shared outer model text gives the unshared FOCEI gradient (variance, sigma, covariate lines)", {
     skip_on_cran()
+    # sharing is the subject: a fit the sweep serves writes the unshared text
+    withr::local_options(list(nlmixr2est.outerHessianSweep = FALSE))
     skip_if_not_installed("nlmixr2data")
     skip_if_not("share" %in% names(formals(rxode2::.rxSens)))
     .mod <- function() {
