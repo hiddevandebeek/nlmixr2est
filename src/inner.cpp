@@ -17143,17 +17143,21 @@ static double foceiCovClip(double x, unsigned int k) {
   return x;
 }
 
+// no whole number of steps of 1 (or 25): the golden ratio, less 1
+static const double covOffReach = 0.6180339887498949;
+
 // Is the objective the same at both ends of the direction a, or of the difference a - b?  (Both ends: a prior can give
 // the same value at theta and at one point on the other side of its mean.)  Seen so, the step is taken 25 times as far:
 // nothing moves along a direction that moves nothing, while a weakly informed one (a large standard error on the scale
-// of the step, a wide prior, an estimate in the flat tail of a transform) grows with the square of the distance.  The
-// limit is far above the round-off of the solves (5e-6 at sigdig = 2, 2e-7 at the default).  A probe that moves no
-// theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat direction.  clip keeps the
-// far probe inside the bounds (not for a direction, which clipping would leave).
+// of the step, a wide prior, an estimate in the flat tail of a transform) grows with the square of the distance.  Last
+// comes a step that is no whole number of either: a periodic parameter has the centre's objective a whole period away,
+// on both sides.  The limit is far above the round-off of the solves (5e-6 at sigdig = 2, 2e-7 at the default).  A
+// probe that moves no theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat
+// direction.  clip keeps the far probe inside the bounds (not for a direction, which clipping would leave).
 static bool foceiCovFlat(List a, const List *b, const arma::vec &theta, const std::vector<int> &at, double f0,
                          std::set<int> &moved, bool clip = false) {
   std::set<int> m;
-  for (int reach : {1, 25}) {
+  for (double reach : {1.0, 25.0, covOffReach}) {
     for (int way = 0; way < 2; ++way) { // up, down
       arma::vec th = theta;
       auto step = [&](List to) {
