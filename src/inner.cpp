@@ -3787,6 +3787,11 @@ static void foceiRestoreAfterFd(rx_solving_options_ind *ind, rx_solving_options 
   iniSubjectE(rxId, 1, ind, op, rx, predSolve ? dModel.update_inis : rxInner.update_inis);
 }
 
+// did likInner0() take a variance of 0 as 1 since the last reset?
+static std::atomic<bool> _zeroVarSeen{false};
+void impZeroVarReset() { _zeroVarSeen.store(false, std::memory_order_relaxed); }
+bool impZeroVarSeen() { return _zeroVarSeen.load(std::memory_order_relaxed); }
+
 double likInner0(double *eta, int id) {
   rx = getRxSolve_();
   rx_solving_options_ind *ind = getSolvingOptionsInd(rx, getRxId(id));
@@ -4267,6 +4272,7 @@ double likInner0(double *eta, int id) {
             // ~+16 cliff in the objective where a prediction crossed it (#1132).
             // An exact zero (structural-zero prediction) keeps the legacy r=1.
             if (r <= 0.0) {
+              _zeroVarSeen.store(true, std::memory_order_relaxed);
               r = 1.0;
             } else if (r < foceiRFloor) {
               r = foceiRFloor;

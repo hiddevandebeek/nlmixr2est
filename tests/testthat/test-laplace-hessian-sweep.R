@@ -542,7 +542,7 @@ nmTest({
     }
     .d <- .d[!(.d$EVID == 0 & .d$TIME == 0), ]
     .d$LIMIT[!is.na(.d$LIMIT)] <- 0.01
-    .ln <- .lapSweepProbe(.err("cp ~ lnorm(add.sd)"), .d, adj = TRUE)
+    .ln <- .lapSweepProbe(.err("cp ~ lnorm(add.sd)"), .d, adj = TRUE, step = 3e-3)
     expect_true(is.matrix(.ln$h) && all(is.finite(.ln$h)))
     expect_lt(.rel(.ln$h, .ln$fd), 2e-5)
     .t <- .lapSweepProbe(.err("cp ~ add(add.sd) + dt(5)"), .d, ref = "none")
