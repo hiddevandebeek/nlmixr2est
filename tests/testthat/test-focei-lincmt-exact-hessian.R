@@ -95,8 +95,8 @@ nmTest({
     # the converged fit
     expect_equal(fL$objf, fO$objf, tolerance = 1e-3)
     expect_equal(unname(fL$theta), unname(fO$theta), tolerance = 1e-2)
-    # a lag: the finite-difference fallback, reported, at its own accuracy
-    expect_true(any(grepl("exact eta Hessian not finite", fLlag$runInfo, fixed = TRUE)))
+    # a lag: the exact Hessian (rxode2lincmt with second-order reads for a lag) or, with an older
+    # rxode2lincmt, the reported finite-difference fallback; either way the objective matches
     expect_lt(abs(fLlag$objf - fOlag$objf), 0.01)
     # the exact Hessian is the objective's Hessian: the objective matches the
     # finite-difference one (fast = FALSE) at its accuracy.  linCmt() and the ODE
@@ -220,7 +220,153 @@ nmTest({
     )
     fL <- suppressMessages(suppressWarnings(nlmixr2(.fLin, d, "focei", .ctl)))
     fO <- suppressMessages(suppressWarnings(nlmixr2(.fOde, d, "focei", .ctl)))
-    expect_false(fL$control$fast)
+    # kept as linCmt() it has no analytic gradient; solved as ODEs (.linCmtDoseNoOuter()) it has
+    expect_equal(isTRUE(fL$control$fast), rxode2::.rxLinNcmt(fL$ui)[["numLin"]] == 0)
     expect_lt(abs(fL$objf - fO$objf), 0.01)
   })
+
+  test_that("laplace, fast = TRUE: an eta on the lag of a linCmt() dose gives the objective of the ODE model", {
+    skip_on_cran()
+    .mod <- function(solved) {
+      eval(str2lang(paste0(
+        "function() {
+          ini({
+            tka <- log(1.2); tcl <- log(2); tv <- log(20); tlag <- log(0.4); add.sd <- 0.5
+            eta.cl ~ 0.09; eta.v ~ 0.04; eta.lag ~ 0.05
+          })
+          model({
+            ka <- exp(tka); cl <- exp(tcl + eta.cl); v <- exp(tv + eta.v)",
+        if (solved) {
+          "
+            cp <- linCmt()"
+        } else {
+          "
+            d/dt(depot) <- -ka * depot
+            d/dt(central) <- ka * depot - cl / v * central
+            cp <- central / v"
+        },
+        "
+            alag(depot) <- exp(tlag + eta.lag)
+            cp ~ add(add.sd)
+          })
+        }"
+      )))
+    }
+    .ode <- .mod(FALSE)
+    .lin <- rxode2::rxode2(.mod(TRUE))
+    expect_equal(.foceiLinCmtNoSecondOrder(.lin), !.foceiLinCmtHasLagChain())
+    d <- .exactHessData()
+    .obj <- function(m) {
+      suppressMessages(suppressWarnings(nlmixr2(
+        m,
+        d,
+        "laplace",
+        laplaceControl(
+          fast = TRUE,
+          print = 0L,
+          covMethod = "",
+          calcTables = FALSE,
+          maxOuterIterations = 0L,
+          rxControl = rxode2::rxControl(cores = 1L, atol = 1e-10, rtol = 1e-10)
+        )
+      )))$objf
+    }
+    expect_equal(.obj(.lin), .obj(.ode), tolerance = 1e-3)
+  })
+})
+
+test_that("laplace, fast = TRUE, steady-state doses and a changing covariate: the ODE model's objective", {
+  skip_on_cran()
+  skip_if_not(.rxFoceiLinCmtCarryCapable())
+  # the second-order inner model reads the prediction again after the carry's
+  # calls, within one solver step
+  mod <- function(lin) {
+    .carrySsMod(
+      lin,
+      "tcl <- -0.1; tv <- 2.3; eta.cl ~ 0.1; eta.v ~ 0.08; add.sd <- 0.7",
+      "cl <- exp(tcl + eta.cl + 0.75 * log(wt / 70)); v <- exp(tv + eta.v + 0.9 * log(wt / 70))"
+    )
+  }
+  tobs <- c(1, 3, 5, 7.3, 9, 13, 16, 24)
+  dat <- function(ss, classic) {
+    .carrySsDat(
+      4,
+      data.frame(time = c(0, 6), amt = c(60, 100), ii = c(0, 12), ss = c(0, ss)),
+      tobs,
+      function(i) 8 * exp(-0.08 * tobs) * (1 + 0.05 * i),
+      function(i, time) (60 + 3 * i) * (1 + 0.02 * time),
+      classic
+    )
+  }
+  fit <- function(lin, d) {
+    .carrySsFit(
+      mod(lin),
+      d,
+      "laplace",
+      fast = TRUE,
+      outerOpt = "nlminb",
+      sigdig = 8,
+      maxInnerIterations = 500L,
+      rx = list(maxSS = 5000L)
+    )
+  }
+  for (ss in 1:2) {
+    d <- dat(ss, FALSE)
+    if (!.rxFoceiLinCmtCarrySsServed(d)) {
+      next
+    }
+    o <- fit(FALSE, d)
+    for (classic in c(FALSE, TRUE)) {
+      f <- fit(TRUE, dat(ss, classic))
+      lab <- paste("ss", ss, "classic", classic)
+      expect_equal(f$objective, o$objective, tolerance = 1e-6, label = lab)
+      expect_equal(.foceiGradDirect(f), .foceiGradDirect(o), tolerance = 1e-4, label = lab)
+    }
+  }
+  expect_true(TRUE)
+})
+
+test_that("an eta in f() with an ss = 2 dose: focei and laplace fit as the ODE model", {
+  skip_on_cran()
+  tobs <- c(1, 3, 5, 7.3, 9, 13, 16, 24)
+  dat <- function(ss, classic = FALSE) {
+    .carrySsDat(
+      3,
+      data.frame(time = c(0, 6), amt = c(60, 100), ii = c(0, 12), ss = c(0, ss)),
+      tobs,
+      function(i) 8 * exp(-0.08 * tobs) * (1 + 0.05 * i),
+      function(i, time) 70,
+      classic
+    )
+  }
+  d <- dat(2)
+  fit <- function(lin, data, est, fast = FALSE) {
+    mod <- .carrySsMod(
+      lin,
+      "tcl <- -0.1; tv <- 2.3; tf <- -0.2; eta.cl ~ 0.1; eta.f ~ 0.06; add.sd <- 0.7",
+      "cl <- exp(tcl + eta.cl); v <- exp(tv)",
+      mod = "f(central) <- exp(tf + eta.f)"
+    )
+    .carrySsFit(mod, data, est, fast = fast, sigdig = 6, tol = 1e-10, rx = list(maxSS = 5000L))
+  }
+  cases <- list(
+    list("focei", d, FALSE),
+    list("laplace", d, FALSE),
+    list("laplace", d, TRUE),
+    list("laplace", dat(2, classic = TRUE), FALSE)
+  )
+  for (case in cases) {
+    # solved as ODEs, or by an rxode2lincmt that has the sensitivity
+    f <- fit(TRUE, case[[2]], case[[1]], case[[3]])
+    o <- fit(FALSE, d, case[[1]], case[[3]])
+    expect_equal(f$objective, o$objective, tolerance = 1e-6)
+    expect_equal(as.matrix(f$eta[, -1]), as.matrix(o$eta[, -1]), tolerance = 1e-4)
+  }
+  # a replacing steady state is served
+  d <- dat(1)
+  expect_equal(
+    fit(TRUE, d, "laplace")$objective,
+    fit(FALSE, d, "laplace")$objective,
+    tolerance = 1e-4
+  )
 })
