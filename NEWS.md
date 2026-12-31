@@ -2,6 +2,10 @@
 
 ## Bug fixes
 
+- `$etaBar`, the eta normality tests and the inter-occasion shrinkage counted an occasion that a subject does
+  not have as a deviation of 0.  Only the occasions present in the data count now; `$iov` itself is unchanged
+  (#2570).
+
 - The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
   fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
   There the sweep Hessian and the predicted modes are used as well, and a
@@ -9,6 +13,11 @@
   itself (a small one had standard errors that were too small).
 - A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
   outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
+
+- A `saem` fit with inter-occasion variability no longer computes the `-2LL` while it is built (`logLik = FALSE`, the
+  default): correcting the parameter count read `logLik`, which ran the quadrature over every per-occasion eta (with 7
+  occasions 19683 nodes, several minutes).  It is computed when first asked for, with the same value.
+
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
@@ -245,6 +254,7 @@
     - models with `lag()` of a variable, `ar()`, `delay()`, `matExp()` or mixtures
     - a fit that sets an option of the finite-difference Hessian (`hessianMethod`, `optimHessType`,
       `hessEtaStepMin`, `shi21maxInner`)
+
 - The exact outer Hessian of FOCEi is assembled with less work: each second derivative of the determinant
   matrix is formed once instead of up to four times, and its traces need no matrix products.  With 7 etas
   this part of a Hessian call takes about a third of the instructions it took before.
@@ -550,6 +560,10 @@
   covariates FOCEi and `rxSolve()` read.
 - `augPred()` of a model with `mtime()` no longer stops with "'amt' value NA for dose event".
 
+- A fit of a model with `splitBolus()` now solves a steady-state dose into every target.  The estimation
+  models did not declare the split, so the steady-state record of one target wiped the other (predictions
+  of 0 where `rxSolve()` gives 190), and doses pushed by `evid_()` were not split.  It needs an rxode2 that
+  does not split a translated table with many doses at one time a second time.
 - `focei` family: when a subject cannot be solved (for example `maxsteps`), the objective takes the
   `badSolveObjfAdj` constant for it, and when only its inner problem fails it is evaluated at eta = 0.
   `$runInfo` now names those subjects; before, a penalized subject was silent unless every subject failed.
