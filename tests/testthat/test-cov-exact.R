@@ -62,7 +62,7 @@ test_that("a default fast = FALSE FOCEi fit takes its covariance from the exact 
   expect_match(f3$env$covExactNote, "covFull")
 })
 
-test_that("covExact: Laplace says it keeps the stencil, and a declined exact route falls back to it", {
+test_that("covExact: Laplace takes the exact route, and a declined exact route falls back to the stencil", {
   skip_on_cran()
   skip_if_not_installed("nlmixr2data")
   one.cmt <- function() {
@@ -86,18 +86,25 @@ test_that("covExact: Laplace says it keeps the stencil, and a declined exact rou
     })
   }
   rx <- rxode2::rxControl(cores = 1L)
-  expect_message(
-    fl <- suppressWarnings(nlmixr2(
+  .laplace <- function(...) {
+    suppressMessages(suppressWarnings(nlmixr2(
       one.cmt,
       nlmixr2data::theo_sd,
       "laplace",
-      laplaceControl(print = 0L, rxControl = rx)
-    )),
-    "covExact: using the finite-difference covariance, Laplace"
-  )
-  expect_false(isTRUE(fl$env$covRGrad))
-  expect_true(is.matrix(fl$cov))
-  expect_false(isTRUE(fl$env$covExactDeferred))
+      laplaceControl(print = 0L, rxControl = rx, ...)
+    )))
+  }
+  fl <- .laplace()
+  expect_true(isTRUE(fl$env$covRGrad))
+  expect_true(isTRUE(fl$env$covExactDeferred))
+  expect_null(fl$env$covExactNote)
+  # covExact = FALSE keeps the stencil, and the fit itself does not move
+  ff <- .laplace(covExact = FALSE)
+  expect_false(isTRUE(ff$env$covRGrad))
+  expect_identical(ff$objective, fl$objective)
+  expect_identical(ff$theta, fl$theta)
+  expect_identical(ff$omega, fl$omega)
+  expect_identical(ff$eta, fl$eta)
   # a decline of the exact recompute: the stencil is computed afterwards, with the reason said once
   .orig <- nlmixr2est:::.foceiRecomputeCov
   testthat::local_mocked_bindings(
@@ -467,11 +474,15 @@ test_that("setCov() on an AGQ or Laplace exact-default fit takes that fit's cova
   expect_identical(.seen$control$rxControl$cores, 1L)
 })
 
-test_that("covExact: the Laplace decline names no route that this build does not have", {
-  expect_identical(
-    .foceiExactCovControlSkip("laplace", laplaceControl()),
-    "Laplace has no exact route in this build"
-  )
+test_that("covExact: Laplace takes the exact route and its in-fit step is left out", {
+  expect_null(.foceiExactCovControlSkip("laplace", laplaceControl()))
+  .ctl <- foceiControl()
+  local({
+    .old <- .covExactBusy$postFit
+    .covExactBusy$postFit <- TRUE
+    on.exit(.covExactBusy$postFit <- .old)
+    expect_equal(.foceiExactCovDefer(.ctl, "laplaceControl")$covMethod, 0L)
+  })
 })
 
 test_that("a direct nlmixr2Est() call keeps its in-fit covariance step", {
