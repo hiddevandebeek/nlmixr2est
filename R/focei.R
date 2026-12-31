@@ -5272,8 +5272,8 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
 #' @return `foceiModelList`
 #' @noRd
 .innerInternal <- function(ui, s, skip = character(), plainOuter = NULL) {
-  ## Interpolation is carried into the generated models, splitBolus() is not:
-  ## these models solve the pre-split $dataSav (see .foceiPreProcessData()).
+  ## Interpolation is carried into the generated models here; splitBolus() is
+  ## added when they are compiled (.nlmixr2estSplitBolus()).
   .foceiRxPrologue(ui, s)
   if (exists("..maxTheta", s)) {
     .eventTheta <- rep(0L, s$..maxTheta)
@@ -7635,8 +7635,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   }
   ## The normModel carries splitBolus(), so the etTrans() below splits the doses
   ## once here and $dataSav holds the split events for every estimation method.
-  ## That is why no generated model re-emits splitBolus() -- a generated model
-  ## that declares it splits the already-split doses a second time.
+  ## The compiled models declare it too (.nlmixr2estSplitBolus()) for the solve;
+  ## rxode2 does not split a translated table a second time.
   .norm <- if (.foceiDataUsesMvL(ui)) ui$mvL$model["normModel"] else ui$mv0$model["normModel"]
   list(
     data = data,
@@ -8129,6 +8129,47 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   }
 }
 
+#' Warn about subjects whose solve failed at the final estimates
+#'
+#' `penalSubj` have no likelihood after the retries, and the objective has the
+#' `badSolveObjfAdj` constant in their place.  The inner search of `etaFailSubj`
+#' failed, so they are evaluated at eta = 0.  The warnings go to `$runInfo`.
+#'
+#' @param .ret focei environment; both hold 1-based subject numbers
+#' @param .idLvl subject ids of the fit's data
+#' @return nothing
+#' @noRd
+.foceiSayFailedSubj <- function(.ret, .idLvl) {
+  .say <- function(var, before, after) {
+    if (!exists(var, envir = .ret, inherits = FALSE)) {
+      return(invisible())
+    }
+    .bad <- get(var, envir = .ret)
+    if (length(.bad) == 0L) {
+      return(invisible())
+    }
+    .id <- if (length(.idLvl) >= max(.bad)) .idLvl[.bad] else .bad
+    if (length(.id) > 10L) {
+      .id <- c(.id[1:10], "...")
+    }
+    warning(
+      before,
+      length(.bad),
+      " subject(s) at the final estimates (ID ",
+      paste(.id, collapse = ", "),
+      "); ",
+      after,
+      call. = FALSE
+    )
+  }
+  .say(
+    "penalSubj",
+    "could not solve ",
+    "the objective has a constant penalty for them instead of their likelihood"
+  )
+  .say("etaFailSubj", "the inner problem failed for ", "their etas are 0 and the objective is evaluated there")
+}
+
 #' Is this error the freezeFlatTheta restart signal?
 #'
 #' @param e condition
@@ -8171,6 +8212,15 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .ret$ui <- .ui
   }
   .nm <- .ret$thetaNames[.flat]
+  # The analytic gradient set-up maps the optimizer's parameters onto the model's rows:
+  # drop the frozen ones.  The rows stay those of the model built before the freeze.
+  .gp <- get0(".foceiGradPooledSetup", envir = .ret, inherits = FALSE)
+  if (!is.null(.gp)) {
+    .keep <- !(.gp$parNames %in% .nm)
+    .gp$gMap <- .gp$gMap[.keep]
+    .gp$parNames <- .gp$parNames[.keep]
+    assign(".foceiGradPooledSetup", .gp, envir = .ret)
+  }
   .ret$frozenTheta <- c(.ret$frozenTheta, .nm)
   for (.n in .nm) {
     warning(paste0("'", .n, "' has a flat gradient; fixed at its initial value"), call. = FALSE)
@@ -8962,11 +9012,16 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .ssNoGrad <- .ss && !.rxFoceiLinCmtCarrySsCapable()
     rxode2::rxAssignControlValue(ui, "foceiLinCmtSsNoGrad", .ssNoGrad)
     rxode2::rxAssignControlValue(ui, "foceiLinCmtSs", .ss)
+    # A carry that an earlier call with this control switched off for its data (setCov(), a refit
+    # with fit$foceiControl) is decided again from the data: that "none" is not the user's.
+    if (!is.null(rxode2::rxGetControl(ui, "foceiLinCmtFdEta", NULL))) {
+      rxode2::rxAssignControlValue(ui, "linCmtSensCarry", "auto")
+    }
     rxode2::rxAssignControlValue(ui, "foceiLinCmtFdEta", NULL)
     .noF <- if (.ss) .rxFoceiLinCmtNoFSs2(ui, env$data)
     if (!is.null(.noF)) {
       # said again where the fit stops (every subject failed)
-      warning(.noF, ": linCmt() carry gradient off for this fit", call. = FALSE)
+      warning(.noF, call. = FALSE)
     }
     if (!identical(rxode2::rxGetControl(ui, "linCmtSensCarry", "auto"), "auto")) {
       return(invisible(NULL))
@@ -9011,7 +9066,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .ssBad <- .ssBad && !all(.rxFoceiLinCmtCarryConstPairs(.pairs, .const))
     # an approximate carry is kept where the fit stops without one
     .ssKeep <- .ssBad && .rxFoceiCarryLagSs2(.pairs, .rd, .const)
-    .ssWhy <- "steady-state rows need a newer rxode2 or rxode2lincmt, so the objective is approximate"
+    .ssWhy <- "steady state needs newer rxode2/rxode2lincmt: objective is approximate"
     .why <- if (.bad) {
       "evid=2 rows"
     } else if (.ssBad && !.ssKeep) {
@@ -9026,7 +9081,9 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
       if (.bad || .ssBad) {
         rxode2::rxAssignControlValue(ui, "foceiLinCmtFdEta", unique(as.integer(gsub("[^0-9]", "", .pairs$eta))))
       }
-      warning(.why, ": linCmt() carry gradient off for this fit", call. = FALSE)
+      # (the steady-state reason says what it costs, and stays one line of $runInfo)
+      .off <- if (!identical(.why, .ssWhy)) ": linCmt() carry gradient off for this fit"
+      warning(.why, .off, call. = FALSE)
     } else if (.ssKeep) {
       warning(.ssWhy, call. = FALSE)
     }
@@ -9277,6 +9334,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .nlmixr2FitUpdateParams(.ret)
     .ret$IDlabel <- rxode2::.getLastIdLvl()
     .idLvl <- if (exists("idLvl", envir = .ret)) .ret$idLvl else character(0)
+    .foceiSayFailedSubj(.ret, .idLvl)
     if (exists("tolFactor", envir = .ret)) {
       .tf <- .ret$tolFactor
       if (length(.tf) == length(.idLvl)) {
