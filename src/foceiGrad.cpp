@@ -1517,7 +1517,7 @@ void foceiHessianSweepSeedsFocePlus(const arma::mat& a, const arma::cube& A, con
   foceiSeedsImpl(a, A, &aR, censv, limv, fv, yv, Rv, Oi, neta, gam, del, alpha);
 }
 
-//' The partials of -logLik of an M2 or M3 row up to order 4 (for testing)
+//' The partials of -logLik of an M2 or M3 row up to order 4, the fourth of an M4 row (for testing)
 //'
 //' @param cens,dv,lim the row's CENS, DV and LIMIT (NA for M3)
 //' @param f,r prediction and variance
@@ -1527,6 +1527,11 @@ void foceiHessianSweepSeedsFocePlus(const arma::mat& a, const arma::cube& A, con
 Rcpp::NumericVector censTailPartials_(double cens, double dv, double lim, double f, double r) {
   Rcpp::NumericVector out(censPartN(4));
   censTailPartials(cens, dv, lim, f, r, 4, out.begin());
+  // (an M4 row has its own fourth order, the only order this returns for it)
+  if (cens != 0.0 && R_FINITE(lim)) {
+    out.fill(NA_REAL);
+    censNormalPartials4(cens, dv, lim, f, r, out.begin() + 9);
+  }
   return out;
 }
 
