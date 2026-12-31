@@ -6027,7 +6027,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 42: the default Laplace finite-difference Hessian and the linCmt() dose directions key the bundle.
   ## Version 43: an adjoint model is kept only for checked dosing modifiers, and the bundle gained stateLag and fdWhy.
   ## Version 44: dropZeroSens defaults to TRUE for every route.
-  .cacheFormat <- 44L
+  ## Version 45: extended mu-referencing expands inside exponents: more thetas reuse an eta's sensitivity states.
+  .cacheFormat <- 45L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
