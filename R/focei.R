@@ -7639,6 +7639,22 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
 }
 
 
+#' Leave out censoring columns that censor no row
+#'
+#' `rxode2` flags the data as censored when a `CENS` or `LIMIT` column is there, whatever
+#' it holds, and routes without censored derivatives then decline.
+#' @param data event table as a data frame
+#' @param covs model covariates, which stay
+#' @return `data`, without `CENS` and `LIMIT` when no `CENS` is non-zero and no `LIMIT` is finite
+#' @noRd
+.foceiDropIdleCens <- function(data, covs) {
+  .num <- function(n) suppressWarnings(as.numeric(as.character(data[[n]])))
+  if (any(.num("CENS") != 0, na.rm = TRUE) || any(is.finite(.num("LIMIT")))) {
+    return(data)
+  }
+  data[setdiff(names(data), setdiff(c("CENS", "LIMIT"), covs))]
+}
+
 #' This function process the data for use in focei
 #'
 #' The $origData is the data that is fed into the focei before modification
@@ -7713,7 +7729,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   .lst <- attr(class(.et), ".rxode2.lst")
   .keepL <- .lst$keepL[[1]]
   .idLvl <- .lst$idLvl
-  .dat <- cbind(as.data.frame(.et), .keepL)
+  .dat <- cbind(.foceiDropIdleCens(as.data.frame(.et), .covNames), .keepL)
   # the linCmt() carry's hidden copies of its midpoint covariates
   .dat <- .rxFoceiLinCmtCarryAliasData(.dat, .rxFoceiLinCmtCarryMidCovs(ui))
   # Drop subjects without an EVID==0 observation; re-inserted later in
