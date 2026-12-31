@@ -663,7 +663,7 @@
   if (!any(.mod) || !any(.reset)) {
     return(FALSE)
   }
-  .id <- if ("ID" %in% names(rd)) as.character(rd[["ID"]]) else character(length(evid))
+  .id <- if ("ID" %in% names(rd)) as.character(rd[["ID"]]) else rep("1", length(evid))
   .time <- if ("TIME" %in% names(rd)) suppressWarnings(as.numeric(rd[["TIME"]])) else numeric(0)
   if (length(.time) != length(evid) || anyNA(.time[.mod | .reset])) {
     return(TRUE) # clock times: the order is not known here
