@@ -406,12 +406,18 @@
     },
     trustHessian = function(x) {
       # main's analytic Hessian needs the full forward grid, unless the sweep Hessian serves the fit
-      if (identical(rxode2::rxGetControl(x$ui, "outerTrustHessian", "auto")[1L], "analytic")) {
+      .trust <- identical(rxode2::rxGetControl(x$ui, "outerTrustHessian", "auto")[1L], "analytic")
+      # (control$hessian of a registered optimizer is the same Hessian)
+      if (.trust || .foceiOuterOptUserHessian(rxode2::rxGetControl(x$ui, "outerOptTxt", ""))) {
         .p <- .foceiHessianSweepPlan(x$ui)
         # (the data's facts are read after this table: their refusal is checked when the model is built)
         .ok <- is.null(.p$why) || identical(.p$why, "the data could not be read")
         if (!(.foceiHessianSweepOpt(x$ui) && .p$ask && .ok)) {
-          "outerTrustHessian = \"analytic\" is not covered"
+          if (.trust) {
+            "outerTrustHessian = \"analytic\" is not covered"
+          } else {
+            "an outer optimizer registered with hessian = TRUE is not covered"
+          }
         }
       }
     },
@@ -799,12 +805,13 @@
 #' @return `modTxt` with each mtime variable replaced by its parenthesized value
 #' @noRd
 .foceiAdjointMtimeInline <- function(modTxt, mtime) {
-  .re <- "^\\s*mtime\\(\\s*([A-Za-z._][A-Za-z0-9._]*)\\s*\\)\\s*[~=]\\s*(.*?);?\\s*$"
+  # (a time switch that reads no theta or eta is a plain `rx_tsw_<k>_` assignment among the mtime() lines)
+  .re <- "^\\s*(?:mtime\\(\\s*([A-Za-z._][A-Za-z0-9._]*)\\s*\\)|(rx_tsw_[0-9]+_))\\s*[~=]\\s*(.*?);?\\s*$"
   for (.l in rev(grep(.re, .foceiUnbracket(mtime), value = TRUE, perl = TRUE))) {
-    .v <- gsub(".", "\\.", sub(.re, "\\1", .l, perl = TRUE), fixed = TRUE)
+    .v <- gsub(".", "\\.", sub(.re, "\\1\\2", .l, perl = TRUE), fixed = TRUE)
     modTxt <- gsub(
       paste0("(?<![A-Za-z0-9_.])", .v, "(?![A-Za-z0-9_.])"),
-      paste0("(", sub(.re, "\\2", .l, perl = TRUE), ")"),
+      paste0("(", sub(.re, "\\3", .l, perl = TRUE), ")"),
       modTxt,
       perl = TRUE
     )
@@ -988,7 +995,10 @@
     .n <- .ren[.sens(.j, .k)]
     if (is.na(.n) || !.n %in% .base) NA_character_ else unname(.n)
   }
-  .jump <- .foceiAdjointDoseJumps(c(.lines[.isOde][.base %in% st], dose), dose, mfDirs, .tan, split$facts)
+  # (the jumps differentiate the right-hand sides, so those are read with their shared definitions written in: a state
+  # inside a definition would count as not read and get no jump)
+  .odeB <- .foceiShareInline(.lines, .lines[.isOde][.base %in% st])
+  .jump <- .foceiAdjointDoseJumps(c(.odeB, dose), dose, mfDirs, .tan, split$facts)
   if (is.character(.jump)) {
     return(.jump)
   }

@@ -888,6 +888,8 @@
     return(list(
       what = .what,
       why = .fit2$env$covExactWhy,
+      # what a step leaves when its matrices are rejected
+      extras = mget(c("R.0", "R.pd", "S0", "S.pd", .covRouteFields), envir = .fit2$env, ifnotfound = list(NULL)),
       covTried = if (is.data.frame(.fit2$env$covTried)) .fit2$env$covTried,
       covWarn = unique(.log$w)
     ))
@@ -1308,6 +1310,10 @@
     # a combination of thetas moves nothing: no covariance by any route, and the warning names them
     return(invisible(FALSE))
   }
+  if (.foceiExactCovRejected(.r)) {
+    # computed and not usable: differences of the objective would only repeat it
+    return(invisible(.foceiExactCovFailed(.env, .r)))
+  }
   if (is.null(.r$cov) || !isTRUE(.r$extras$covRGrad)) {
     .tried <- unique(.r$covTried$outcome[.r$covTried$outcome != "used"])
     .tried <- if (length(.tried) > 0L) paste(.tried, collapse = "; ")
@@ -1323,8 +1329,10 @@
     .foceiExactCovSay(.env, .why)
     return(invisible(.foceiExactCovStencil(fit, est, .env, .control)))
   }
-  .foceiExactCovRecord(.env, .r)
-  .covInstall(.env, .r$cov, .r$covMethod, what = .r$what, extras = .r$extras, refresh = "none")
+  .said <- .foceiExactCovRecord(.env, .r)
+  # (a fallback the recompute named is not said a second time)
+  .warn <- !any(grepl(paste0("installed \"", .r$covMethod, "\""), .said, fixed = TRUE))
+  .covInstall(.env, .r$cov, .r$covMethod, what = .r$what, warn = .warn, extras = .r$extras, refresh = "none")
 }
 
 #' Add the post-fit covariance step to the fit's `covariance` time
@@ -1391,7 +1399,7 @@
   if (!is.null(r$sweepDecline)) {
     .foceiCovSweepDecline(env, r$sweepDecline, r$extras$covRSource)
   }
-  invisible()
+  invisible(.w)
 }
 
 #' Give the covariance back to the requested slot on the fit's stored controls
@@ -1433,13 +1441,35 @@
   .ctl <- control
   .ctl$covExact <- FALSE
   .r <- tryCatch(.foceiRecomputeCov(fit, est, .ctl), error = function(e) list(error = conditionMessage(e)))
-  .foceiExactCovRecord(env, .r)
   if (is.null(.r$cov)) {
-    env$covMethod <- "failed"
-    .covWarn(paste(c("covariance step failed", .r$error), collapse = ": "))
-    return(FALSE)
+    return(.foceiExactCovFailed(env, .r))
   }
+  .foceiExactCovRecord(env, .r)
   .covInstall(env, .r$cov, .r$covMethod, what = .r$what, extras = .r$extras, refresh = "none")
+}
+
+#' Did a recompute form its matrices and reject them (rather than not serve)?
+#' @param r `.foceiRecomputeCov()`'s list
+#' @return single logical
+#' @noRd
+.foceiExactCovRejected <- function(r) {
+  is.null(r$cov) && is.null(r$error) && is.null(r$why) && !(is.null(r$extras$R.0) && is.null(r$extras$S0))
+}
+
+#' Leave a fit as an in-fit covariance step without a usable matrix does
+#' @param env fit environment
+#' @param r `.foceiRecomputeCov()`'s list
+#' @return `FALSE`
+#' @noRd
+.foceiExactCovFailed <- function(env, r) {
+  .said <- as.character(.foceiExactCovRecord(env, r))
+  env$covMethod <- "failed"
+  list2env(Filter(Negate(is.null), as.list(r$extras)), envir = env)
+  # (the step's own warning, when the recompute kept it, says why)
+  if (!any(startsWith(.said, "covariance step failed"))) {
+    .covWarn(paste(c("covariance step failed", r$error), collapse = ": "))
+  }
+  FALSE
 }
 
 #' Say once why the exact covariance was not used and the stencil was kept
@@ -2048,6 +2078,10 @@ setCov.imp <- function(fit, method, control = impCovControl(), ...) {
   }
   .r <- .foceiExactCovRecompute(fit, as.character(env$est), .ctl)
   .theta <- if (!.full) .r$extras$covList[[method]]
+  # (where the full covariance was rejected, the theta-only one is the one installed)
+  if (!.full && is.null(.theta) && identical(.r$covMethod, method)) {
+    .theta <- .r$cov
+  }
   if (is.null(.r$cov) || !isTRUE(.r$extras$covRGrad) || (!.full && is.null(.theta))) {
     .foceiExactCovSay(env, c(.r$error, .r$why, "the exact route declined")[[1L]])
     return(NULL)
