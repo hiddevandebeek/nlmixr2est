@@ -50,10 +50,12 @@ extern SEXP _nlmixr2est_vaeInnerLik(SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_vaeOuterSolve_(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_foceiGradPooledSetupLoad_(SEXP);
 extern SEXP _nlmixr2est_foceiLapChain(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern SEXP _nlmixr2est_foceiLapCensPartials(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_foceiGradPooledDirect_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_vaeInnerFree_(void);
 extern SEXP _nlmixr2est_foceiLikLoad_(SEXP);
 extern SEXP _nlmixr2est_foceiLikUnload_(void);
+extern SEXP _nlmixr2est_foceiSetEtasHeld_(SEXP);
 extern SEXP _nlmixr2est_foceiLikSetTheta_(SEXP);
 extern SEXP _nlmixr2est_foceiLikEval_(SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_foceiLikInnerObjective_(SEXP);
@@ -123,6 +125,7 @@ SEXP _nlmixr2est_foceiOuterRecord_(SEXP);
 SEXP _nlmixr2est_foceiOuterHold_(SEXP);
 SEXP _nlmixr2est_foceiOuterG(SEXP);
 SEXP _nlmixr2est_foceiOuterH(SEXP, SEXP);
+SEXP _nlmixr2est_foceiGradShareSweep(SEXP);
 SEXP _nlmixr2est_foceiOuter(SEXP);
 SEXP _nlmixr2est_sqrtm(SEXP);
 SEXP _nlmixr2est_foceiFitCpp_(SEXP);
@@ -223,6 +226,7 @@ SEXP _nlmixr2est_iniRxodePtrs(SEXP ptr);
 SEXP _nlmixr2est_iniRxode2Optional(SEXP ptr);
 SEXP _nlmixr2est_rxode2Optional(void);
 SEXP _nlmixr2est_nmRxThreadIdTrack(SEXP on);
+SEXP _nlmixr2est_esThreadShape(SEXP name);
 SEXP _nlmixr2est_nmRxThreadIdMissTest(SEXP reset);
 
 SEXP _nlmixr2est_iniN1qn1cPtrs(SEXP ptr);
@@ -317,10 +321,12 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_vaeOuterSolve_", (DL_FUNC) &_nlmixr2est_vaeOuterSolve_, 5},
   {"_nlmixr2est_foceiGradPooledSetupLoad_", (DL_FUNC) &_nlmixr2est_foceiGradPooledSetupLoad_, 1},
   {"_nlmixr2est_foceiLapChain", (DL_FUNC) &_nlmixr2est_foceiLapChain, 8},
+  {"_nlmixr2est_foceiLapCensPartials", (DL_FUNC) &_nlmixr2est_foceiLapCensPartials, 10},
   {"_nlmixr2est_foceiGradPooledDirect_", (DL_FUNC) &_nlmixr2est_foceiGradPooledDirect_, 6},
   {"_nlmixr2est_vaeInnerFree_", (DL_FUNC) &_nlmixr2est_vaeInnerFree_, 0},
   {"_nlmixr2est_foceiLikLoad_", (DL_FUNC) &_nlmixr2est_foceiLikLoad_, 1},
   {"_nlmixr2est_foceiLikUnload_", (DL_FUNC) &_nlmixr2est_foceiLikUnload_, 0},
+  {"_nlmixr2est_foceiSetEtasHeld_", (DL_FUNC) &_nlmixr2est_foceiSetEtasHeld_, 1},
   {"_nlmixr2est_foceiLikSetTheta_", (DL_FUNC) &_nlmixr2est_foceiLikSetTheta_, 1},
   {"_nlmixr2est_foceiLikEval_", (DL_FUNC) &_nlmixr2est_foceiLikEval_, 3},
   {"_nlmixr2est_foceiLikInnerObjective_", (DL_FUNC) &_nlmixr2est_foceiLikInnerObjective_, 1},
@@ -368,6 +374,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_iniRxode2Optional", (DL_FUNC) &_nlmixr2est_iniRxode2Optional, 1},
   {"_nlmixr2est_rxode2Optional", (DL_FUNC) &_nlmixr2est_rxode2Optional, 0},
   {"_nlmixr2est_nmRxThreadIdTrack", (DL_FUNC) &_nlmixr2est_nmRxThreadIdTrack, 1},
+  {"_nlmixr2est_esThreadShape", (DL_FUNC) &_nlmixr2est_esThreadShape, 1},
   {"_nlmixr2est_nmRxThreadIdMissTest", (DL_FUNC) &_nlmixr2est_nmRxThreadIdMissTest, 1},
   {"_nlmixr2est_iniLotriPtr", (DL_FUNC) &_nlmixr2est_iniLotriPtr, 1},
   {"_nlmixr2est_uninformativeEta", (DL_FUNC) &_nlmixr2est_uninformativeEta, 1},
@@ -438,6 +445,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_foceiOuterHold_", (DL_FUNC) &_nlmixr2est_foceiOuterHold_, 1},
   {"_nlmixr2est_foceiOuterG", (DL_FUNC) &_nlmixr2est_foceiOuterG, 1},
   {"_nlmixr2est_foceiOuterH", (DL_FUNC) &_nlmixr2est_foceiOuterH, 2},
+  {"_nlmixr2est_foceiGradShareSweep", (DL_FUNC) &_nlmixr2est_foceiGradShareSweep, 1},
   {"_nlmixr2est_foceiOuter", (DL_FUNC) &_nlmixr2est_foceiOuter, 1},
   {"_nlmixr2est_sqrtm", (DL_FUNC) &_nlmixr2est_sqrtm, 1},
   {"_nlmixr2est_foceiFitCpp_", (DL_FUNC) &_nlmixr2est_foceiFitCpp_, 1},
