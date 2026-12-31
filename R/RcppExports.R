@@ -31,6 +31,10 @@ rxode2hasLlik <- function() {
     .Call(`_nlmixr2est_rxode2hasLlik`)
 }
 
+foceiSetEtasHeld_ <- function(held) {
+    .Call(`_nlmixr2est_foceiSetEtasHeld_`, held)
+}
+
 foceiSubjectRFR_ <- function(a, A, Ath, aR, AR, AthR, dvSens, dvSens2, censv, limv, fv, yv, Rv, ehat, Oi, dOi, d2Oi, d2LD, neta, ndir, ndirP, nom, dirP) {
     .Call(`_nlmixr2est_foceiSubjectRFR_`, a, A, Ath, aR, AR, AthR, dvSens, dvSens2, censv, limv, fv, yv, Rv, ehat, Oi, dOi, d2Oi, d2LD, neta, ndir, ndirP, nom, dirP)
 }
@@ -61,6 +65,10 @@ foceiCheckIndCounts_ <- function(counts) {
 
 foceiIndEventCounts_ <- function() {
     .Call(`_nlmixr2est_foceiIndEventCounts_`)
+}
+
+foceiLhsStoreN_ <- function(reset) {
+    .Call(`_nlmixr2est_foceiLhsStoreN_`, reset)
 }
 
 foceiInnerLp <- function(eta, id = 1L) {
@@ -97,6 +105,10 @@ likInner <- function(eta, id = 1L) {
 
 .foceiOuterDeclined <- function() {
     .Call(`_nlmixr2est_foceiOuterDeclinedGet`)
+}
+
+foceiLapCensPartials <- function(cens, dv, lim, f, r, yj, lambda, low, hi, nu) {
+    .Call(`_nlmixr2est_foceiLapCensPartials`, cens, dv, lim, f, r, yj, lambda, low, hi, nu)
 }
 
 foceiLapChain <- function(M, lap, iiF, jjF, nd, i3, j3, k3) {
@@ -232,6 +244,10 @@ vaeInnerLik <- function(etaMat, cores, grad = FALSE, preds = FALSE) {
 
 vaeOuterSolve_ <- function(thVals, ebes, cols, cores, tol = NA_real_) {
     .Call(`_nlmixr2est_vaeOuterSolve_`, thVals, ebes, cols, cores, tol)
+}
+
+foceiGradShareSweep <- function(on) {
+    invisible(.Call(`_nlmixr2est_foceiGradShareSweep`, on))
 }
 
 #' Analytic outer gradient at a caller-supplied theta / eta / omega
