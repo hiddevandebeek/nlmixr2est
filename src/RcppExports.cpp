@@ -126,6 +126,17 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// foceiSetEtasHeld_
+bool foceiSetEtasHeld_(bool held);
+RcppExport SEXP _nlmixr2est_foceiSetEtasHeld_(SEXP heldSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< bool >::type held(heldSEXP);
+    rcpp_result_gen = Rcpp::wrap(foceiSetEtasHeld_(held));
+    return rcpp_result_gen;
+END_RCPP
+}
 // foceiSubjectRFR_
 arma::mat foceiSubjectRFR_(const arma::mat& a, const arma::cube& A, const arma::cube& Ath, const arma::mat& aR, const arma::cube& AR, const arma::cube& AthR, const arma::mat& dvSens, const arma::mat& dvSens2, const arma::ivec& censv, const arma::vec& limv, const arma::vec& fv, const arma::vec& yv, const arma::vec& Rv, const arma::vec& ehat, const arma::mat& Oi, const arma::cube& dOi, const arma::cube& d2Oi, const arma::mat& d2LD, int neta, int ndir, int ndirP, int nom, const arma::ivec& dirP);
 RcppExport SEXP _nlmixr2est_foceiSubjectRFR_(SEXP aSEXP, SEXP ASEXP, SEXP AthSEXP, SEXP aRSEXP, SEXP ARSEXP, SEXP AthRSEXP, SEXP dvSensSEXP, SEXP dvSens2SEXP, SEXP censvSEXP, SEXP limvSEXP, SEXP fvSEXP, SEXP yvSEXP, SEXP RvSEXP, SEXP ehatSEXP, SEXP OiSEXP, SEXP dOiSEXP, SEXP d2OiSEXP, SEXP d2LDSEXP, SEXP netaSEXP, SEXP ndirSEXP, SEXP ndirPSEXP, SEXP nomSEXP, SEXP dirPSEXP) {
@@ -310,6 +321,17 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// foceiLhsStoreN_
+double foceiLhsStoreN_(bool reset);
+RcppExport SEXP _nlmixr2est_foceiLhsStoreN_(SEXP resetSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< bool >::type reset(resetSEXP);
+    rcpp_result_gen = Rcpp::wrap(foceiLhsStoreN_(reset));
+    return rcpp_result_gen;
+END_RCPP
+}
 // foceiInnerLp
 NumericVector foceiInnerLp(NumericVector eta, int id);
 RcppExport SEXP _nlmixr2est_foceiInnerLp(SEXP etaSEXP, SEXP idSEXP) {
@@ -407,6 +429,26 @@ BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     rcpp_result_gen = Rcpp::wrap(foceiOuterDeclinedGet());
+    return rcpp_result_gen;
+END_RCPP
+}
+// foceiLapCensPartials
+NumericVector foceiLapCensPartials(double cens, double dv, double lim, double f, double r, double yj, double lambda, double low, double hi, double nu);
+RcppExport SEXP _nlmixr2est_foceiLapCensPartials(SEXP censSEXP, SEXP dvSEXP, SEXP limSEXP, SEXP fSEXP, SEXP rSEXP, SEXP yjSEXP, SEXP lambdaSEXP, SEXP lowSEXP, SEXP hiSEXP, SEXP nuSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< double >::type cens(censSEXP);
+    Rcpp::traits::input_parameter< double >::type dv(dvSEXP);
+    Rcpp::traits::input_parameter< double >::type lim(limSEXP);
+    Rcpp::traits::input_parameter< double >::type f(fSEXP);
+    Rcpp::traits::input_parameter< double >::type r(rSEXP);
+    Rcpp::traits::input_parameter< double >::type yj(yjSEXP);
+    Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
+    Rcpp::traits::input_parameter< double >::type low(lowSEXP);
+    Rcpp::traits::input_parameter< double >::type hi(hiSEXP);
+    Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
+    rcpp_result_gen = Rcpp::wrap(foceiLapCensPartials(cens, dv, lim, f, r, yj, lambda, low, hi, nu));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -668,6 +710,23 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// foceiDiffRows_
+RObject foceiDiffRows_(const arma::mat& at, const arma::mat& p, const arma::mat& m, double h, double noise, Nullable<NumericMatrix> p2, Nullable<NumericMatrix> m2);
+RcppExport SEXP _nlmixr2est_foceiDiffRows_(SEXP atSEXP, SEXP pSEXP, SEXP mSEXP, SEXP hSEXP, SEXP noiseSEXP, SEXP p2SEXP, SEXP m2SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type at(atSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type p(pSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type m(mSEXP);
+    Rcpp::traits::input_parameter< double >::type h(hSEXP);
+    Rcpp::traits::input_parameter< double >::type noise(noiseSEXP);
+    Rcpp::traits::input_parameter< Nullable<NumericMatrix> >::type p2(p2SEXP);
+    Rcpp::traits::input_parameter< Nullable<NumericMatrix> >::type m2(m2SEXP);
+    rcpp_result_gen = Rcpp::wrap(foceiDiffRows_(at, p, m, h, noise, p2, m2));
+    return rcpp_result_gen;
+END_RCPP
+}
 // foceiFitCpp_
 Environment foceiFitCpp_(Environment e);
 RcppExport SEXP _nlmixr2est_foceiFitCpp_(SEXP eSEXP) {
@@ -729,6 +788,16 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
     rcpp_result_gen = Rcpp::wrap(vaeOuterSolve_(thVals, ebes, cols, cores, tol));
     return rcpp_result_gen;
+END_RCPP
+}
+// foceiGradShareSweep
+void foceiGradShareSweep(bool on);
+RcppExport SEXP _nlmixr2est_foceiGradShareSweep(SEXP onSEXP) {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< bool >::type on(onSEXP);
+    foceiGradShareSweep(on);
+    return R_NilValue;
 END_RCPP
 }
 // foceiGradPooledDirect_
