@@ -67,7 +67,7 @@ nmTest({
     expect_identical(.on$objf, .off$objf)
   })
   # the gradients of an optimizer's calls in an unusual order: twice at one point, after a trial at another point
-  .grads <- function(keep, cores, d, interaction = TRUE, mod = .mod) {
+  .grads <- function(keep, cores, d, interaction = TRUE, mod = .mod, method = "liblsoda", twice = FALSE) {
     withr::local_options(list(nlmixr2est.adjKeepLast = keep))
     .g <- list()
     .opt <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
@@ -76,6 +76,10 @@ nmTest({
       .add <- function(v) .g[[length(.g) + 1L]] <<- v
       fn(par)
       .add(gr(par))
+      if (twice) {
+        .add(gr(par))
+        return(list(x = par, convergence = 0L, message = ""))
+      }
       fn(.x)
       .add(gr(.x))
       .add(gr(.x))
@@ -99,7 +103,7 @@ nmTest({
         etaPolish = "none",
         outerOpt = .opt,
         sigdig = 6,
-        rxControl = rxode2::rxControl(method = "liblsoda", cores = cores)
+        rxControl = rxode2::rxControl(method = method, cores = cores)
       )
     )))
     list(g = .g, keep = .f$env$nAdjKeep, seeded = unlist(.f$env$nAdjSeeded))
@@ -126,6 +130,24 @@ nmTest({
       expect_equal(.off$keep[["replayed"]], 0)
     }
   })
+  for (.m in c("dop853", "ros4")) {
+    test_that(paste0(.m, ": the gradient reverses the steps of the last inner solve"), {
+      .skipAdj()
+      .on <- .grads(TRUE, 1L, .d, method = .m)
+      skip_if(isTRUE(.on$seeded[1] == 0), "the adjoint gradient does not serve this solver here")
+      .off <- .grads(FALSE, 1L, .d, method = .m)
+      skip_if(.on$keep[["kept"]] == 0, "this rxode2 keeps no record of this solver")
+      expect_gt(.on$keep[["replayed"]], 0)
+      expect_equal(.off$keep[["replayed"]], 0)
+      # (the inner solve's steps instead of the gradient's own: equal to the accuracy of the solves)
+      expect_equal(.on$g, .off$g, tolerance = 1e-5)
+      # a record is replayed once: asked again at the same point, the gradient solves again
+      .two <- lapply(c(TRUE, FALSE), function(k) .grads(k, 1L, .d, method = .m, twice = TRUE)$g)
+      expect_false(identical(.two[[1]][[1]], .two[[2]][[1]]))
+      expect_identical(.two[[1]][[2]], .two[[2]][[2]])
+      expect_identical(.grads(TRUE, 4L, .d, method = .m)$g, .on$g)
+    })
+  }
   test_that("a subject tightened by the reversal check is not served the record of the looser inner solve", {
     .skipAdj()
     withr::local_envvar(c(NLMIXR2EST_ADJ_CHECK_FORCE = "1:2,4:1"))
