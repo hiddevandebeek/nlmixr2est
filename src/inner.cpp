@@ -17151,9 +17151,9 @@ static const double covOffReach = 0.6180339887498949;
 // nothing moves along a direction that moves nothing, while a weakly informed one (a large standard error on the scale
 // of the step, a wide prior, an estimate in the flat tail of a transform) grows with the square of the distance.  Last
 // comes a step that is no whole number of either: a periodic parameter has the centre's objective a whole period away,
-// on both sides.  The limit is far above the round-off of the solves (5e-6 at sigdig = 2, 2e-7 at the default).  A probe that moves no
-// theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat direction.  clip keeps the
-// far probe inside the bounds (not for a direction, which clipping would leave).
+// on both sides.  The limit is far above the round-off of the solves (5e-6 at sigdig = 2, 2e-7 at the default).  A
+// probe that moves no theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat
+// direction.  clip keeps the far probe inside the bounds (not for a direction, which clipping would leave).
 static bool foceiCovFlat(List a, const List *b, const arma::vec &theta, const std::vector<int> &at, double f0,
                          std::set<int> &moved, bool clip = false) {
   std::set<int> m;
