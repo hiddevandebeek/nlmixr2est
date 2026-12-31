@@ -328,6 +328,7 @@ nmTest({
   })
 
   test_that("a requested full sandwich gets its S when the native step falls back to R", {
+    withr::local_options(list(nlmixr2est.covExact = FALSE)) # the stencil route is the subject
     # One subject: the theta-only S is rank one, so the native "r,s" falls back to
     # the R matrix.  The full covariance then computed no S, and the requested
     # "r,s (full)" was dropped without a word; it is now computed, checked, and
@@ -356,9 +357,12 @@ nmTest({
   })
 
   test_that("an all-zero R is not corrected into a covariance", {
+    withr::local_options(list(nlmixr2est.covExact = FALSE)) # the stencil route is the subject
     # the objective does not move with tz at all (its covariate is 0), so R = 0;
     # cholSE0 adds cholSEtol to a zero 1x1 with nothing to scale it by, which
-    # passed as a small "r+" correction and installed 1/cholSEtol
+    # passed as a small "r+" correction and installed 1/cholSEtol.  The window at
+    # tz + 0.1 is where the test for a theta that moves nothing looks (it would
+    # leave the covariance out before R); R's own steps never land in it
     d <- data.frame(ID = rep(1:2, each = 3), TIME = rep(1:3, 2), DV = 5, Z = 0)
     flat <- function() {
       ini({
@@ -367,7 +371,7 @@ nmTest({
         add.sd <- fix(1)
       })
       model({
-        cp <- ta + tz * Z
+        cp <- ta + tz * Z + (abs(tz - 0.6) < 1e-6)
         cp ~ add(add.sd)
       })
     }
@@ -378,6 +382,7 @@ nmTest({
   })
 
   test_that("an all-zero R of several thetas is not corrected into a covariance", {
+    withr::local_options(list(nlmixr2est.covExact = FALSE)) # the stencil route is the subject
     # the zero diagonal leaves cholSE0 nothing to scale its correction by for any
     # theta, not only a single one
     d <- data.frame(ID = rep(1:2, each = 3), TIME = rep(1:3, 2), DV = 5, Z = 0, W = 0)
@@ -389,7 +394,7 @@ nmTest({
         add.sd <- fix(1)
       })
       model({
-        cp <- ta + tz * Z + tw * W
+        cp <- ta + tz * Z + tw * W + (abs(tz - 0.6) < 1e-6) + (abs(tw - 0.4) < 1e-6)
         cp ~ add(add.sd)
       })
     }
@@ -400,6 +405,7 @@ nmTest({
   })
 
   test_that("a non-positive-definite R or S is never installed as it is", {
+    withr::local_options(list(nlmixr2est.covExact = FALSE)) # the stencil route is the subject
     # one estimated parameter at a point where the objective is concave: R < 0,
     # which cholSE0 (like for every 1x1 matrix) called positive definite, so
     # 1/(cholSEtol*|R|) was installed as "r"
@@ -657,6 +663,7 @@ nmTest({
   })
 
   test_that("the covariance step reuses its own evaluations and gives the same covariance", {
+    withr::local_options(list(nlmixr2est.covExact = FALSE)) # the stencil route is the subject
     skip_on_cran()
     # the full shape's S is read from the per-subject values at the x +/- h points its
     # R stencil already evaluated, and an analytic R needs no step search; with reuse
@@ -712,6 +719,7 @@ nmTest({
   })
 
   test_that("the theta-only covariance is read from the full stage", {
+    withr::local_options(list(nlmixr2est.covExact = FALSE)) # the stencil route is the subject
     skip_on_cran()
     # with covFull the full theta+sigma+Omega stencil also gives the theta-only R and S
     # (their theta blocks), so the theta-only step search, stencil and S legs do not run
@@ -741,6 +749,7 @@ nmTest({
   })
 
   test_that("a fit's covariance is the one a refit at its estimates computes, bit for bit", {
+    withr::local_options(list(nlmixr2est.covExact = FALSE)) # the stencil route is the subject
     skip_on_cran()
     # the covariance step starts from the hand-off (the fit's parameters and ETAs, with
     # every inner problem as a fresh setup leaves it), not from what estimation left; a
