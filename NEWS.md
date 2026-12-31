@@ -43,6 +43,14 @@
   covariate must not change between a lagged dose's data time and the time it is given.
 - The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
   fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
+## Held ETAs: covariance after the fit
+
+- With `maxInnerIterations = 0` the mu-referenced methods (`mfocei`, `ifocei`, ...) have an exact outer Hessian.
+- The mu-referenced methods report the covariance at the held ETAs and say so, as `focei` does; it was the one
+  for re-optimized ETAs.
+
+- `setCov(fit, "analytic")` on a fit with `maxInnerIterations = 0` gives the covariance at the held ETAs, as
+  `covMethod = "analytic"` of the fit does; it gave the one for re-optimized ETAs.
 
 ## New features
 
@@ -401,6 +409,10 @@
 - A gradient optimizer added with `foceiOuterOptRegister()` could not use `control$hessian`: the fit built
   the minimal second-order model and the call failed with status -4.  Register it with the new argument
   `hessian = TRUE` to get the exact outer Hessian; without it the error now says so.
+
+- The exact outer Hessian of a fit with held etas, and `covMethod = "analytic"` (also with `nAGQ > 1` or
+  inter-occasion variability), are now those of the objective at those etas too; before, they were those of the
+  mode-based objective.  Such a covariance is reported as conditional on the etas (#2510).
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
