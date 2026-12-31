@@ -409,6 +409,18 @@ nmTest({
     .censFdCheck(.gaussMod, .censData())
   })
 
+  # innerOpt = "trust": the forward fit differences its inner Hessian, and the step it picks turns n1qn1's 3e-9
+  # stopping distance from the mode into 3e-6 of the objective
+  test_that("censored Gaussian endpoint with innerOpt = trust: the adjoint fit has the forward objective", {
+    .skipAdj()
+    .d <- .censData()
+    .r <- .fitMsg(.gaussMod, .d, .ctl(TRUE, innerOpt = "trust"))
+    expect_length(grep("adjointGrad:", .r$msg, value = TRUE, fixed = TRUE), 0L)
+    expect_gt(.r$fit$env$nAdjSeeded, 0L)
+    .f0 <- .fit(.gaussMod, .d, FALSE, innerOpt = "trust")
+    expect_equal(.r$fit$objf, .f0$objf, tolerance = 1e-8)
+  })
+
   # a transformed endpoint: the censored density of the transformed prediction, DV and LIMIT (#1875)
   test_that("censored observations of a transformed endpoint (M3, M4): gradient equal to finite differences", {
     .skipAdj()

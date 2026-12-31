@@ -887,6 +887,32 @@ nmTest({
       rxControl$nonmem <- TRUE
       .nm(..., rxControl = rxControl)
     })
+    .adj <- function(mod) {
+      .h <- hess(list(nlmixr2est.outerHessianSweep = TRUE), .theo(), mod = mod, ctl = function(..., rxControl) {
+        rxControl$nonmem <- TRUE
+        foceiControl(..., adjointGrad = TRUE, etaPolish = "none", rxControl = rxControl)
+      })
+      gsub("\\s+", " ", .h$msg)
+    }
+    .says <- "outer Hessian sweep: equations that read the time with nonmem = TRUE are not covered; keeping"
+    # the adjoint gradient declines this model, so the fit keeps main's Hessian: a fit that reads the models from the
+    # cache says the same
+    for (.i in 1:2) {
+      .msg <- .adj(.time)
+      expect_true(
+        any(grepl(paste(.says, "the exact Hessian"), .msg, fixed = TRUE)),
+        info = paste(.msg, collapse = " | ")
+      )
+    }
+    # it takes this one: the sweep model is built for the sweep alone and gives the same reason, and the fit starts
+    # again as the forward fit, so this custom optimizer still reads an exact Hessian
+    .msg <- .adj(
+      .time |>
+        model(k <- exp(tcl + eta.cl - tv)) |>
+        model(d/dt(center) <- ka * depot - k * (1 + 0.05 * t) * center)
+    )
+    expect_true(any(grepl(paste(.says, "the exact Hessian"), .msg, fixed = TRUE)), info = paste(.msg, collapse = " | "))
+    expect_false(any(grepl("the sweep model did not build", .msg, fixed = TRUE)))
   })
 
   test_that("records the sweep does not cover keep main's Hessian with the message", {
