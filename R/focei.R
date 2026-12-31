@@ -6025,6 +6025,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 35: the outer model and the exact ll() inner Hessian of a linCmt() model carry the estimated lag.
   ## Version 36 (29-35: other open pull requests): an adjoint model is kept only for checked dosing modifiers,
   ## and the bundle gained stateLag and fdWhy.
+  ## Version 37 (30-36: other open pull requests): extended mu-referencing expands inside exponents, so more
+  ## thetas reuse an eta's sensitivity states.
   ## Version 38 (30-36: other open pull requests): dropZeroSens defaults to TRUE for every route.
   ## Version 41: the dose terms beside the linCmt() eta carry; ar() from the residual's own line.
   ## Version 43: one number for each of these changes since 42.
