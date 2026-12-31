@@ -2,6 +2,15 @@
 
 ## Bug fixes
 
+- `$etaBar`, the eta normality tests and the inter-occasion shrinkage counted an occasion that a subject does
+  not have as a deviation of 0.  Only the occasions present in the data count now; `$iov` itself is unchanged
+  (#2570).
+
+- The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
+  fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
+  There the sweep Hessian and the predicted modes are used as well, and a
+  residual error parameter below 0.1 is differenced with a step relative to
+  itself (a small one had standard errors that were too small).
 - A covariance from the exact route that is computed and not usable is the fit's result (`covMethod = "failed"`
   or the listed fallback); it was computed a second time by differences.
 - The "singular inner Hessian" warning of the final objective is no longer lost when a covariance is computed.
@@ -20,6 +29,13 @@
 
 - `setCov(fit, "analytic")` on a fit with `maxInnerIterations = 0` gives the covariance at the held ETAs, as
   `covMethod = "analytic"` of the fit does; it gave the one for re-optimized ETAs.
+- A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
+  outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
+
+- A `saem` fit with inter-occasion variability no longer computes the `-2LL` while it is built (`logLik = FALSE`, the
+  default): correcting the parameter count read `logLik`, which ran the quadrature over every per-occasion eta (with 7
+  occasions 19683 nodes, several minutes).  It is computed when first asked for, with the same value.
+
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
@@ -117,6 +133,8 @@
   damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
   `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
   `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
+  A covariate coefficient keeps its multiplier where its `eta`'s first derivatives vanish (the standard error was
+  too small there) and a steady-state dose that `splitBolus()` moves into a lagged compartment counts as lagged.
 
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
@@ -128,11 +146,6 @@
   models a second time at the start of the fit, which also about halves the time of an `nlmixr2ObjGrad()`
   call on such a fit.
 
-- The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
-  model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
-- Fits now give the doses a model gives itself (`bolus()`, `evid_()`, `infuse()`, `reset()`, ...); before,
-  they were silently ignored.  A model that adds records which are no dose and no reset (`obs()`, `evid_()`
-  with evid 0 or 2) is refused: there is no data behind them.
 - Fits now give the doses a model gives itself (`bolus()`, `evid_()`, `infuse()`, `reset()`, ...); before, they
   were silently ignored (needs the matching rxode2, which gives the dosing lines).  A model that adds records which
   are no dose and no reset (`obs()`, `evid_()` with evid 0 or 2) is refused: there is no data behind them.
@@ -147,13 +160,17 @@
   `rxLhsStoreSet()` keeps peer-model rows and transform values.
 - `covMethod = "analytic"` on a Laplace fit (and on a `dnorm()` endpoint) is declined with a message and the finite-difference covariance is used; with `fast = TRUE` it reported standard errors about ten times too small.
 
+- The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
+  model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
+
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
 - The forward outer model of a `fast = TRUE` fit is now written from a shared expression
   graph, which cuts the set-up time of large models (warfarin PK/PD Laplace: 181 to 61.5 s).
   The gradient is unchanged to round-off, but a fit can take a slightly different optimizer
-  path.  `foceiControl(outerShare = FALSE)` restores the previous text.  It needs an rxode2
+  path.  `foceiControl(outerShare = FALSE)` restores the previous text. It does so
+  for the log-density partials too.  It needs an rxode2
   with `.rxSens(share = )` (nlmixr2/rxode2#2221); a fit using `adjointGrad = TRUE` or the
   outer Hessian sweep, and a `linCmt()` model (whose repeated `linCmtB()` calls only the unshared text
   shares), keeps the unshared text.
@@ -266,6 +283,7 @@
     - models with `lag()` of a variable, `ar()`, `delay()`, `matExp()` or mixtures
     - a fit that sets an option of the finite-difference Hessian (`hessianMethod`, `optimHessType`,
       `hessEtaStepMin`, `shi21maxInner`)
+
 - The exact outer Hessian of FOCEi is assembled with less work: each second derivative of the determinant
   matrix is formed once instead of up to four times, and its traces need no matrix products.  With 7 etas
   this part of a Hessian call takes about a third of the instructions it took before.
@@ -566,11 +584,29 @@
   gradient of a finite-differenced `f()`, `alag()`, `rate()` or `dur()` parameter
   (`eventSens = "fd"`) was 0 for the same reason.
 
+- `covMethod = "analytic"`, and the analytic solves made one subject at a time, now use the fit's solve settings
+  (`rxControl(covsInterpolation =, method =, maxsteps =, addlKeepsCov =)` and the others).  With linear covariates the
+  standard error of a covariate slope could be twice too large, without a message (#2690).
+
+- `covMethod = "s"`: a subject that adds only to the random-effect parameters no longer counts for the thetas, and with
+  a prior (or a penalty) as many subjects as parameters are enough, since the scores then do not sum to zero.
+
+- A lagged calculated variable in a model with a variable called `tad` or `podo` stopped with
+  `SymEngine exception: Parse error`.
+
 - `nlm`, `nlminb`, `bobyqa`, `nls` and the other optimizers of that family, and `nlme`, dropped the records with a
   missing `DV` (or `EVID = 2`) together with their covariates.  The estimates were wrong, without a message, for ODE and
   `linCmt()` models with a covariate that changes at such a record, whatever `covsInterpolation` was.  They now read the
   covariates FOCEi and `rxSolve()` read.
 - `augPred()` of a model with `mtime()` no longer stops with "'amt' value NA for dose event".
+
+- A fit of a model with `splitBolus()` now solves a steady-state dose into every target.  The estimation
+  models did not declare the split, so the steady-state record of one target wiped the other (predictions
+  of 0 where `rxSolve()` gives 190), and doses pushed by `evid_()` were not split.  It needs an rxode2 that
+  does not split a translated table with many doses at one time a second time.
+- `focei` family: when a subject cannot be solved (for example `maxsteps`), the objective takes the
+  `badSolveObjfAdj` constant for it, and when only its inner problem fails it is evaluated at eta = 0.
+  `$runInfo` now names those subjects; before, a penalized subject was silent unless every subject failed.
 - The warning that a mixed `linCmt()` + ODE model is solved as ODEs no longer says this is slower: in timed
   FOCEi and Laplace fits the ODE form was the faster one.  Estimates and objective are unchanged.
 
