@@ -18,7 +18,15 @@
   # an unsigned 32 bit seed read as a signed integer; -1 is no stream
   .seed <- rxode2::rxGetSeed()
   # (the seed 2^31 reads as NA, R's smallest integer)
-  on.exit(rxode2::rxSetSeed(if (is.na(.seed)) 2^31 else if (.seed == -1L) -1 else .seed %% 2^32))
+  on.exit(rxode2::rxSetSeed(
+    if (is.na(.seed)) {
+      2^31
+    } else if (.seed == -1L) {
+      -1
+    } else {
+      .seed %% 2^32
+    }
+  ))
   rxode2::rxSetSeed(1)
   isTRUE(try(probe(), silent = TRUE))
 }

@@ -653,7 +653,15 @@ test_that("a carry switched off for the data is off with differenced etas in a r
 
 test_that("a linCmt() probe restores the seed 2^31", {
   old <- rxode2::rxGetSeed()
-  on.exit(rxode2::rxSetSeed(if (is.na(old)) 2^31 else if (old == -1L) -1 else old %% 2^32))
+  on.exit(rxode2::rxSetSeed(
+    if (is.na(old)) {
+      2^31
+    } else if (old == -1L) {
+      -1
+    } else {
+      old %% 2^32
+    }
+  ))
   rxode2::rxSetSeed(2^31)
   expect_true(.rxFoceiLinCmtProbe(function() TRUE))
   expect_identical(rxode2::rxGetSeed(), NA_integer_)
