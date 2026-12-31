@@ -719,7 +719,6 @@ nmTest({
     expect_identical(.a$covMethod, .b$covMethod)
     expect_equal(.a$cov, .b$cov, tolerance = 1e-5)
     skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
-    skip_if_not(.foceiAdjointTanJump(), "this rxode2 does not jump the adjoint's tangent states")
     .a <- .run(.v, covMethod = "", fast = TRUE, adjointGrad = TRUE)
     .f <- .run(.v, covMethod = "", fast = TRUE)
     expect_true(isTRUE(.a$env$nAdjSeeded > 0L))
