@@ -119,4 +119,22 @@ nmTest({
       expect_equal(unname(g$gradient[names(fd)]), unname(fd), tolerance = 1e-3)
     }
   })
+
+  test_that("the fourth partials of an M4 row far in the upper tail do not cancel", {
+    # ffff, fffr, ffrr, frrr, rrrr by differences in quadruple precision
+    ref <- list(
+      list(
+        x = c(1, 1.5, 0, -8.4, 0.49),
+        d4 = c(4.98117428133e-11, 8.35831352958e-10, 1.39584482817e-08, 2.31896252544e-07, 3.83055029376e-06)
+      ),
+      list(
+        x = c(1, 0.05, 0, -28, 0.49),
+        d4 = c(9.6056665346e-06, 8.261406e-05, -0.005320814, -0.23963899707, 8.6033181199)
+      )
+    )
+    for (.r in ref) {
+      .p <- do.call(censTailPartials_, as.list(.r$x))[10:14]
+      expect_lt(max(abs(.p / .r$d4 - 1)), 1e-2)
+    }
+  })
 })
