@@ -512,7 +512,7 @@ The recompute builds the analytic gradient model, a one-time compile.  A model
 the exact route does not cover (\code{covFull = FALSE}, an explicit
 \code{covGrad = FALSE}, an \code{invWishart()} omega prior, \code{fo = TRUE}, a model the gradient model
 declines such as a mixture, a \code{linCmt()} model with a steady-state infusion at least as long as its
-interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58) keeps the
+interval on an rxode2lincmt without nlmixr2/rxode2lincmt#107) keeps the
 stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
 covariance of the fit itself.
 \code{fit$env$covExactNote} holds the reason when the exact route did not serve.}

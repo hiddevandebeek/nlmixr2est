@@ -26,7 +26,7 @@
   (`fit$env$covExactNote`).  `setCov()` takes the same route with the same message, also on a fit made with
   `covMethod = ""` or `covFull = FALSE`.  A `linCmt()` model with a reset (`EVID` 3 or 4) or a steady-state
   infusion at least as long as `II`
-  keeps the stencil, also with `fast = TRUE`, unless rxode2lincmt has nlmixr2/rxode2lincmt#58.  The label of a full
+  keeps the stencil, also with `fast = TRUE`, unless rxode2lincmt has nlmixr2/rxode2lincmt#107.  The label of a full
   covariance says `|r|` or `r+` only when the full R was repaired.  AGQ fits (`est = "agq"`) take the same route; an `agqCenter = "start"` or
   `"prior"` grid (also with `nAGQ = 1`) keeps the fit's own step, and the analytic gradient no longer serves such a
   grid with `nAGQ = 1`: it differentiated a grid that moves with the ETA modes (standard error 0.61 instead of
@@ -1018,9 +1018,9 @@
   non-identifiable models the installed covariance method or the standard
   errors can differ from before (`"r,s"` can fall back to `"r"`), and a model
   with collinear parameters can get no standard errors, with a message that
-  names the parameters.  Known cases: a Poisson Laplace fit (standard errors of
-  0.18 / 0.23 / 0.04 before, 5.3 / 5.3 / 1.05 now: the old route was the better
-  one there), a model whose `f(depot)` is confounded with other parameters, and
+  names the parameters.  Known cases: a Poisson Laplace fit whose `tcl`, `tv` and
+  `ts` cannot be told apart (standard errors of 0.18 / 0.23 / 0.04 before, which
+  were misleading, 5.3 / 5.3 / 1.05 now), a model whose `f(depot)` is confounded with other parameters, and
   one with `tcl1` and `tcl2` as two clearances.  `covGrad = FALSE` gives the
   previous covariance.
 - `nlmixr2ModelAverage()` averages the individual predictions of several

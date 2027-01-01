@@ -310,9 +310,12 @@
 #'     method that is installed (\code{covMethod = "r,s"} falls back to
 #'     \code{"r"}, \code{"|r|"} and so on) or the standard errors can change.  A model
 #'     with collinear parameters can get no standard errors at all, with a
-#'     message that names the parameters.  The stencil can be the better route
-#'     there: a Poisson Laplace fit gave standard errors of 0.18 / 0.23 / 0.04 with
-#'     the stencil and 5.3 / 5.3 / 1.05 with the exact gradient.  \code{covGrad = FALSE} gives the previous covariance.
+#'     message that names the parameters.  Small standard errors from the
+#'     stencil can mislead there: a Poisson Laplace fit whose \code{tcl}, \code{tv} and
+#'     \code{ts} cannot be told apart gave 0.18 / 0.23 / 0.04 with the stencil
+#'     and 5.3 / 5.3 / 1.05 with the exact gradient, and the large ones are the
+#'     right sign that the data do not determine them.
+#'     \code{covGrad = FALSE} gives the previous covariance.
 #'
 #' @param covExact \code{TRUE} (default; \code{options(nlmixr2est.covExact = FALSE)} changes
 #'     the default): a \code{fast = FALSE} fit (FOCEi, FOCE, AGQ, Laplace and \code{ll()} models) whose covariance

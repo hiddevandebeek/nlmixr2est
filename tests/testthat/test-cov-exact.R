@@ -1275,7 +1275,7 @@ test_that("linCmt() with an overlapping steady-state infusion is exact only wher
       }
     )
     expect_identical(isTRUE(f$env$covRGrad), has)
-    expect_identical(any(grepl("rxode2lincmt#58", said)), !has)
+    expect_identical(any(grepl("rxode2lincmt#107", said)), !has)
   }
 
   test_that("covExact: theta-only setCov() where the full covariance is rejected, and one fallback warning", {
