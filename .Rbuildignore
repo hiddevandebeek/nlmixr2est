@@ -1,0 +1,141 @@
+# build/ holds the NSIS installer assets, which must not ship, but R CMD build
+# also writes the vignette index to build/vignette.rds.  Excluding the whole
+# directory dropped that index and left a 'VignetteBuilder field but no prebuilt
+# vignette index' NOTE, so exclude the contents and keep vignette.rds.
+^man-roxygen$
+^nlmixr2est-bisect$
+^build/(?!vignette\.rds$).*$
+^nlmixr2est/man-roxygen$
+^nlmixr2est/tests/testthat/_snaps$
+^design$
+^plans$
+^tools$
+^.augment$
+^CLAUDE.md$
+^\.lintr$
+^air\.toml$
+^\.habit-hooks$
+^bench$
+^.antigravity$
+^.continue$
+^.kilocode$
+^.kiro$
+^.windsurf$
+^.zed$
+^AGENTS.md$
+^.claude$
+^\.clauderules$
+^.vexp
+^.vscode$
+^compile_commands.json$
+^vexp.toml$
+^vgcore.*$
+^Meta$
+^doc$
+^docs$
+^_pkgdown\.yml$
+^[^\/]*.R$
+^\.travis.yml$
+\.nsi$
+^rx_.*\.(dll|so|c|prd|inv)$
+^README(\.md|\.Rmd)$
+^LICENSE$
+^.git.*$
+^\.gitignore$
+^vignettes/examples/ACoP7poster/.*$
+^vignettes/examples/LiveDemo/.*$
+^vignettes/figure/.*$
+^appveyor\.yml$
+rx_.*\.(so|dll)$
+.*\.(o|a|dll|so)$
+testthat/.*\.(so|dll)$
+BinaryFiles$
+^/?inst/Install-windows.md
+^/?inst/examples/ACoP7poster/.*$
+^/?inst/examples/LiveDemo/.*$
+^/?.Rhistory
+^/?R/.Rhistory
+^/?src/.Rhistory
+^/?src/dparser/.*$
+^.*\.pdf$
+^.*\.rtf$
+^.*ODE_PARS\.txt$
+^logo.png$
+^/?man-roxygen/.*$
+^.*\.Rproj$
+^\.Rproj\.user$
+^/?docs/*$
+^pkgdown$
+^vignettes/censoring.Rmd$
+^vignettes/censoring.csv$
+^vignettes/censoring.html$
+^vignettes/censoring_files$
+^vignettes/residualErrors.Rmd$
+^vignettes/residualErrors.csv$
+^vignettes/residualErrors.html$
+^vignettes/residualErrors_files$
+^vignettes/running_nlmixr.Rmd$
+^vignettes/running_nlmixr.html$
+^vignettes/running_nlmixr_files$
+^vignettes/xgxr-nlmixr-ggpmx.Rmd$
+^vignettes/addingCovariances.Rmd$
+^vignettes/broom.Rmd$
+^vignettes/mavoglurant.Rmd$
+^vignettes/modelPiping.Rmd$
+^vignettes/multiple-endpoints.Rmd$
+^vignettes/wbc.Rmd$
+^vignettes/nimo.Rmd$
+^vignettes/xgxr-nlmixr-ggpmx.html$
+^vignettes/addingCovariances.html$
+^vignettes/broom.html$
+^vignettes/mavoglurant.html$
+^vignettes/modelPiping.html$
+^vignettes/multiple-endpoints.html$
+^vignettes/wbc.html$
+^vignettes/nimo.html$
+^vignettes/xgxr-nlmixr-ggpmx_files$
+^vignettes/addingCovariances_files$
+^vignettes/broom_files$
+^vignettes/mavoglurant_files$
+^vignettes/modelPiping_files$
+^vignettes/multiple-endpoints_files$
+^vignettes/wbc_files$
+^vignettes/nimo_files$
+^vignettes/nimo_fig1.PNG$
+^vignettes/Mavoglurant_A2121_nmpk.csv$
+^vignettes/nimoData.rda$
+^vignettes/Simulated_WBC_pacl_ddmore_samePK_nlmixr.csv$
+^vignettes/pbpk.png$
+^vignettes/logo.png$
+^vignettes/*_GOF/
+^vignettes/*.R$
+^vignettes/*.html$
+^vignettes/nlmixr_report.docx$
+^vignettes/pheno.docx$
+^vignettes/*.pdf
+^inst/1.1.1.3/*.*
+^data-raw$
+^codecov\.yml$
+^\.github$
+# CI's ccache directory lives in the workspace (the package root)
+^\.ccache$
+^README\.Rmd$
+^cran-comments\.md$
+^CRAN-SUBMISSION$
+^LICENSE\.md$
+# Generated test fixtures.  helper-zzz-fits.R prefits ~10 models and helper-gradref.R
+# caches numeric references; both are keyed on a hash of R/ and src/ and regenerate on
+# first use, so they are local build artifacts, not package content.  They are
+# gitignored, but R CMD build takes whatever is in the working tree -- 28MB of .rds in
+# a 29MB tarball, entirely from whatever the last local test run happened to leave.
+# The fixtures CRAN's own checks read are the CHECKED-IN csv references
+# (npag/pmetrics_reference.csv, npag/ipm/burke-golden.csv) and are kept.
+^tests/testthat/fixtures/.*\.rds$
+# testthat's record of a failing local run, not package content
+^tests/testthat/testthat-problems\.rds$
+^tests/testthat/_problems$
+^vignettes/.*\.Rmd\.orig$
+^tests/ci-core\.txt$
+^tests/ci-timings\.csv$
+^tests/ci-related\.txt$
+^inst/validation/tte/runs$

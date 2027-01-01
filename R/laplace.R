@@ -1,0 +1,144 @@
+#' Control options for the Laplace estimation method
+#'
+#' This is the control options for the adaptive Gauss-Hermite
+#' quadrature for the likelihood.  Note that nAGQ=1 is the same as the
+#' Laplace method.
+#'
+#' This is the Laplace objective of NONMEM's `METHOD=COND LAPLACE
+#' INTERACTION` (Wang 2007, J Pharmacokinet Pharmacodyn 34:575, Eq. 15):
+#' the exact second derivative of the conditional -2 log-likelihood in the
+#' ETAs, not the FOCEi Gauss-Newton one.  Normal endpoints are evaluated
+#' through their log-density, as adding `+ dnorm()` does.  The FOCEi
+#' objective is `est = "focei"`; `est = "flaplace"` gives this objective
+#' from the analytic conditional Hessian.
+#'
+#' @inheritParams foceiControl
+#' @param ... Parameters used in the default `foceiControl()`
+
+#' @return laplaceControl object
+#' @export
+#' @author Matthew L. Fidler
+#' @examples
+#'
+#' \donttest{
+#'
+#' laplaceControl()
+#'
+#' # Use adaptive quadrature
+#'
+#' # x =  Litter size after 21 days, and the modeled value
+#'
+#' r <- rats
+#' r$dv <- r$x
+#'
+#' # Time is not used in this model, but it is required in nlmixr2
+#' # currently, add a dummy value
+#'
+#' r$time <- 0
+#'
+#' f <- function() {
+#'   ini({
+#'     t1 <- 1
+#'     t2 <- 1
+#'     t3 <- 1
+#'     eta1 ~ 1
+#'   })
+#'   model({
+#'     lp <- t1 * x1 + t2 * x2 + (x1 + x2*t3) * eta1
+#'     p <- pnorm(lp)
+#'     m1 <- m # need to add outside of model specification
+#'     x ~ dbinom(m1, p)
+#'   })
+#' }
+#'
+#' fit <- nlmixr(f, r, est="laplace")
+#'
+#'
+#' p <- pump
+#'
+#' p$dv <- p$y
+#' p$time <- 0 # dummy time
+#'
+#' f <- function() {
+#'   ini({
+#'     t1 <- 1
+#'     t2 <- 1
+#'     t3 <- 1
+#'     t4 <- 1
+#'     eta1 ~ 1
+#'   })
+#'   model({
+#'     if (group == 1) {
+#'        lp <- t1 + t2 * logtstd
+#'     } else {
+#'        lp <- t3 + t4 * logtstd
+#'     }
+#'     lp <- lp + eta1
+#'     lam <- exp(lp)
+#'     y ~ dpois(lam)
+#'   })
+#' }
+#'
+#' fit <- nlmixr(f, p, est="laplace")
+#'
+#' }
+#'
+laplaceControl <- function(sigdig = 3, ..., nAGQ = 1) {
+  # interaction forces the calculation of the hessian, which is needed
+  # for the adaptive Gaussian quadrature
+  .control <- foceiControl(sigdig = sigdig, ..., nAGQ = nAGQ)
+  class(.control) <- "laplaceControl"
+  .control
+}
+
+#' @rdname nmObjHandleControlObject
+#' @export
+nmObjHandleControlObject.laplaceControl <- function(control, env) assign("laplaceControl", control, envir = env)
+
+#' @rdname getValidNlmixrControl
+#' @export
+getValidNlmixrCtl.laplace <- function(control) {
+  .getValidCtl(
+    control,
+    "laplaceControl",
+    convert = c(.foceiFamilyControlConvertible, "foControl", "foiControl"),
+    convertFun = .foceiFamilyControlAs
+  )
+}
+
+#' @rdname nmObjGetControl
+#' @export
+nmObjGetControl.laplace <- function(x, ...) .nmObjGetControlByClass(x, "laplaceControl")
+
+#' @rdname nmObjGetFoceiControl
+#' @export
+nmObjGetFoceiControl.laplace <- function(x, ...) {
+  .foceiFamilyControlToFoceiControl(x[[1]], "laplaceControl", assign = FALSE)
+}
+
+#'@rdname nlmixr2Est
+#'@export
+nlmixr2Est.laplace <- function(env, ...) {
+  .ui <- env$ui
+  rxode2::assertRxUiIovNoCor(.ui, " for the estimation routine 'laplace'", .var.name = .ui$modelName)
+  .control <- env$control
+  .foceiFamilyControl(env, ..., type = "laplaceControl")
+  .foceiFamilyControlToFoceiControl(env, "laplaceControl")
+  on.exit({
+    if (exists("control", envir = .ui)) {
+      rm("control", envir = .ui)
+    }
+  })
+  env$laplaceControl <- .control
+  env$est <- "laplace"
+  .ui <- env$ui
+  .foceiFamilyReturn(env, .ui, ..., est = "laplace")
+}
+attr(nlmixr2Est.laplace, "nlmixr2LikPenalty") <- "full"
+attr(nlmixr2Est.laplace, "nlmixr2Priors") <- "general"
+attr(nlmixr2Est.laplace, "iov") <- TRUE
+attr(nlmixr2Est.laplace, "covPresent") <- TRUE
+attr(nlmixr2Est.laplace, "unbounded") <- .foUnbounded
+
+#' @export
+rxUiDeparse.laplaceControl <- function(object, var) .rxUiDeparseFoceiControl(object, var, type = "laplaceControl")

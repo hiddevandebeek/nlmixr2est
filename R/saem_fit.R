@@ -1,0 +1,1069 @@
+## saem_fit.R: population PK/PD modeling library
+##
+## Copyright (C) 2014 - 2016  Wenping Wang
+##
+## This file is part of nlmixr2.
+##
+## nlmixr2 is free software: you can redistribute it and/or modify it
+## under the terms of the GNU General Public License as published by
+## the Free Software Foundation, either version 2 of the License, or
+## (at your option) any later version.
+##
+## nlmixr2 is distributed in the hope that it will be useful, but
+## WITHOUT ANY WARRANTY; without even the implied warranty of
+## MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+## GNU General Public License for more details.
+##
+## You should have received a copy of the GNU General Public License
+## along with nlmixr2.  If not, see <http://www.gnu.org/licenses/>.
+
+#' The model the saem kernel's solve pool is set up with
+#'
+#' @param opt saem kernel `opt` list
+#' @return rxode2 model, as `setupRx()` (`src/saem.cpp`) chooses it
+#' @noRd
+.saemSolveModel <- function(opt) {
+  if (is.null(opt$saemPhi1Pred)) {
+    return(opt$.rx)
+  }
+  if (is.null(opt$saemPhi1Hess2)) opt$saemPhi1Pred else opt$saemPhi1Hess2
+}
+
+#' Lay a subject's time-restarting reset episodes end to end
+#'
+#' Offsets each overlapping-time reset episode (started by `evid==3`) as a block
+#' so the times increase within a subject.  SAEM's kernel no longer needs this:
+#' rxode2 keeps the episodes apart itself, so the model's `t`, `tlast()` and
+#' `dosenum()` match `rxSolve()` (#455, #1638).  It is only used to keep the
+#' ar() time gaps across a reset positive.  Columns are resolved by name
+#' (case-insensitive), with positions 1/2/3 as the fallback.
+#' @param dat post-etTrans event data.frame with ID, TIME and EVID columns
+#' @return `dat` with its TIME column offset so each subject's times increase monotonically
+#' @noRd
+.saemMonotonicResetTime <- function(dat) {
+  .nm <- toupper(names(dat))
+  .idCol <- which(.nm == "ID")[1L]
+  if (is.na(.idCol)) {
+    .idCol <- 1L
+  }
+  .timeCol <- which(.nm == "TIME")[1L]
+  if (is.na(.timeCol)) {
+    .timeCol <- 2L
+  }
+  .evidCol <- which(.nm == "EVID")[1L]
+  if (is.na(.evidCol)) {
+    .evidCol <- 3L
+  }
+  .id <- dat[[.idCol]]
+  .time <- dat[[.timeCol]]
+  .evid <- dat[[.evidCol]]
+  .n <- length(.time)
+  if (.n < 2L) {
+    return(dat)
+  }
+  # gap added past the running maximum when a reset would otherwise overlap; its
+  # value does not affect predictions (the reset zeroes the system) -- it only
+  # guarantees strict ordering regardless of the solver's sort stability.
+  .gap <- 1.0
+  .offset <- 0.0
+  .runMax <- -Inf
+  .prevId <- .id[1L]
+  .changed <- FALSE
+  for (.i in seq_len(.n)) {
+    if (!identical(.id[.i], .prevId)) {
+      .offset <- 0.0
+      .runMax <- -Inf
+      .prevId <- .id[.i]
+    }
+    # A reset (evid==3) whose current adjusted time would not advance past the
+    # running maximum starts an overlapping episode: shift it and the rest of the
+    # subject's records just past the running maximum.
+    if (.evid[.i] == 3 && .time[.i] + .offset <= .runMax) {
+      .offset <- .runMax + .gap - .time[.i]
+      .changed <- TRUE
+    }
+    .adj <- .time[.i] + .offset
+    if (.adj > .runMax) {
+      .runMax <- .adj
+    }
+    .time[.i] <- .adj
+  }
+  if (.changed) {
+    dat[[.timeCol]] <- .time
+  }
+  dat
+}
+
+
+#' Let the sampler draw the collapsed IOV columns
+#'
+#' Under the collapsed form's compound-symmetric prior an absent occasion's
+#' column is correlated with the present ones, so freezing it as an
+#' uninformative eta pins `b_i + c_ik` to zero and shrinks Omega.  Drawing it
+#' from its conditional prior is the exact data augmentation (#1504).
+#'
+#' @param ue uninformative-eta mask, one column per phi column
+#' @param revisitCols 0-based phi columns the in-loop revisit re-decides
+#' @param i1 1-based phi1 columns
+#' @param omegaPool pool-group id per phi1 column (0 = not pooled)
+#' @param omegaPoolMean 1 for the collapsed form
+#' @return list of the updated `ue` and `revisitCols`
+#' @noRd
+.saemUeCollapsedPool <- function(ue, revisitCols, i1, omegaPool, omegaPoolMean) {
+  if (!identical(as.integer(omegaPoolMean), 1L) || length(omegaPool) != length(i1)) {
+    return(list(ue = ue, revisitCols = revisitCols))
+  }
+  .cols <- i1[omegaPool > 0L]
+  ue[, .cols] <- 1L
+  list(ue = ue, revisitCols = setdiff(revisitCols, .cols - 1L))
+}
+
+#' Configure an SAEM model
+#'
+#' Configure an SAEM model by generating an input list to the SAEM model function
+#'
+#' @param model a compiled saem model
+#' @param data input data
+#' @param inits initial values
+#' @param mcmc a list of various mcmc options
+#' @param ODEopt optional ODE solving options
+#' @param seed seed for random number generator
+#' @param distribution one of c("normal","poisson","binomial")
+#' @param fixed a character vector of fixed effect only parameters (no random effects attached) to be fixed
+#' @param DEBUG Integer determining if debugging is enabled
+#' @param type indicates the type of optimization for the residuals; Can be one of c("nelder-mead", "newuoa")
+#' @param lambdaRange This indicates the range that Box-Cox and Yeo-Johnson parameters are
+#'   constrained to be;  The default is 3 indicating the range (-3,3)
+#' @param powRange This indicates the range that powers can take for residual errors;
+#'   By default this is 10 indicating the range is c(1/10, 10) or c(0.1,10)
+#' @inheritParams saemControl
+#'
+#' @return Returns a list neede for the saem fit procedure
+#'
+#' @details
+#'    Fit a generalized nonlinear mixed-effect model by he Stochastic
+#'    Approximation Expectation-Maximization (SAEM) algorithm
+#'
+#' @author Wenping Wang & Matthew Fidler
+#' @examples
+#' \donttest{
+#'
+#' # In this ODE system we simply specify the ODEs
+#'
+#' ode <- "d/dt(depot) =-KA*depot;
+#'         d/dt(centr) = KA*depot - KE*centr;"
+#' m1 <- rxode2(ode)
+#'
+#'
+#' # In this ode System, we also specify the concentration as C2 = centr/V
+#'
+#' ode <- "C2 = centr/V;
+#'       d/dt(depot) =-KA*depot;
+#'       d/dt(centr) = KA*depot - KE*centr;"
+#' m2 = rxode2(ode)
+#'
+#' PKpars <- function() {
+#'   CL <- exp(lCL)
+#'   V <- exp(lV)
+#'   KA <- exp(lKA)
+#'   KE <- CL / V
+#' }
+#'
+#' PRED <- function() centr / V
+#' PRED2 <- function() C2
+#'
+#' # You can also use the nlmixr2 UI to run this model and call the lower level functions
+#'
+#' one.compartment <- function() {
+#' ini({
+#'   tka <- 0.45 # Log Ka
+#'   tcl <- 1 # Log Cl
+#'   tv <- 3.45    # Log V
+#'   eta.ka ~ 0.6
+#'   eta.cl ~ 0.3
+#'   eta.v ~ 0.1
+#'   add.sd <- 0.7
+#'   wt.est <- 0.0
+#' })
+#' model({
+#'   ka <- exp(tka + eta.ka)
+#'   cl <- exp(tcl + eta.cl)
+#'   v <- exp(tv + eta.v + wt.est * WT)
+#'   d/dt(depot) = -ka * depot
+#'   d/dt(center) = ka * depot - cl / v * center
+#'   cp = center / v
+#'   cp ~ add(add.sd)
+#' })
+#' }
+#' fit  <- nlmixr2(one.compartment, theo_sd, "saem")
+#' fit
+#'
+#' }
+#' @noRd
+.configsaem <- function(
+  model,
+  data,
+  inits,
+  mcmc = list(niter = c(200, 300), nmc = 3, nu = c(2, 2, 2)),
+  rxControl = list(atol = 1e-6, rtol = 1e-4, method = "lsoda", maxeval = 100000),
+  distribution = c("normal", "poisson", "binomial", "general"),
+  seed = 99,
+  fixedOmega = NULL,
+  fixedOmegaValues = NULL,
+  parHistThetaKeep = NULL,
+  parHistOmegaKeep = NULL,
+  parHistOmegaOffPairs = matrix(integer(0), ncol = 2L),
+  pseudoI1 = integer(0),
+  DEBUG = 0,
+  tol = 1e-4,
+  itmax = 100L,
+  type = c("newuoa", "nelder-mead"),
+  lambdaRange = 3,
+  powRange = 10,
+  odeRecalcFactor = 10^(0.5),
+  maxOdeRecalc = 5L,
+  indTolRelax = TRUE,
+  propZero = c("focei", "legacy"),
+  nSaCov = 0L,
+  nmcCov = 0L,
+  nres,
+  perSa = 0.75,
+  perNoCor = 0.75,
+  perFixOmega = 0.5,
+  perFixResid = 0.75,
+  resFixed,
+  ue,
+  revisitUninformativeEtas = FALSE,
+  ueAlpha = 0.05,
+  ueQ = sqrt(3 / 5),
+  ueTol = 1e-7,
+  mixProb = numeric(0),
+  mixProbMethod = c("regress", "regularized", "annealed"),
+  mixProbStepExp = 1,
+  emStepExp = 1,
+  mixProbPriorN = 20,
+  mixSampleMethod = c("parallel", "msaem"),
+  omegaShareSubpop = integer(0),
+  omegaPool = integer(0),
+  omegaPoolMean = 0L,
+  fixedNoEta = c("hold", "converge")
+) {
+  fixedNoEta <- match.arg(fixedNoEta)
+  if (is.null(fixedOmega)) {
+    stop("requires fixedOmega", call. = FALSE)
+  }
+  if (is.null(fixedOmegaValues)) {
+    stop("requires fixedOmegaValues", call. = FALSE)
+  }
+  if (is.null(parHistThetaKeep)) {
+    stop("requires parHistThetaKeep", call. = FALSE)
+  }
+  if (is.null(parHistOmegaKeep)) {
+    stop("requires parHistOmegaKeep", call. = FALSE)
+  }
+  type.idx <- c("nelder-mead" = 1L, "newuoa" = 2L)
+  type <- match.arg(type)
+  type <- type.idx[type]
+  force(rxControl)
+  .env <- nlmixr2global$nlmixrEvalEnv$envir
+  if (!is.environment(.env)) {
+    .env <- parent.frame(1)
+  }
+  rxControl <- do.call(rxode2::rxControl, rxControl)
+  rxControl$envir <- .env
+  # All of saem's RNG now draws from the rxode2 threefry engine (the do_mcmc
+  # proposals via setSeedEng1 streams, the phiM init via rxnorm), which the
+  # rxWithSeed() wrapper in .saemFitModel seeds and restores -- no set.seed needed.
+  distribution.idx <- c("normal" = 1, "poisson" = 2, "binomial" = 3, "general" = 4)
+  distribution <- match.arg(distribution)
+  distribution <- distribution.idx[distribution]
+  ## rxode2::rxTrans(data, model)
+  data <- list(nmdat = data)
+
+  neq <- attr(model$saem_mod, "neq")
+  nlhs <- attr(model$saem_mod, "nlhs")
+  inPars <- attr(model$saem_mod, "inPars")
+  ninputpars <- length(inPars)
+  opt <- optM <- c(list(neq = neq, nlhs = nlhs, inits = numeric(neq)), ninputpars = ninputpars, inPars = inPars)
+
+  model$N.eta <- attr(model$saem_mod, "nrhs")
+  model$nendpnt <- attr(model$saem_mod, "nendpnt")
+  if (is.null(model$nendpnt)) {
+    model$nendpnt <- 1
+  }
+  if (is.null(model$log.eta)) {
+    model$log.eta <- rep(TRUE, model$N.eta)
+  }
+  if (is.null(model$omega)) {
+    model$omega <- diag(model$N.eta)
+  }
+  if (is.null(model$res.mod)) {
+    model$res.mod <- rep(1, model$nendpnt)
+  }
+  if (is.null(inits$omega)) {
+    inits$omega <- rep(1, model$N.eta) * 4
+  }
+  if (is.null(inits$ares)) {
+    inits$ares <- 10
+  }
+  if (is.null(inits$bres)) {
+    inits$bres <- 1
+  }
+  if (is.null(inits$cres)) {
+    inits$cres <- 1
+  }
+  if (is.null(inits$lres)) {
+    inits$lres <- 1
+  }
+  if (is.null(mcmc$print)) {
+    mcmc$print <- 1
+  }
+  if (model$N.eta - length(inits$theta) > 0) {
+    inits$theta <- c(inits$theta, rep(NA_real_, model$N.eta - length(inits$theta)))
+  }
+  if (is.null(names(inits$theta))) {
+    names(inits$theta) <- rep("", length(inits$theta))
+  }
+  .nt <- names(inits$theta)
+  .nt <- .nt[!is.na(.nt)]
+  inits.save <- inits
+  inits$theta.fix <- matrix(names(inits$theta), byrow = TRUE, ncol = model$N.eta)
+  inits$theta <- matrix(inits$theta, byrow = TRUE, ncol = model$N.eta)
+  model$cov.mod <- 1 - is.na(inits$theta)
+  data$N.covar <- nrow(inits$theta) - 1
+  inits$theta[is.na(inits$theta)] <- 0
+
+  ###  FIXME: chk covars as char vec
+  wh <- setdiff(c(model$covars, inPars), names(data$nmdat))
+  if (length(wh)) {
+    msg <- paste0("covariate(s) not found: ", paste(wh, collapse = ", "))
+    stop(msg)
+  }
+  s <- subset(data$nmdat, EVID == 0)
+  # a general-likelihood model lists DV in inPars; DV is already included, so keep
+  # the column set unique to avoid a duplicated DV column (which would make the
+  # observation vector data$data[, "DV"] a matrix).
+  data$data <- as.matrix(s[, unique(c("ID", "TIME", "DV", model$covars, inPars))])
+
+  # Subjects without an observation are now dropped upstream, so the previous
+  # "No data with ID" guard here is unreachable and has been removed.
+
+  nphi <- model$N.eta
+  mcov <- model$cov.mod
+  covstruct <- model$omega
+
+  check <- sum((covstruct - t(covstruct)) != 0)
+  if (check) {
+    stop("illegal covstruct")
+  }
+  check <- nphi - dim(covstruct)[1]
+  if (check) {
+    stop("nphi and covstruct dim mismatch")
+  }
+
+  check <- prod(mcov[1, ])
+  if (check == 0) {
+    print(mcov)
+    stop("structural parameter(s) absent", call. = FALSE)
+  }
+  check <- nphi - dim(mcov)[2]
+  if (check) {
+    stop("nphi and ncol(mcov) mismatch")
+  }
+  check <- sum(dim(inits$theta) - dim(mcov) != 0)
+  if (check) {
+    stop("initial theta's and mcov dim mismatch")
+  }
+  check <- data$N.covar + 1 - dim(mcov)[1]
+  if (check) {
+    stop("dim mcov and N.covar mismatch")
+  }
+
+  check <- length(model$log.eta) - nphi
+  if (check) {
+    stop("jlog length and nphi mismatch")
+  }
+
+  check <- length(inits$omega) - nphi
+  if (check) {
+    stop("length of omega inits and nphi mismatch")
+  }
+
+  check <- prod(is.element(covstruct, c(0, 1)))
+  if (check == 0) {
+    warning("non-zero value(s) in covstruct set to 1")
+  }
+  covstruct[covstruct != 0] <- 1
+
+  check <- prod(is.element(mcov, c(0, 1)))
+  if (check == 0) {
+    warning("non-zero value(s) in mcov set to 1")
+  }
+  mcov[mcov != 0] <- 1
+
+  check <- sum(inits$theta[1, model$log.eta] <= 0)
+  if (check) {
+    stop("illegal initial theta's")
+  }
+  check <- sum(inits$omega <= 0)
+  if (check) {
+    stop("illegal initial omega")
+  }
+  # check = inits$sigma2<=0
+  # if (check) stop("illegal initial sigma2")
+  check <- sum(diag(covstruct) == 1)
+  if (!check) {
+    stop("0 ETA's")
+  }
+  y <- data$data[, "DV"]
+  id <- data$data[, "ID"]
+  check <- any(diff(unique(id)) != 1)
+  if (check) {
+    stop("saem classic UI needs sequential ID. check your data")
+  }
+  ntotal <- length(id)
+  N <- length(unique(id))
+  if (is.null(model$covars)) {
+    covariables <- NULL
+  } else {
+    covariables <- unlist(stats::aggregate(as.data.frame(data$data[, model$covars, drop = FALSE]), list(id), unique)[,
+      -1,
+      drop = FALSE
+    ])
+  }
+  if (!is.null(covariables)) {
+    if (length(covariables) == N * data$N.covar) {
+      dim(covariables) <- c(N, data$N.covar)
+    } else {
+      message("covariables")
+      print(covariables)
+      message("covars")
+      print(model$covars)
+      print(data$N.covar)
+      stop("internal covariate mismatch for 'saem'", call. = FALSE)
+    }
+  }
+  nb_measures <- table(id)
+  mlen <- max(nb_measures)
+  io <- t(sapply(nb_measures, function(x) rep(1:0, c(x, mlen - x))))
+  indio <- grep(1, t(io)) - 1
+
+  if (is.null(data$nmdat$CMT)) {
+    data$nmdat$CMT <- 1
+  } ## CHECKME
+  if (any(is.na(data$nmdat$CMT))) {
+    stop("'CMT' has NA(s)")
+  }
+  ## CHECKME
+  .nobs <- 0
+  dat <- .nmEtTransSolve(
+    data$nmdat,
+    attr(model$saem_mod, "rx"),
+    rxControl,
+    dropUnits = TRUE,
+    allTimeVar = TRUE
+  )
+  .etSolve <- dat
+  .nobs <- attr(class(dat), ".rxode2.lst")$nobs
+  nmc <- .saemNmc(
+    mcmc$nmc,
+    as.vector(nb_measures),
+    residMcmc = length(pseudoI1) > 0L,
+    mixture = length(mixProb) > 1L,
+    sampling = .saemSampling(dat, as.vector(nb_measures))
+  )
+  nmcEm <- if (is.null(mcmc$nmcEm)) nmc else as.integer(round(min(mcmc$nmcEm, nmc)))
+  if (nmcEm < nmc && length(mixProb) > 0L) {
+    warning("nmcEm ignored for mixture models", call. = FALSE)
+    nmcEm <- nmc
+  }
+  dat <- as.data.frame(dat) # convert back evid=3 oddness...
+  ## if(length(dat) !=7) stop("SAEM doesn't support time varying covariates yet.");
+  .rx <- attr(model$saem_mod, "rx")
+  # saemControl(nonMuThetaOpt="newton"): solve the variant carrying exact
+  # d(rx_pred_)/d(phi0) outputs; it shares saem_mod's params() order
+  if (!is.null(model$saemNewtonRx)) {
+    .rx <- model$saemNewtonRx
+    opt$saemPhi0SensIx <- model$saemNewtonIx
+    opt$saemPhi0SensCensIx <- model$saemNewtonCensIx
+  }
+  .pars <- .rx$params
+  .pars <- setNames(rep(1.1, length(.pars)), .pars)
+  .pars <- .pars[!(names(.pars) %in% inPars)]
+  opt$.rx <- .rx
+  opt$saemLhsHist <- any(vapply(list(.rx, model$saemPhi1Pred, model$saemPhi1Hess2), .saemReadsLhsHist, logical(1)))
+  opt$.pars <- .pars
+  # Phase 4 (SAEM general-likelihood theta plan): the phi1-inner exact-Hessian
+  # model and its pred-only FD-fallback peer, when this is a general-lik fit --
+  # setupRx (src/saem.cpp) registers them as odeSwap peers of SAEM's own model
+  # (opt$.rx) so the phi1 theta step can read a Laplace-corrected objective
+  # without a separate FOCEi setup/solve.  NULL for a non-general-lik fit
+  # (nothing attached model$saemPhi1Hess2/Pred), and innerHess2 may itself be
+  # NULL for some model shapes (e.g. linCmt()) -- setupRx treats a NULL the
+  # same as "not present".
+  if (distribution == 4L) {
+    opt$saemPhi1Hess2 <- model$saemPhi1Hess2
+    opt$saemPhi1Pred <- model$saemPhi1Pred
+    opt$saemPhi1ThetaKind <- model$saemPhi1ThetaKind
+    opt$saemPhi1ThetaCol <- model$saemPhi1ThetaCol
+    opt$saemPhi1ThetaFixedVal <- model$saemPhi1ThetaFixedVal
+    opt$saemPhi1EtaCol <- model$saemPhi1EtaCol
+    opt$saemPhi1DvCol <- model$saemPhi1DvCol
+    opt$saemPhi1DvColHess2 <- model$saemPhi1DvColHess2
+    opt$saemGenCensIx <- model$saemGenCensIx
+  }
+  # the model setupRx() (src/saem.cpp) solves; a different one needs its own table
+  .solveRx <- .saemSolveModel(opt)
+  if (!identical(.nmLibName(.solveRx), .nmLibName(attr(model$saem_mod, "rx")))) {
+    .etSolve <- .nmEtTransSolve(data$nmdat, .solveRx, rxControl, dropUnits = TRUE)
+  }
+  ## opt$.dat <- dat;
+  # normally drop 'dv' by name (the kernel gets observations separately as 'y').
+  # A general log-likelihood model, though, references DV in its rx_pred_ (the ll
+  # expression), so DV must be kept as a solve input -- otherwise rxode2 reports
+  # "parameter(s) required for solving: DV".  Detect that from inPars (which lists
+  # DV for such a model) and keep the column, exposed to the solve as "DV".
+  .dvCol <- which(tolower(names(dat)) == "dv")
+  if (length(.dvCol) != 1L || .dvCol != 6L) {
+    stop("internal error: unexpected etTrans column layout in .configsaem (expected 'dv' as column 6)", call. = FALSE)
+  }
+  .dvIsInput <- any(toupper(inPars) == "DV")
+  .dvVals <- if (.dvIsInput) dat[[.dvCol]] else NULL
+  dat <- as.data.frame(dat[, -.dvCol])
+  names(dat) <- vapply(
+    names(dat),
+    function(n) {
+      if (n %in% inPars) {
+        return(n)
+      }
+      return(toupper(n))
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
+  # general-likelihood models reference DV in the solve; append it as a named
+  # input at the END so the fixed ID/TIME/EVID/... column layout the kernel reads
+  # positionally is unchanged, while rxode2 still supplies DV to the model by name.
+  if (.dvIsInput) {
+    dat[["DV"]] <- .dvVals
+  }
+
+  dat$ID <- as.integer(dat$ID)
+
+  evt <- dat
+  evt$ID <- evt$ID - 1
+
+  # i1:
+  i1 <- grep(1, diag(covstruct))
+  i0 <- grep(0, diag(covstruct))
+  nphi1 <- sum(diag(covstruct))
+  nphi0 <- nphi - nphi1
+  nlambda1 <- sum(mcov[, i1])
+  nlambda0 <- sum(mcov[, i0])
+  nlambda <- nlambda1 + nlambda0
+  Mcovariables <- cbind(rep(1, N), covariables)[, seq_len(nrow(mcov))]
+  dim(Mcovariables) <- c(length(Mcovariables) / nrow(mcov), nrow(mcov)) # FIXME
+
+  # get fixed ix
+  fixed <- inits$theta.fix != ""
+  wh <- fixed[, i1][mcov[, i1] == 1]
+  len <- length(wh)
+  fixed.i1 <- (1:len)[wh] - 1
+  wh <- fixed[, i0][mcov[, i0] == 1]
+  len <- length(wh)
+  fixed.i0 <- (1:len)[wh] - 1
+  # phi0 columns with every coefficient fixed: held, never sampled per subject
+  # ("converge" samples them and lets them arrive at the fixed value)
+  hold.i0 <- if (fixedNoEta == "hold") {
+    which(vapply(i0, function(j) all(fixed[mcov[, j] == 1, j]), logical(1))) - 1L
+  } else {
+    integer(0)
+  }
+
+  jlog1 <- grep(TRUE, model$log.eta)
+  covstruct1 <- covstruct[i1, i1]
+  dim(covstruct1) <- c(nphi1, nphi1)
+
+  mcov1 <- matrix(mcov[, i1], ncol = length(i1))
+  mcov0 <- matrix(mcov[, i0], nrow = nrow(mcov), ncol = length(i0))
+  ind_cov1 <- grep(1, mcov1[mcov1 > 0]) - 1
+  ind_cov0 <- grep(1, mcov0[mcov0 > 0]) - 1
+
+  for (x in jlog1) {
+    inits$theta[1, x] <- log(inits$theta[1, x])
+  }
+
+  idx <- as.vector(mcov1 > 0)
+  COV1 <- Mcovariables[, row(mcov1)[idx]]
+  dim(COV1) <- c(N, sum(idx))
+  COV21 <- crossprod(COV1)
+
+  x <- mcov1 * col(mcov1)
+  x <- sapply(x[idx], function(x) {
+    ret <- rep(0, nphi1)
+    ret[x] <- 1
+    ret
+  })
+  LCOV1 <- t(x)
+  dim(LCOV1) <- c(nlambda1, nphi1)
+  pc1 <- apply(LCOV1, 2, sum)
+
+  x1 <- diag(sum(idx))
+  diag(x1) <- inits$theta[, i1][idx]
+  MCOV1 <- x1 %*% LCOV1
+  jcov1 <- grep(1, LCOV1) - 1
+
+  idx <- as.vector(mcov0 > 0)
+  COV0 <- Mcovariables[, row(mcov0)[idx]]
+  dim(COV0) <- c(N, sum(idx))
+  COV20 <- crossprod(COV0)
+
+  x <- mcov0 * col(mcov0)
+  x <- sapply(x[idx], function(x) {
+    ret <- rep(0, nphi0)
+    ret[x] <- 1
+    ret
+  })
+  LCOV0 <- t(x)
+  dim(LCOV0) <- c(nlambda0, nphi0)
+
+  x1 <- diag(sum(idx))
+  diag(x1) <- inits$theta[, i0][idx]
+  if (dim(x1)[1] > 0) {
+    MCOV0 <- x1 %*% LCOV0
+  } else {
+    MCOV0 <- matrix(x1, nrow = 0, ncol = dim(LCOV0)[2])
+  }
+  jcov0 <- grep(1, LCOV0) - 1
+
+  mprior_phi1 <- Mcovariables %*% inits$theta[, i1, drop = FALSE]
+  mprior_phi0 <- Mcovariables %*% inits$theta[, i0, drop = FALSE]
+
+  Gamma2_phi1 <- diag(nphi1)
+  diag(Gamma2_phi1) <- inits$omega[i1]
+  Gamma2_phi0 <- diag(nphi0)
+  diag(Gamma2_phi0) <- inits$omega[i0]
+
+  Gamma2_phi1fixedIx <- fixedOmega[i1, i1, drop = FALSE]
+  Gamma2_phi1fixedValues <- fixedOmegaValues[i1, i1, drop = FALSE]
+  Gamma2_phi1fixed <- as.integer(any(Gamma2_phi1fixedIx == 1L))
+
+  phiM <- matrix(0, N, nphi)
+  phiM[, i1] <- mprior_phi1
+  phiM[, i0] <- mprior_phi0
+  phiM <- phiM[rep(1:N, nmc), , drop = FALSE]
+  .tmp <- diag(sqrt(inits$omega))
+  if (model$N.eta == 1) {
+    .tmp <- matrix(sqrt(inits$omega))
+  }
+  .dim <- dimnames(ue)[[2]]
+  .ue <- do.call(
+    "cbind",
+    lapply(names(model$log.eta), function(n) {
+      if (n %in% .dim) {
+        return(ue[, n])
+      }
+      rep(1L, length(ue[, 1]))
+    })
+  )
+  dimnames(.ue) <- list(NULL, names(model$log.eta))
+  # phi columns the initial test decided (0-based), and the iteration to re-decide at.
+  # Mixture models are excluded: their initial test runs through a separate pruned
+  # model (R/uninformativeEtas.R) that the in-loop probe does not reproduce.
+  .ueRevisitCols <- which(names(model$log.eta) %in% .dim) - 1L
+  .uePool <- .saemUeCollapsedPool(.ue, .ueRevisitCols, i1, omegaPool, omegaPoolMean)
+  .ue <- .uePool$ue
+  .ueRevisitCols <- .uePool$revisitCols
+  # the same probe half-width the first test used: qnorm(1-alpha/2) * sd * q, from the
+  # INITIAL omega, so the revisit differs from the first test only in theta
+  .ueDelta <- qnorm(1 - ueAlpha / 2) * sqrt(inits$omega[.ueRevisitCols + 1L]) * ueQ
+  .ueRevisitIter <- -1L
+  if (revisitUninformativeEtas && length(mixProb) == 0L && length(.ueRevisitCols) > 0L) {
+    .ueRevisitIter <- as.integer(mcmc$niter[1])
+  }
+
+  # threefry-engine draw (seeded by the rxWithSeed wrapper), so saem's RNG no
+  # longer depends on R's set.seed -- all deviates come from the rxode2 engine
+  # held (fixed) phi0 columns start at their value and take no draws
+  .free <- setdiff(seq_len(nphi), i0[hold.i0 + 1L])
+  .mat2 <- matrix(0, nrow(phiM), ncol(phiM))
+  .mat2[, .free] <- rxode2::rxnorm(n = nrow(phiM) * length(.free))
+  # a general likelihood starts the phi0 columns at their thetas: the draw's
+  # variance is an arbitrary 1 and, for example, g in exp(g * time) overflows
+  # the likelihood, which then drags the phi1 chains far off (tte())
+  if (distribution == 4L) {
+    .mat2[, i0] <- 0
+  }
+  .ue <- .ue[rep(1:N, nmc), , drop = FALSE] * 1.0
+  .mat2 <- .mat2 * .ue
+  phiM <- phiM + .mat2 %*% .tmp
+  # now replace with what is needed inside saem sampling
+
+  # Since the .mat2 is adjusted for uninformative etas, the phiM stats
+  # do not need to be adjusted
+  mc.idx <- rep(1:N, nmc)
+  statphi <- sapply(1:nphi, function(x) {
+    tapply(phiM[, x], mc.idx, mean)
+  })
+  statphi11 <- statphi[, i1]
+  dim(statphi11) <- c(N, length(i1))
+  statphi01 <- statphi[, i0]
+  dim(statphi01) <- c(N, length(i0))
+  statphi12 <- crossprod(phiM[, i1])
+  statphi02 <- crossprod(phiM[, i0])
+
+  # x = mcov *cumsum(mcov)
+  # x1 = cbind(x[,i1], x[,i0])
+  # indiphi = order(x1[x1>0])	#FINDME
+
+  niter <- sum(mcmc$niter)
+  niter_phi0 <- round(niter * .5)
+  # nBurn="auto": the schedule runs nBurnMax burn-in iterations but may skip to
+  # the EM phase from nBurnMin on, so burn-in fractions are of nBurnMin and an
+  # EM-phase niter_phi0 keeps its offset into the EM phase
+  .nBurnAuto <- isTRUE(mcmc$nBurnAuto)
+  .nBurn <- mcmc$niter[1]
+  if (.nBurnAuto) {
+    .nBurn <- min(mcmc$nBurnMin, mcmc$niter[1])
+    niter_phi0 <- round((.nBurn + mcmc$niter[2]) * .5)
+    if (niter_phi0 >= .nBurn) {
+      niter_phi0 <- niter_phi0 + mcmc$niter[1] - .nBurn
+    }
+  }
+  # a general likelihood refines its eta-less thetas by their likelihood from
+  # niter_phi0Refine on, which must lie in the burn-in: in the EM phase the step
+  # is too small to move them (tte() with a time slope stopped far from the ML);
+  # the phi1 pool step keeps starting at niter_phi0
+  niter_phi0Refine <- niter_phi0
+  if (distribution == 4L) {
+    niter_phi0Refine <- min(niter_phi0, round(.nBurn / 2))
+  }
+  nb_sa <- round(.nBurn * perSa)
+  nb_correl <- round(.nBurn * perNoCor)
+  nb_fixOmega <- round(.nBurn * perFixOmega)
+  nb_fixResid <- round(.nBurn * perFixResid)
+  mixProbMethod <- match.arg(mixProbMethod)
+  mixSampleMethod <- match.arg(mixSampleMethod)
+  minv <- rep(1e-20, nphi)
+  if (length(mixProb) > 1L) {
+    # Mixture fits: floor population-only phi0 params higher to keep
+    # covariance stable (mixture-weighted Gamma2_phi0 can be near-singular).
+    minv[i0] <- 1.0
+  }
+
+  # preserve par order when printing iter history
+  mcov[mcov == 1] <- 1:nlambda
+  ilambda1 <- mcov[, i1]
+  ilambda1 <- ilambda1[ilambda1 > 0] - 1
+  ilambda0 <- mcov[, i0]
+  ilambda0 <- ilambda0[ilambda0 > 0] - 1
+
+  i1 <- i1 - 1
+  i0 <- i0 - 1
+  # Phase 4 (SAEM general-likelihood theta plan): setupRx (src/saem.cpp)
+  # reads i0/i1 directly from opt (not the top-level cfg) to route the
+  # pooled per-row solve's phi1/phi0 column lookups -- only meaningful when
+  # opt$saemPhi1* was attached above (distribution==4, map resolved), but
+  # harmless to always carry.
+  opt$i0 <- as.integer(i0)
+  opt$i1 <- as.integer(i1)
+  opt$distribution <- distribution
+  opt$paramUpdate <- attr(model$saem_mod, "paramUpdate")
+  optM$paramUpdate <- attr(model$saem_mod, "paramUpdate")
+  opt$rxControl <- rxControl
+  optM$rxControl <- rxControl
+  # setupRx (src/saem.cpp) solves these through rxSolve_() + ind_solve()
+  .nlmixr2estLoadModels(list(opt$saemPhi1Hess2, opt$saemPhi1Pred))
+  .nlmixr2estSetModelBand(list(.rx, opt$saemPhi1Hess2, opt$saemPhi1Pred), rxControl)
+  cfg <- list(
+    rxControl = rxControl,
+    ue = .ue,
+    # end-of-burn-in re-run of the uninformative-eta test (src/saem.cpp
+    # revisitUninformativeEtas).  ueRevisitIter < 0 disables it; the columns are the
+    # 0-based phi columns the FIRST test actually decided, so a column it never
+    # covered is not newly frozen by the revisit.
+    ueRevisitIter = .ueRevisitIter,
+    ueRevisitCols = .ueRevisitCols,
+    ueDelta = .ueDelta,
+    ueTol = ueTol,
+    inits = inits.save,
+    nu = mcmc$nu,
+    niter = niter,
+    nPhase1 = mcmc$niter[1],
+    nBurnAuto = as.integer(.nBurnAuto),
+    nBurnMin = as.integer(.nBurn),
+    nBurnWindow = 100L,
+    nBurnBatch = 5L,
+    nb_sa = nb_sa,
+    nb_correl = nb_correl,
+    nb_fixOmega = nb_fixOmega,
+    nb_fixResid = nb_fixResid,
+    niter_phi0 = niter_phi0,
+    niter_phi0Refine = niter_phi0Refine,
+    nmc = nmc,
+    nmcEm = nmcEm,
+    coef_phi0 = .9638, # FIXME
+    rmcmc = if (is.null(mcmc$rmcmc)) 0.5 else mcmc$rmcmc,
+    rwOmega = as.integer(identical(mcmc$proposal, "omega")),
+    coef_sa = .95,
+    nSaCov = nSaCov,
+    nmcCov = as.integer(nmcCov),
+    # the SA gains are computed in the kernel (src/saem.cpp saemGains())
+    mixProbStepExp = mixProbStepExp,
+    emStepExp = emStepExp,
+    mixProbMethod = if (identical(mixProbMethod, "regularized")) 1L else 0L,
+    # resolved string form; the "regress" membership-as-regressor path
+    # dispatches on this (the integer above stays regularized/annealed only).
+    mixProbMethodStr = mixProbMethod,
+    mixProbPriorN = mixProbPriorN,
+    mixSampleMethod = if (identical(mixSampleMethod, "msaem")) 1L else 0L,
+    minv = minv,
+    N = N,
+    ntotal = ntotal,
+    y = y,
+    phiM = phiM,
+    # the kernel reads the matrix; the solves use the table it came from
+    evt = structure(as.matrix(evt), etTran = .etSolve),
+    mlen = mlen,
+    indio = indio,
+
+    pc1 = pc1,
+    covstruct1 = covstruct1,
+    Mcovariables = Mcovariables,
+
+    i1 = i1,
+    i0 = i0,
+    nphi1 = nphi1,
+    nphi0 = nphi0,
+    nlambda1 = nlambda1,
+    nlambda0 = nlambda0,
+    COV0 = COV0,
+    COV1 = COV1,
+    COV20 = COV20,
+    COV21 = COV21,
+    LCOV0 = LCOV0,
+    LCOV1 = LCOV1,
+    MCOV0 = MCOV0,
+    MCOV1 = MCOV1,
+    Gamma2_phi0 = Gamma2_phi0,
+    Gamma2_phi1 = Gamma2_phi1,
+    Gamma2_phi1fixed = Gamma2_phi1fixed,
+    Gamma2_phi1fixedIx = Gamma2_phi1fixedIx,
+    Gamma2_phi1fixedValues = Gamma2_phi1fixedValues,
+    omegaShareSubpop = omegaShareSubpop,
+    # phi1 columns sharing a non-zero group id estimate ONE variance (the
+    # inter-occasion Psi of a two-level model); 0 means the column has its own
+    omegaPool = as.integer(omegaPool),
+    # 1 when those groups also share ONE mean (collapsed IOV)
+    omegaPoolMean = as.integer(omegaPoolMean),
+    mprior_phi0 = mprior_phi0,
+    mprior_phi1 = mprior_phi1,
+    jcov0 = jcov0,
+    jcov1 = jcov1,
+    ind_cov0 = ind_cov0,
+    ind_cov1 = ind_cov1,
+    statphi11 = statphi11,
+    statphi01 = statphi01,
+    statphi02 = statphi02,
+    statphi12 = statphi12,
+    res.mod = model$res.mod,
+    ares = inits$ares,
+    bres = inits$bres,
+    cres = inits$cres,
+    lres = inits$lres,
+    opt = opt,
+    optM = optM,
+    distribution = distribution,
+    parHistThetaKeep = parHistThetaKeep,
+    parHistOmegaKeep = parHistOmegaKeep,
+    parHistOmegaOffPairs = parHistOmegaOffPairs,
+    seed = seed,
+    fixed.i1 = fixed.i1,
+    fixed.i0 = fixed.i0,
+    hold.i0 = as.integer(hold.i0),
+    # temporary-eta phi1 columns keep saem's own mean update (see refinePhi1Lik)
+    pseudo.i1 = as.integer(pseudoI1),
+    ilambda1 = as.integer(ilambda1),
+    ilambda0 = as.integer(ilambda0),
+    nobs = .nobs,
+    resFixed = resFixed
+  )
+
+  ## CHECKME
+  s <- cfg$evt[cfg$evt[, "EVID"] == 0, "CMT"]
+  cfg$opt$cmt_endpnt <- cfg$optM$cmt_endpnt <- sort(unique(s))
+  cfg$nendpnt <- length(unique(s))
+  if (model$nendpnt != cfg$nendpnt) {
+    msg <- paste0(
+      sprintf("mis-match in number of endpoints between the model (%d) and the data (%d)", model$nendpnt, cfg$nendpnt),
+      sprintf(
+        "\nthe data has observations (EVID=0) in %d compartment(s): %s",
+        cfg$nendpnt,
+        paste(cfg$opt$cmt_endpnt, collapse = ", ")
+      ),
+      "\ncheck that the 'CMT'/'DVID' values in your dataset match the number of",
+      "\nendpoints (model error terms like 'cp ~ add(add.sd)') defined in your model"
+    )
+    stop(msg, call. = FALSE)
+  }
+  t <- unlist(split(seq_along(s), s))
+  cfg$ys <- cfg$y[t]
+  cfg$ix_sorting <- t - 1 # c-index for sorting by endpnt
+  cfg$y_offset <- c(0, cumsum(table(s)))
+  .s_cmt <- cfg$evt[cfg$evt[, "EVID"] == 0, "CMT"]
+  cfg$ix_endpnt <- as.integer(as.factor(.s_cmt)) - 1 # to derive vecares & vecbres (N-subject only)
+  .s_id <- cfg$evt[cfg$evt[, "EVID"] == 0, "ID"]
+  .obs_counts <- as.integer(table(.s_id)) # obs per subject in evt (N entries)
+  .t <- cumsum(c(0L, rep(.obs_counts, cfg$nmc))) # N*nmc + 1 entries
+  cfg$ix_idM <- cbind(.t[-length(.t)], .t[-1] - 1L) # c-index of obs records of each subject
+
+  # AR(1) autocorrelated residuals (continuous-time): for each observation (in
+  # the original 1-chain order the E-step uses) find the previous same-subject-
+  # same-endpoint observation (time order = record order for sorted data) and the
+  # time gap to it, so the whitened conditional likelihood can carry the previous
+  # residual.  arActive/arCor default off; the model sets them when it has ar()
+  # (currently gated off by the saem opt-out assert).
+  # gaps across a time-restarting reset stay positive (episodes laid end to end)
+  .arEvt <- .saemMonotonicResetTime(as.data.frame(cfg$evt))
+  .arTime <- .arEvt$TIME[.arEvt$EVID == 0]
+  .arGrp <- paste0(.s_id, "_", cfg$ix_endpnt)
+  # prev 1-based orig idx
+  .arPos <- stats::ave(seq_along(.arGrp), .arGrp, FUN = function(.v) c(NA_integer_, utils::head(.v, -1L)))
+  cfg$arPrev <- ifelse(is.na(.arPos), -1L, .arPos - 1L) # 0-based, -1 = first
+  cfg$arDt <- ifelse(is.na(.arPos), 0, .arTime - .arTime[.arPos])
+  cfg$arActive <- as.integer(if (is.null(model$arActive)) rep(0L, cfg$nendpnt) else model$arActive)
+  cfg$arCor <- as.double(if (is.null(model$arCor)) rep(0, cfg$nendpnt) else model$arCor)
+
+  cfg$ares <- rep(10, cfg$nendpnt)
+  cfg$bres <- rep(1, cfg$nendpnt)
+  cfg$cres <- rep(1, cfg$nendpnt)
+  cfg$lres <- rep(1, cfg$nendpnt)
+  cfg$yj <- rep(2L, cfg$nendpnt)
+  cfg$propT <- rep(0L, cfg$nendpnt)
+  cfg$lambda <- rep(1.0, cfg$nendpnt)
+  cfg$low <- rep(0.0, cfg$nendpnt)
+  cfg$hi <- rep(1.0, cfg$nendpnt)
+  # res.mod codes without an additive/proportional component leave that
+  # component's cfg value at its nonzero default (10/1) forever: the M-step
+  # switch for that res.mod never assigns it (src/saem.cpp), so an unzeroed
+  # bres/ares corrupts g = ares + bres*|ft| with a spurious component (#914).
+  cfg$ares[cfg$res.mod == 2] <- 0 # prop
+  cfg$ares[cfg$res.mod == 3] <- 0 # pow
+  cfg$ares[cfg$res.mod == 7] <- 0 # prop + lambda
+  cfg$ares[cfg$res.mod == 8] <- 0 # pow + lambda
+  cfg$bres[cfg$res.mod == 1] <- 0 # add
+  cfg$bres[cfg$res.mod == 6] <- 0 # add + lambda
+  cfg$res_offset <- cumsum(c(0L, nres))
+  nMix <- max(1L, length(mixProb))
+  cfg$nMix <- nMix
+  cfg$mixProb <- mixProb
+  cfg$par.hist <- matrix(
+    0,
+    cfg$niter,
+    sum(parHistThetaKeep) + sum(parHistOmegaKeep) + nrow(parHistOmegaOffPairs) + sum(1L - resFixed) + (nMix - 1L)
+  )
+
+  cfg$DEBUG <- cfg$opt$DEBUG <- cfg$optM$DEBUG <- DEBUG
+  cfg$tol <- tol
+  cfg$itmax <- itmax
+  cfg$type <- type
+  cfg$lambdaRange <- lambdaRange
+  cfg$powRange <- powRange
+  cfg$odeRecalcFactor <- odeRecalcFactor
+  cfg$maxOdeRecalc <- maxOdeRecalc
+  cfg$indTolRelax <- indTolRelax
+  # the kernel's zero-prediction rule: 0 FOCEi's, 1 the legacy saem one
+  cfg$propZero <- if (match.arg(propZero) == "legacy") 1L else 0L
+  cfg
+}
+
+#' The standard errors of an SAEM fit's thetas, in `Plambda` order
+#'
+#' The leading block of `Ha` is laid out `[ilambda1][ilambda0]` (the
+#' mu-referenced thetas, then those with no eta), not in `Plambda` order.  A
+#' theta with no eta holds the pseudo-information `1/gamma2_phi0` there, so it
+#' gets no standard error.
+#' @param fit a saemFit object
+#' @return list(theta, se, H): `H` is the inverse of the mu-referenced block
+#'   in kernel order, `se` is `NA` where there is none or the layout is unknown
+#' @noRd
+.saemFitThetaSe <- function(fit) {
+  .th <- fit$Plambda
+  .nth <- length(.th)
+  .se <- rep(NA_real_, .nth)
+  .cfg <- attr(fit, "saem.cfg")
+  # a fit keeps the phi indices (i1/i0); they are the lambda indices when they
+  # cover every theta (no covariate coefficients)
+  .i1 <- if (is.null(.cfg$ilambda1)) .cfg$i1 else .cfg$ilambda1
+  .i0 <- if (is.null(.cfg$ilambda0)) .cfg$i0 else .cfg$ilambda0
+  .ord <- c(.i1, .i0) + 1L
+  .H <- NULL
+  if (length(.ord) == .nth && !anyDuplicated(.ord) && length(.i1) > 0L) {
+    # the mu-referenced rows come first; the phi0 rows hold no information
+    .k <- seq_along(.i1)
+    .H <- tryCatch(solve(fit$Ha[.k, .k, drop = FALSE]), error = function(e) NULL)
+    if (!is.null(.H)) .se[.i1 + 1L] <- sqrt(diag(.H))
+  }
+  list(theta = .th, se = .se, H = .H)
+}
+
+#' Print an SAEM model fit summary
+#'
+#' Print an SAEM model fit summary
+#'
+#' @param object a saemFit object
+#' @param ... others
+#' @return a list
+#' @export
+summary.saemFit <- function(object, ...) {
+  .s <- .saemFitThetaSe(object)
+  m <- cbind(exp(.s$theta), .s$theta, .s$se)
+  dimnames(m)[[2]] <- c("th", "log(th)", "se(log_th)")
+  cat("THETA:\n")
+  print(m)
+  cat("\nOMEGA:\n")
+  print(object$Gamma2_phi1)
+  if (any(object$sig2 == 0)) {
+    cat("\nSIGMA:\n")
+    print(max(object$sig2^2))
+  } else {
+    cat("\nARES & BRES:\n")
+    print(object$sig2)
+  }
+  invisible(list(theta = .s$theta, se = .s$se, H = .s$H, omega = object$Gamma2_phi1, eta = object$mpost_phi))
+}
+
+#' Print an SAEM model fit summary
+#'
+#' Print an SAEM model fit summary
+#'
+#' @param x a saemFit object
+#' @param ... others
+#' @return a list
+#' @export
+print.saemFit <- function(x, ...) {
+  summary.saemFit(x, ...)
+}
+
+##' @export
+ranef.saemFit <- function(object, ...) {
+  object$eta
+}
+
+##' @export
+fixef.saemFit <- function(object, ...) {
+  object$Plambda
+}
+
+## FIXME: coef_phi0, coef_sa
+## FIXME: Klog, rho, sa, nmc
+## FIXME: N.design
+## FIXME: g = gc = 1
+## FIXME: ODE inits
+## FIXME: Tinf for ODE
+## FIXME: chk infusion poor fit
+
+## Local Variables:
+## ess-indent-level: 2
+## indent-tabs-mode: nil
+## End:
