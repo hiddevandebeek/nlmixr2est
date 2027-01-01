@@ -1,5 +1,14 @@
 # M2 and M3 rows whose censored probability is tiny: exact partials of any order (src/censTail.h)
 nmTest({
+  test_that("the test helper leaves the censoring methods of the estimation alone", {
+    .flag <- function() as.integer(nlmCensInfo())
+    .was <- .flag()
+    censRowPartials_(1, 0.3, NA_real_, 1, 0.5, 0)
+    censRowPartials_(0, 0.3, 0.1, 1, 0.5, 0)
+    censRowPartials_(1, 0.3, 0.1, 1, 0.5, 5)
+    expect_identical(.flag(), .was)
+  })
+
   test_that("the partials of M2 and M3 rows match 900-digit arithmetic from -40 to 8 SD", {
     # cens, dv, lim, f, r, then rho_f, r, ff, fr, rr, fff, ffr, frr, rrr, ffff, fffr, ffrr, frrr, rrrr
     # (rho = -logLik) by differences in 900-digit decimals
@@ -117,6 +126,24 @@ nmTest({
         numeric(1)
       )
       expect_equal(unname(g$gradient[names(fd)]), unname(fd), tolerance = 1e-3)
+    }
+  })
+
+  test_that("the fourth partials of an M4 row far in the upper tail do not cancel", {
+    # ffff, fffr, ffrr, frrr, rrrr by differences in quadruple precision
+    ref <- list(
+      list(
+        x = c(1, 1.5, 0, -8.4, 0.49),
+        d4 = c(4.98117428133e-11, 8.35831352958e-10, 1.39584482817e-08, 2.31896252544e-07, 3.83055029376e-06)
+      ),
+      list(
+        x = c(1, 0.05, 0, -28, 0.49),
+        d4 = c(9.6056665346e-06, 8.261406e-05, -0.005320814, -0.23963899707, 8.6033181199)
+      )
+    )
+    for (.r in ref) {
+      .p <- do.call(censTailPartials_, as.list(.r$x))[10:14]
+      expect_lt(max(abs(.p / .r$d4 - 1)), 1e-2)
     }
   })
 })

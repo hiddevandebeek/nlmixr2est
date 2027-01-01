@@ -556,7 +556,11 @@ nmTest({
     .skip()
     for (.c in list(list(.offOn(), one), list(.evid7(), .transitMod))) {
       .s <- hess(
-        list(nlmixr2est.outerHessianSweep = TRUE, nlmixr2est.hessianSweepOffEvents = FALSE),
+        list(
+          nlmixr2est.outerHessianSweep = TRUE,
+          nlmixr2est.hessianSweepOffEvents = FALSE,
+          nlmixr2est.adjointDoseCaps = c(sweepJumpRule = FALSE)
+        ),
         .c[[1]],
         1e-10,
         .c[[2]]
@@ -599,6 +603,11 @@ nmTest({
         )
       ))
     }
+    if (.foceiHessianSweepJump()) {
+      # (rxode2 forms the rows of every dosing record: served, also with such a lag)
+      expect_lt(.both(.offOn(), mod = .lag("exp(tlag + 0.3 * eta.cl)")), 1e-6)
+    }
+    withr::local_options(nlmixr2est.adjointDoseCaps = c(sweepJumpRule = FALSE))
     # a lag that reads an eta (through an intermediate variable): declined, with its name
     .s <- hess(
       list(nlmixr2est.outerHessianSweep = TRUE),
