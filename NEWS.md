@@ -501,6 +501,15 @@
   evaluated with the fit's own `rxControl()`, `addProp` and `propZero`.  They used the defaults, so a fit with
   `rxControl(covsInterpolation = "nocb")` reported the objective of a `locf` solve.  Estimates are unchanged.
 
+- A `fast = TRUE` fit gave a wrong gradient or outer Hessian when an observation lay next to the stop of an infusion
+  that moves with an eta (`f()`, `rate()`, `dur()`, `alag()`): the derivatives were differenced across the stop,
+  where the second-order sensitivities jump.  This concerned the gradient of `ll()` models without a third-order
+  block (observation within about 0.01 % of the stop), and the gradient of `detHessian = "conditional"`, the exact
+  outer Hessian and the analytic covariance (within about 0.1 %, also when it solves subject by subject).  Each
+  observation now uses its own side of the stop.  The covariance from differences of the exact gradient
+  (`covGrad`) takes each subject's side of the stop.  Where an observation lies between two stops
+  too close for either side, the analytic covariance differences across them, subject by subject, and says so.
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
