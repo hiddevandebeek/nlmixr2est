@@ -324,6 +324,8 @@
   names that do not depend on the method, instead of `agqLow`/`agqHi`.  The old
   names still work and warn.  A finite bound is now an error for a method that
   does not apply it (FOCE, FOCEI, imp, ...); it used to be ignored (#1835).
+  with an rxode2 that reports `sweepJumpRule`.  An `mtime()` or time switch that moves with a parameter, and an equation that reads the time with
+  `rxControl(nonmem = TRUE)`, keep the exact Hessian from finite-differenced third-order sensitivities.
 - The exact outer Hessian of `outerOpt = "trust"` (main's and the one-sweep one,
   `options(nlmixr2est.outerHessianSweep = TRUE)`) now serves AGQ with a finite
   `agqLow`/`agqHi`, and with the option the covariance takes its R from the sweep
@@ -340,9 +342,18 @@
   Hessian (the observed information of the full Laplace objective, omega block included) from one seeded reverse
   sweep over the solves, as `est = "focei"` already did: `outerOpt = "trust"` with `outerTrustHessian = "analytic"`
   uses it, and so does the covariance step (R and S).  A model the sweep does not cover says why at set-up; a
+  uses it, and so does the covariance step (R and S).  It serves every dosing record that rxode2 forms (steady
+  states, infusions, multiply, replace and compartment-off records), also when `f()`, `alag()`, `rate()` or `dur()`
+  reads an eta or a theta.  A model the sweep does not cover says why at set-up; a
   trust fit then keeps the quasi-Newton approximation.  The objective and the gradient are unchanged.
 
 ## Performance
+
+- The exact outer Hessian of `est = "laplace"` and `ll()` fits (`options(nlmixr2est.outerHessianSweep = TRUE)`) runs on
+  the forward model of the FOCEI one: the solve no longer carries the tangents of the contracted second-order state, nor
+  their third-order equations.  A call takes about half the time for 4 and 8 state models with 4 etas, and the set-up
+  of these models a fraction of what it took.  The matrix is unchanged to the tolerance of the solve.  Needs an rxode2
+  with `.rxAdjointExpand(contract = )`; with another one the fit keeps the quasi-Newton approximation and says so.
 
 - Laplace fits (`est = "laplace"`, no options) of Gaussian endpoints run on FOCEi's inner problem
   and take the objective's Hessian from one solve of the second-order model, instead of two solves per eta of the
