@@ -128,6 +128,15 @@
   damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
   `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
   `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
+- With `fast = TRUE` the covariance step takes R from the exact outer Hessian of one backward sweep when the
+  installed rxode2 has the sweep engine and the fit is one it serves (FOCEi/FOCE on an error-controlled ODE solver;
+  not a `linCmt()`, mixture or prior model, an estimated lambda, compartment-off or `EVID = 7` records, or a lagged
+  steady-state dose on an rxode2 that does not report `sweepLagSs`).  The optimizer does not change: `outerTrustHessian = "auto"` stays the
+  damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
+  `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
+  `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
+  A covariate coefficient keeps its multiplier where its `eta`'s first derivatives vanish (the standard error was
+  too small there) and a steady-state dose that `splitBolus()` moves into a lagged compartment counts as lagged.
 
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
@@ -538,6 +547,10 @@
   `linCmt()` models with a covariate that changes at such a record, whatever `covsInterpolation` was.  They now read the
   covariates FOCEi and `rxSolve()` read.
 - `augPred()` of a model with `mtime()` no longer stops with "'amt' value NA for dose event".
+
+- `focei` family: when a subject cannot be solved (for example `maxsteps`), the objective takes the
+  `badSolveObjfAdj` constant for it, and when only its inner problem fails it is evaluated at eta = 0.
+  `$runInfo` now names those subjects; before, a penalized subject was silent unless every subject failed.
 - The warning that a mixed `linCmt()` + ODE model is solved as ODEs no longer says this is slower: in timed
   FOCEi and Laplace fits the ODE form was the faster one.  Estimates and objective are unchanged.
 
@@ -568,7 +581,6 @@
 - The published FOCEi objective of `est = "imp"`, `"impmap"`, `"qrpem"` and `"its"` fits, and `setOfv(fit, "imp")`, are
   evaluated with the fit's own `rxControl()`, `addProp` and `propZero`.  They used the defaults, so a fit with
   `rxControl(covsInterpolation = "nocb")` reported the objective of a `locf` solve.  Estimates are unchanged.
-
 - The bounds of a `mix()` proportion (`p1 <- c(0, 0.5, 1)`) were applied to `mlogit(p1)`, which held `p1`
   inside [0.5, 0.731] without saying so; the fit ended "Boundary issue" with no covariance. With two
   components the bounds are now on the probability. `saem` no longer errors on a bounded proportion. `saem`,
