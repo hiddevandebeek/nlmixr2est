@@ -196,6 +196,10 @@
     - a fit that sets an option of the finite-difference Hessian (`hessianMethod`, `optimHessType`,
       `hessEtaStepMin`, `shi21maxInner`)
 
+- The exact outer Hessian of FOCEi is assembled with less work: each second derivative of the determinant
+  matrix is formed once instead of up to four times, and its traces need no matrix products.  With 7 etas
+  this part of a Hessian call takes about a third of the instructions it took before.
+
 - The exact outer Hessian from one reverse sweep (`options(nlmixr2est.outerHessianSweep = TRUE)`) now also serves
   models whose mu-referenced typical value multiplies the eta (`CL <- TVCL * exp(eta.cl)`): the theta-theta
   term `(dc/dtheta) df/deta` of the moving scale is added from the weights of the sweep.  The Hessian of a
@@ -369,6 +373,10 @@
 - The objective, AIC and BIC of an `est = "saem"` fit with censored data scored a censored observation as one measured
   at the limit and ignored `LIMIT`, for every residual error model.  They now use the censored likelihood (M2, M3 and
   M4), as FOCEi does.  The estimates are unchanged (#2577).
+
+- `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
+  again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value
+  of the preceding doses, and the gradient could be wrong without a message.
 
 - `nlm`, `nlminb`, `bobyqa`, `optim`, `trust` and the other likelihood optimizers of that family left the
   log-Jacobian of the DV transformation out of the likelihood for `lnorm()`, `boxCox()`, `yeoJohnson()`, `logitNorm()`
