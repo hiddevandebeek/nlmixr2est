@@ -44,6 +44,21 @@
   )
 }
 
+.foceiSensPruneNote <- new.env(parent = emptyenv())
+
+.foceiSensPruneDeprecated <- function() {
+  if (!isTRUE(.foceiSensPruneNote$done)) {
+    .foceiSensPruneNote$done <- TRUE
+    message("foceiControl(sensPrune=) is deprecated; use dropZeroSens= (same meaning)")
+  }
+  invisible(NULL)
+}
+
+# the default of dropZeroSens: its option, or the option of the old name
+.foceiDropZeroSensOption <- function() {
+  getOption("nlmixr2est.dropZeroSens", getOption("nlmixr2est.sensPrune", TRUE))
+}
+
 .foceiControlInternal <- c(
   "genRxControl",
   "resetEtaSize",
@@ -55,6 +70,7 @@
   "outerOptGradient",
   "outerOptBounded",
   "skipCov",
+  "covExactSlot",
   "foceiMuRef",
   "foceiMuCovEta",
   "predNeq",
@@ -84,6 +100,9 @@
   "foceiMuGroupTol",
   "foceiMuGroupMaxCycles",
   "foceiMuGroupClampRetries",
+  # deprecated names of llikLow / llikHi (.llikClampArgs())
+  "agqLow",
+  "agqHi",
   # derived from covMethod ("analytic" vs the finite-difference
   # formulas); kept internal so a built control round-trips.
   "covType",
@@ -117,6 +136,10 @@
   "foceiConstCovs",
   # what the data say the adjoint gradient needs (.foceiAdjointFacts())
   "adjointDataFacts",
+  # what the data say the sweep Hessian needs (.foceiHessianSweepFacts()), and whether its decline was said
+  "hessianSweepFacts",
+  # whether trust's outerTrustHessian = "auto" reads the sweep's exact Hessian (.foceiHessianSweepPrepare())
+  "outerAutoExact",
   # the arguments of an adjointGrad = TRUE call as passed: a decline of the route rebuilds the control without the flag
   "adjointPassed",
   # TRUE when the data is censored: the ll() outer model then carries
@@ -125,6 +148,15 @@
   # the inner model's linCmt() carry states, declared by the
   # augmented models too (.foceiLinCmtCarryPad())
   "foceiLinCmtCarryN",
+  # TRUE when the data has steady-state records and rxode2lincmt's direction
+  # carry cannot follow them: no outer gradient through the carry
+  "foceiLinCmtSsNoGrad",
+  # whether the data has steady-state records, so the carry reads their part
+  "foceiLinCmtSs",
+  # etas the inner problem differences: the data's records turned their carry off
+  "foceiLinCmtFdEta",
+  # the compartments the data doses (.scaleSensDosed())
+  "sensScaleDosed",
   # TRUE when the outer optimizer was defaulted (not user
   # specified); lets *f wrappers re-default under fast=TRUE
   "outerOptDefault",
@@ -132,8 +164,8 @@
   "relTolDefault",
   # TRUE when covGrad was defaulted, so it follows fast
   "covGradDefault",
-  # TRUE when sensPrune was defaulted, so it follows fast
-  "sensPruneDefault",
+  # TRUE when dropZeroSens was defaulted, so a rebuilt control re-reads the option
+  "dropZeroSensDefault",
   # the routes that declined, route to reason (.foceiDecline(), R/foceiDecline.R): kept on the ui during
   # set-up, so a control rebuilt from it (the refits) must accept it
   "declines",
@@ -308,9 +340,31 @@
 #'     method that is installed (\code{covMethod = "r,s"} falls back to
 #'     \code{"r"}, \code{"|r|"} and so on) or the standard errors can change.  A model
 #'     with collinear parameters can get no standard errors at all, with a
-#'     message that names the parameters.  The stencil can be the better route
-#'     there: a Poisson Laplace fit gave standard errors of 0.18 / 0.23 / 0.04 with
-#'     the stencil and 5.3 / 5.3 / 1.05 with the exact gradient.  \code{covGrad = FALSE} gives the previous covariance.
+#'     message that names the parameters.  Small standard errors from the
+#'     stencil can mislead there: a Poisson Laplace fit whose \code{tcl}, \code{tv} and
+#'     \code{ts} cannot be told apart gave 0.18 / 0.23 / 0.04 with the stencil
+#'     and 5.3 / 5.3 / 1.05 with the exact gradient, and the large ones are the
+#'     right sign that the data do not determine them.
+#'     \code{covGrad = FALSE} gives the previous covariance.
+#'
+#' @param covExact \code{TRUE} (default; \code{options(nlmixr2est.covExact = FALSE)} changes
+#'     the default): a \code{fast = FALSE} fit (FOCEi, FOCE, AGQ, Laplace and \code{ll()} models) whose covariance
+#'     would come from the finite-difference stencil (\code{covMethod} \code{"r,s"},
+#'     \code{"r"} or \code{"s"}, \code{covFull = TRUE}) gets its covariance from the
+#'     exact route instead: after the fit, the covariance is recomputed at the
+#'     converged estimates with the analytic gradient model (the same route
+#'     \code{fast = TRUE} uses: the exact one-sweep Hessian where it serves, else the
+#'     central difference of the exact gradient, see \code{covGrad}).  The fit's own
+#'     stencil step is left out, so the stencil is not computed twice.  The stencil's
+#'     omega entries carry a bias of up to several percent that the exact route does not.
+#'     The recompute builds the analytic gradient model, a one-time compile.  A model
+#'     the exact route does not cover (\code{covFull = FALSE}, an explicit
+#'     \code{covGrad = FALSE}, an \code{invWishart()} omega prior, \code{fo = TRUE}, a model the gradient model
+#'     declines such as a mixture, a \code{linCmt()} model with a steady-state infusion at least as long as its
+#'     interval on an rxode2lincmt without nlmixr2/rxode2lincmt#58) keeps the
+#'     stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
+#'     covariance of the fit itself.
+#'     \code{fit$env$covExactNote} holds the reason when the exact route did not serve.
 #'
 #' @param covFull shape of \code{fit$cov}.  \code{TRUE} (default) installs the
 #'     full theta + residual sigma + Omega covariance (assembled analytically for
@@ -424,24 +478,42 @@
 #'     \code{fast=FALSE}); pairing \code{fast=TRUE} with a derivative-free
 #'     \code{outerOpt} reverts to \code{fast=FALSE}.  The \code{*f} methods (e.g.
 #'     \code{foceif}) default this to \code{TRUE}.  With the default
-#'     \code{outerOpt="trust"} the curvature comes from the damped-BFGS update
-#'     (\code{outerTrustHessian="auto"}); the exact outer Hessian is
+#'     \code{outerOpt="trust"} the curvature (\code{outerTrustHessian="auto"}) is the damped-BFGS update;
+#'     \code{options(nlmixr2est.outerHessianSweep=TRUE)} makes it the exact outer Hessian from one backward sweep
+#'     on a fit the sweep serves.  The exact outer Hessian is
 #'     \code{outerTrustHessian="analytic"}, and \code{"hybrid"} reseeds BFGS from it.
-#' @param sensPrune When \code{TRUE}, the inner and outer
+#' @param dropZeroSens When \code{TRUE}, the inner and outer
 #'   sensitivity models leave out structurally zero sensitivity states (zero
 #'   initial value, no direct parameter term and depending only on other zero
 #'   states), for example the depot's sensitivity to clearance.  The default is
-#'   \code{getOption("nlmixr2est.sensPrune", fast)}, so the fast gradient prunes; with \code{fast=FALSE} an
-#'   \code{ll()} endpoint's exact inner Hessian prunes too when the option is unset.  It needs an rxode2 whose
+#'   \code{getOption("nlmixr2est.dropZeroSens", TRUE)} (the old option
+#'   \code{nlmixr2est.sensPrune} is still read when it is unset).  It needs an rxode2 whose
 #'   \code{.rxSens()} has \code{prune=}; otherwise it has no effect.
 #'   \code{matExp()}/\code{indLin()}, \code{linCmt()} and lag-variable models,
 #'   data with replace/multiply events or a compartment turned off, and fits with a
 #'   registered estimation interceptor, stay unpruned.
+#' @param sensPrune Deprecated alias of \code{dropZeroSens}: a supplied value is
+#'   used as \code{dropZeroSens} and a message says so once per session.  Giving both
+#'   with different values is an error.
 #' @param outerShare When \code{TRUE} (default), the outer model of the
 #'   \code{fast=TRUE} gradient writes each repeated sub-expression once, which
 #'   shortens the set-up of large models; the gradient is the same to round-off.
 #'   It needs an rxode2 whose \code{.rxSens()} has \code{share=}, and has no
-#'   effect with \code{adjointGrad=TRUE} or for a \code{linCmt()} model.
+#'   effect for a \code{linCmt()} model.
+#' @param sensScale When \code{TRUE}, a sensitivity direction that follows from
+#'   the others by a scale symmetry of the model is computed from them instead
+#'   of being integrated.  Example: with random effects on both clearance and
+#'   volume of a one-compartment model only their ratio enters the equations, so
+#'   the amounts' sensitivity to the volume is minus that to the clearance.  The
+#'   relations are found from the model's equations, separately for the etas of
+#'   the inner model and for the directions of the outer gradient; a model
+#'   without one is not changed.  Each relation is tested on the model's
+#'   equations before it is used.  A theta that multiplies (\code{cl <- tcl *
+#'   exp(eta)}) can be left out only when its lower bound is above 0.  It needs
+#'   \code{sensPrune} (which is off for the
+#'   models and data listed there); the adjoint gradient and the outer Hessian
+#'   sweep keep every direction.  The default is
+#'   \code{getOption("nlmixr2est.sensScale", FALSE)}.
 #' @param priorMethod Which of the shared prior kernel's three omega
 #'     conventions (nlmixr2/rxode2#1270) to evaluate an \code{ini({})}
 #'     \code{prior()} under -- \code{"general"} (textbook Bayesian),
@@ -500,6 +572,8 @@
 #'     gradient are taken at the same eta mode.  The Hessian is the exact second-order
 #'     one (no Gauss-Newton, no finite differences), so the modes apply to the
 #'     forward-sensitivity route of \code{fast=TRUE}; other fits are not changed.
+#'     With a polish and \code{nAGQ > 1} the quadrature nodes are evaluated once, at the
+#'     polished eta.
 #'     Passed on by \code{agqControl()} and \code{laplaceControl()}.
 #'
 #' @param hessEps is a double value representing the epsilon for the
@@ -756,7 +830,8 @@
 #'   For \code{"nlminb"}, \code{"auto"}, \code{"hybrid"} and \code{"bfgs"} leave
 #'   curvature to its BFGS approximation; \code{"analytic"} and \code{"fd"} request a Hessian.
 #'   For \code{"trust"}, \code{"auto"} (default) is \code{"bfgs"}, which reached
-#'   the exact-Hessian optimum in less time.  \code{"hybrid"} is the
+#'   the exact-Hessian optimum in less time (with \code{options(nlmixr2est.outerHessianSweep=TRUE)}
+#'   it is the exact Hessian from one backward sweep on a fit the sweep serves).  \code{"hybrid"} is the
 #'   damped-BFGS update reseeded from the analytical outer Hessian on its first
 #'   curvature call and every \code{outerTrustHybridEvery} after.  \code{"analytic"}
 #'   uses the analytical outer Hessian at every iteration.  Both require
@@ -1477,13 +1552,14 @@
 #'   ETAs: once the EBE is found, expect `nAGQ^neta` (even `nAGQ`) or
 #'   `(nAGQ^neta)-1` (odd `nAGQ`) additional evaluations per subject.
 #'
-#' @param agqLow The lower bound for adaptive quadrature
-#'   log-likelihood. By default this is -Inf; in the original nlmixr's
-#'   gnlmm it was -700.
-#'
-#' @param agqHi The upper bound for adaptive quadrature
-#'   log-likelihood.  By default this is Inf; in the original nlmixr's
-#'   gnlmm was 400.
+#' @param llikLow,llikHi Lower and upper bound of a log-likelihood
+#'   contribution (default `-Inf` and `Inf`, no bound).  The quadrature
+#'   methods (`"agq"`, `"laplace"` and their mu-referenced variants) bound
+#'   each node's log value for a subject; the original nlmixr's gnlmm used
+#'   -700 and 400.  A finite bound is an error for a method that does not
+#'   apply it, such as FOCEI (`nAGQ = 0`).  A clamped Laplace fit
+#'   (`nAGQ = 1`) uses finite differences.  These replace `agqLow` and
+#'   `agqHi`, which still work with a warning.
 #'
 #' @param atolCheck When `TRUE` (default), warn before estimating an ODE
 #'   model when an uncensored observation is within `1e3 * atol` of zero.
@@ -1494,21 +1570,22 @@
 #'   given; the default outer optimizer is then `"nlminb"`; `est = "afoceif"` is
 #'   `est = "focei"` with this on, where a `fast` or `etaPolish` equal to its
 #'   default also takes the adjoint default).  The model is
-#'   solved once by liblsoda for the states and their random-effect sensitivities
+#'   solved once by the fit's solver (`rxControl(method = )`: `"liblsoda"`, `"dop853"`,
+#'   `"ros4"` or `"radauiia5"`) for the states and their random-effect sensitivities
 #'   with the steps recorded; one backward sweep over exactly those steps (the
 #'   reversal of the solver's own steps) gives the exact inner Hessian, the
 #'   log-determinant derivative and the gradient of the structural parameters
 #'   that have no random effect (mu-referenced parameters and covariate
 #'   coefficients need none).  The gradient is the forward one up to the solver
 #'   tolerance; it pays off for models with about five or more states and
-#'   several structural parameters without a random effect.  A fit the route
-#'   does not cover (another solver, an eta in a bioavailability or lag of a
-#'   steady-state, rate-infusion or mixed bolus/infusion record, `SS = 2`, a
-#'   lag time with steady-state or `ADDL` doses, a modeled rate or duration with
-#'   steady-state doses or an eta, replace/multiply records,
+#'   several structural parameters without a random effect.  Every dosing
+#'   record is served, steady states included, with an eta in any of `f()`,
+#'   `alag()`, `rate()` and `dur()`, by an rxode2 whose event jumps move the
+#'   tangent states; with an older one an eta there keeps the forward gradient.
+#'   A fit the route does not cover (another solver,
 #'   `linCmt()`, `delay()`, an `mtime()` or time switch that moves with a
-#'   parameter, AGQ or `ll()` endpoints, an analytic outer Hessian, an
-#'   estimated boxCox/yeoJohnson lambda with `LIMIT` (M2/M4) data, ...) says so
+#'   parameter, an analytic outer Hessian, an estimated boxCox/yeoJohnson
+#'   lambda with `LIMIT` (M2/M4) data, ...) says so
 #'   once and keeps the forward gradient.  A fixed `mtime()` (from constants or
 #'   subject-constant covariates) is covered; one that moves would need the
 #'   time-jump term of the switch in the backward sweep, which rxode2's adjoint
@@ -1536,6 +1613,13 @@
 #'   objective.  Censored `t` endpoints with an estimated `nu`, an eta in a modeled bioavailability, lag, rate
 #'   or duration, steady-state doses the engine does not cross and `linCmt()`
 #'   keep the forward gradient there.
+#'   With `nAGQ > 1` (adaptive quadrature) the node trajectories each get one backward sweep (on a states-only
+#'   adjoint model for Gaussian endpoints), the dependence of the node placement on the inner Hessian one
+#'   more seed set at the mode, solved once after the nodes; `agqCenter`, `llikLow` / `llikHi` and `cholSEOpt` are
+#'   differentiated.  `ll()` endpoints and an estimated boxCox/yeoJohnson lambda are covered.
+#'   An observation at a zero prediction under an `ll()`-written error that depends on the prediction is a
+#'   constant with `agqCenter = "start"` or `"prior"`; with `"mode"`, or when its value still follows a
+#'   parameter, the fit says so and uses finite differences.
 #'   The objective is evaluated with the first-order mode correction (the
 #'   Lagrangian at the computed mode, half the multiplier times the inner score is added: the log-determinant's
 #'   first-order error in the inner mode is cancelled with the multiplier of the
@@ -1556,8 +1640,9 @@
 #'   the objective no longer moves with the conditional etas (the integrating
 #'   stage of NONMEM's `STIELTJES`).
 #'   `"prior"` uses one grid on `N(0, Omega)` for every subject, which needs
-#'   a fine grid when the data are informative.  Only `"mode"` has an
-#'   analytic gradient and covariance.
+#'   a fine grid when the data are informative.  Only `"mode"` has a
+#'   forward analytic gradient and an analytic covariance; `adjointGrad = TRUE`
+#'   gives the gradient of the others with `nAGQ > 1`.
 #'
 #' @param agqCheck When `TRUE`, an `est="agq"` fit's objective is
 #'   re-evaluated at the final estimates with `nAGQ` and `nAGQ + 2` nodes
@@ -1712,9 +1797,12 @@ foceiControl <- function(
   covGrad = fast, #
   corWarn = 0.95,
   covFull = TRUE, #
+  covExact = getOption("nlmixr2est.covExact", TRUE), #
   fast = FALSE, #
-  sensPrune = getOption("nlmixr2est.sensPrune", fast),
+  dropZeroSens = .foceiDropZeroSensOption(),
+  sensPrune = NULL,
   outerShare = TRUE,
+  sensScale = getOption("nlmixr2est.sensScale", FALSE),
   priorMethod = c("auto", "general", "nwpri", "tnpri", "none"), #
   fdOutlierZ = 3.5, #
   fdOutlierScale = TRUE, #
@@ -1918,8 +2006,8 @@ foceiControl <- function(
   mcetaTrace = FALSE,
   warm = c("calc", "save", "none"),
   nAGQ = 0,
-  agqLow = -Inf,
-  agqHi = Inf,
+  llikLow = -Inf,
+  llikHi = Inf,
   agqRule = c("hermite", "legendre", "stieltjes"),
   agqNsd = 3,
   agqGrid = c(nr = 3, ns = 2, r0 = 0.6, r1 = 0.9),
@@ -1946,6 +2034,12 @@ foceiControl <- function(
   sensMethod <- match.arg(sensMethod)
   linCmtSensCarry <- match.arg(linCmtSensCarry)
   checkmate::assertLogical(adjointGrad, any.missing = FALSE, len = 1)
+  .dots <- list(...)
+  if (any(c("agqLow", "agqHi") %in% names(.dots))) {
+    .clamp <- .llikClampArgs(.dots, llikLow, llikHi)
+    llikLow <- .clamp$low
+    llikHi <- .clamp$high
+  }
   # what the caller passed, as it was passed: a decline of the adjoint route rebuilds the control of the same call
   # without the flag (.foceiAdjointUndo()), so the flag leaves no trace in a declined fit
   .adjointPassed <- list(...)$adjointPassed
@@ -1956,7 +2050,7 @@ foceiControl <- function(
         .adjointPassed[.n] <- list(get(.n))
       }
     }
-    .adjointPassed <- c(.adjointPassed, list(...))
+    .adjointPassed <- c(.adjointPassed, .dots[setdiff(names(.dots), c("agqLow", "agqHi"))])
   }
   # the adjoint gradient is the analytic gradient (fast = TRUE) at the inner optimizer's own etas
   if (adjointGrad && missing(fast)) {
@@ -1965,12 +2059,26 @@ foceiControl <- function(
   if (adjointGrad && missing(etaPolish)) {
     etaPolish <- "none"
   }
-  checkmate::assertLogical(sensPrune, any.missing = FALSE, len = 1)
+  if (!is.null(sensPrune)) {
+    # deprecated alias of dropZeroSens (renamed in this release)
+    checkmate::assertLogical(sensPrune, any.missing = FALSE, len = 1)
+    if (!missing(dropZeroSens) && !identical(as.logical(dropZeroSens), sensPrune)) {
+      stop(
+        "foceiControl(): 'sensPrune' (deprecated, now 'dropZeroSens') and 'dropZeroSens' disagree; ",
+        "supply 'dropZeroSens' only",
+        call. = FALSE
+      )
+    }
+    .foceiSensPruneDeprecated()
+    dropZeroSens <- sensPrune
+  }
+  checkmate::assertLogical(dropZeroSens, any.missing = FALSE, len = 1)
   checkmate::assertLogical(outerShare, any.missing = FALSE, len = 1)
+  checkmate::assertLogical(sensScale, any.missing = FALSE, len = 1)
   # a defaulted covGrad follows the final fast (a rebuilt control, the derivative-free downgrade)
   .covGradDefault <- missing(covGrad) || isTRUE(list(...)$covGradDefault)
-  # a defaulted sensPrune follows the final fast (a rebuilt control, the derivative-free downgrade)
-  .sensPruneDefault <- missing(sensPrune) || isTRUE(list(...)$sensPruneDefault)
+  # a defaulted dropZeroSens is re-read from the option (a rebuilt control, the derivative-free downgrade)
+  .dropZeroSensDefault <- (missing(dropZeroSens) && is.null(sensPrune)) || isTRUE(list(...)$dropZeroSensDefault)
   # a defaulted rel.tol is recomputed when a built control is rebuilt (e.g. under fast=TRUE)
   .relTolDefault <- is.null(rel.tol) || isTRUE(list(...)$relTolDefault)
   if (.relTolDefault) {
@@ -2292,6 +2400,7 @@ foceiControl <- function(
   checkmate::assertFlag(covGrad)
   .corWarnCheck(corWarn)
   checkmate::assertFlag(covFull)
+  checkmate::assertFlag(covExact)
   checkmate::assertFlag(fast)
   priorMethod <- match.arg(priorMethod)
   .xtra <- list(...)
@@ -2315,9 +2424,7 @@ foceiControl <- function(
   outerOptBounded <- .xtra$outerOptBounded
   if (is.null(outerOptGradient) || is.null(outerOptBounded)) {
     # a control built before the flags existed: take them from the registry
-    .e <- if (is.character(.xtra$outerOptTxt)) {
-      get0(.xtra$outerOptTxt, envir = .foceiOuterOptRegistry(), inherits = FALSE)
-    }
+    .e <- .foceiOuterOptLookup(.xtra$outerOptTxt)
     if (is.null(outerOptGradient)) {
       outerOptGradient <- if (is.null(.e)) NA else .e$gradient
     }
@@ -2387,9 +2494,9 @@ foceiControl <- function(
   if (.covGradDefault) {
     covGrad <- isTRUE(fast)
   }
-  if (.sensPruneDefault) {
-    sensPrune <- getOption("nlmixr2est.sensPrune", isTRUE(fast))
-    checkmate::assertLogical(sensPrune, any.missing = FALSE, len = 1)
+  if (.dropZeroSensDefault) {
+    dropZeroSens <- .foceiDropZeroSensOption()
+    checkmate::assertLogical(dropZeroSens, any.missing = FALSE, len = 1)
   }
   if (checkmate::testIntegerish(innerOpt, lower = 1, upper = 6, len = 1)) {
     innerOpt <- as.integer(innerOpt)
@@ -2682,8 +2789,21 @@ foceiControl <- function(
 
   checkmate::assertNumeric(smatPer, any.missing = FALSE, lower = 0, upper = 1, len = 1)
   checkmate::assertIntegerish(nAGQ, lower = 0, len = 1, any.missing = FALSE)
-  checkmate::assertNumeric(agqHi, len = 1, any.missing = FALSE)
-  checkmate::assertNumeric(agqLow, len = 1, any.missing = FALSE)
+  checkmate::assertNumeric(llikHi, len = 1, any.missing = FALSE)
+  checkmate::assertNumeric(llikLow, len = 1, any.missing = FALSE)
+  if (llikLow >= llikHi) {
+    stop("'llikLow' must be less than 'llikHi'", call. = FALSE)
+  }
+  # FO forms its objective without the quadrature, whatever nAGQ is
+  if (nAGQ == 0 || fo) {
+    .llikClampRefuse(
+      list(llikLow = llikLow, llikHi = llikHi),
+      "a method without quadrature nodes (nAGQ = 0); use est=\"agq\" or est=\"laplace\""
+    )
+  }
+  if (!is.na(covMethodDeferred)) {
+    .llikClampRefuse(list(llikLow = llikLow, llikHi = llikHi), paste0("covMethod=\"", covMethodDeferred, "\""))
+  }
   agqRule <- match.arg(agqRule)
   agqCenter <- match.arg(agqCenter)
   checkmate::assertFlag(agqCheck)
@@ -2740,9 +2860,11 @@ foceiControl <- function(
     covGrad = covGrad,
     corWarn = corWarn,
     covFull = covFull,
+    covExact = covExact,
     fast = fast,
-    sensPrune = sensPrune,
+    dropZeroSens = dropZeroSens,
     outerShare = outerShare,
+    sensScale = sensScale,
     priorMethod = priorMethod,
     fdOutlierZ = as.double(fdOutlierZ),
     # Kept as the CHARACTER name, and read as a string in C++.  Storing the integer code
@@ -2872,7 +2994,7 @@ foceiControl <- function(
     outerOptDefault = .outerOptDefault,
     relTolDefault = .relTolDefault,
     covGradDefault = .covGradDefault,
-    sensPruneDefault = .sensPruneDefault,
+    dropZeroSensDefault = .dropZeroSensDefault,
     rmatNorm = rmatNorm,
     rmatNormLlik = rmatNormLlik,
     smatNorm = smatNorm,
@@ -2946,8 +3068,8 @@ foceiControl <- function(
     mcetaTrace = mcetaTrace,
     warm = warm,
     nAGQ = as.integer(nAGQ),
-    agqHi = as.double(agqHi),
-    agqLow = as.double(agqLow),
+    llikHi = as.double(llikHi),
+    llikLow = as.double(llikLow),
     agqRule = agqRule,
     agqNsd = as.double(agqNsd),
     agqGrid = agqGrid,
@@ -2968,6 +3090,11 @@ foceiControl <- function(
   )
   if (!is.null(.xtra$est)) {
     .ret$est <- .xtra$est
+  }
+  # the etas a data fallback differences (.foceiFamilyReturn()): a refit with this control decides
+  # that fallback again and needs to know it was one
+  if (!is.null(.xtra$foceiLinCmtFdEta)) {
+    .ret$foceiLinCmtFdEta <- .xtra$foceiLinCmtFdEta
   }
   if (!is.null(.xtra$covMaxInnerIterations)) {
     checkmate::assertCount(.xtra$covMaxInnerIterations, positive = TRUE)
@@ -3102,8 +3229,11 @@ foceiControl <- function(
   } else if (isFALSE(object$covGradDefault)) {
     .w <- union(.w, which(names(.ret) == "covGrad"))
   }
-  if (isTRUE(object$sensPruneDefault)) {
-    .w <- setdiff(.w, which(names(.ret) == "sensPrune"))
+  # as covGrad: a defaulted dropZeroSens is re-read from the option, an explicit one is kept
+  if (isTRUE(object$dropZeroSensDefault)) {
+    .w <- setdiff(.w, which(names(.ret) == "dropZeroSens"))
+  } else if (isFALSE(object$dropZeroSensDefault)) {
+    .w <- union(.w, which(names(.ret) == "dropZeroSens"))
   }
   # print is kept only as iterPrintControl, which is otherwise internal
   if (!identical(object$iterPrintControl, .ret$iterPrintControl)) {

@@ -9,7 +9,15 @@
 #' @author Matthew L. Fidler
 .nlmixr2KeepTiming <- function(expr) {
   .timing <- mget(
-    c("nlmixr2Time", "currentTimingEnvironment", "extraTimingTable", "timingStack"),
+    # (and what .testBoundedTransform() reports of the outer fit)
+    c(
+      "nlmixr2Time",
+      "currentTimingEnvironment",
+      "extraTimingTable",
+      "timingStack",
+      "preProcessBoundedTransform",
+      "postEstimationBoundedTransform"
+    ),
     envir = nlmixr2global,
     ifnotfound = list(NULL)
   )
@@ -37,6 +45,7 @@
       .foceiControl <- .covNoneControl(.foceiControl)
       .foceiControl$compress <- FALSE
       .foceiControl$nAGQ <- 0L # focei/foce/fo objectives, not the fit's quadrature
+      .foceiControl <- .llikClampOff(.foceiControl)
       # fixed values are constants here; substituting them also keeps a fixed
       # covariate term out of the linCmt() sensitivity carry
       .foceiControl$literalFix <- TRUE

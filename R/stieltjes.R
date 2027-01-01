@@ -81,7 +81,7 @@ nmObjHandleControlObject.stieltjesControl <- function(control, env) {
     names(.l),
     function(.n) {
       !(.n %in% names(.src)) ||
-        .n %in% c("covGrad", "covGradDefault") ||
+        .n %in% c("covGrad", "covGradDefault", "dropZeroSens", "dropZeroSensDefault") ||
         !isTRUE(all.equal(.l[[.n]], .src[[.n]]))
     },
     logical(1)
@@ -124,6 +124,9 @@ rxUiDeparse.stieltjesControl <- function(object, var) {
 #' @noRd
 .stieltjesStage1Control <- function(control) {
   .type <- paste0(control$stage1, "Control")
+  if (!identical(control$stage1, "laplace")) {
+    control <- .llikClampOff(control) # no quadrature nodes to bound
+  }
   .ctl <- .foceiFamilyControlAs(control, .type)
   .ctl$covMethod <- 0L
   .ctl

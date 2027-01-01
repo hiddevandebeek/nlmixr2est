@@ -53,8 +53,12 @@ extern SEXP _nlmixr2est_foceiLapChain(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, 
 extern SEXP _nlmixr2est_foceiLapCensPartials(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_foceiGradPooledDirect_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_vaeInnerFree_(void);
+extern SEXP _nlmixr2est_foceiDiffRows_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_foceiLikLoad_(SEXP);
+extern SEXP _nlmixr2est_censTailPartials_(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_foceiLikUnload_(void);
+extern SEXP _nlmixr2est_foceiSetEtasHeld_(SEXP);
+extern SEXP _nlmixr2est_foceiFitRunning_(void);
 extern SEXP _nlmixr2est_foceiLikSetTheta_(SEXP);
 extern SEXP _nlmixr2est_foceiLikEval_(SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_foceiLikInnerObjective_(SEXP);
@@ -90,6 +94,7 @@ extern SEXP _nlmixr2est_adviElboGradFR_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern SEXP _nlmixr2est_adviOptimize_(SEXP);
 
 SEXP _nlmixr2est_foceiInnerLp(SEXP, SEXP);
+SEXP _nlmixr2est_foceiLhsStoreN_(SEXP);
 SEXP _nlmixr2est_foceiSubjectRFR_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_foceiRAllFR_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_foceiRAllFoceFR_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -158,6 +163,7 @@ SEXP _nlmixr2est_saemFormGTest(SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_saemBurnTrendTest(SEXP, SEXP);
 SEXP _nlmixr2est_saemGainsTest(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_saemNelderTest(SEXP, SEXP);
+SEXP _nlmixr2est_boundedMin1DTest(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_saemPhi0NewtonN_(void);
 SEXP _nlmixr2est_npRegressNewtonN_(void);
 SEXP _nlmixr2est_npPosteriorFromLp_(SEXP, SEXP, SEXP);
@@ -249,6 +255,7 @@ SEXP _nlmixr2est_npEndpointForCmt_(SEXP, SEXP);
 SEXP _nlmixr2est_npSobolGrid_(SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_npCondense_(SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_npagCycle_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+SEXP _nlmixr2est_censRowPartials_(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP _nlmixr2est_npObjAtGamma_(SEXP, SEXP, SEXP);
 SEXP _rxode2rxFixRes(SEXP, SEXP);
 
@@ -259,6 +266,9 @@ SEXP _nlmixr2est_setTestContribAddLL(SEXP);
 SEXP _nlmixr2est_setTestContribAddLLf(SEXP);
 SEXP _nlmixr2est_setTestContribAddDEta(SEXP);
 SEXP _nlmixr2est_setNnOuterFn(SEXP);
+SEXP _nlmixr2est_hasNnOuterFn(void);
+SEXP _nlmixr2est_covProgressDone(void);
+SEXP _nlmixr2est_covProgressTitle(void);
 SEXP _nlmixr2est_likContribPtrs(void);
 SEXP _nlmixr2est_likPenaltyBuiltin(SEXP);
 SEXP _nlmixr2est_likPenaltyActivate(SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -300,6 +310,9 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_setTestContribAddLLf", (DL_FUNC) &_nlmixr2est_setTestContribAddLLf, 1},
   {"_nlmixr2est_setTestContribAddDEta", (DL_FUNC) &_nlmixr2est_setTestContribAddDEta, 1},
   {"_nlmixr2est_setNnOuterFn", (DL_FUNC) &_nlmixr2est_setNnOuterFn, 1},
+  {"_nlmixr2est_hasNnOuterFn", (DL_FUNC) &_nlmixr2est_hasNnOuterFn, 0},
+  {"_nlmixr2est_covProgressDone", (DL_FUNC) &_nlmixr2est_covProgressDone, 0},
+  {"_nlmixr2est_covProgressTitle", (DL_FUNC) &_nlmixr2est_covProgressTitle, 0},
   {"_nlmixr2est_impPropKernel_", (DL_FUNC) &_nlmixr2est_impPropKernel_, 7},
   {"_nlmixr2est_impQrPoints_", (DL_FUNC) &_nlmixr2est_impQrPoints_, 5},
   {"_nlmixr2est_impSirIndex_", (DL_FUNC) &_nlmixr2est_impSirIndex_, 3},
@@ -323,8 +336,12 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_foceiLapCensPartials", (DL_FUNC) &_nlmixr2est_foceiLapCensPartials, 10},
   {"_nlmixr2est_foceiGradPooledDirect_", (DL_FUNC) &_nlmixr2est_foceiGradPooledDirect_, 6},
   {"_nlmixr2est_vaeInnerFree_", (DL_FUNC) &_nlmixr2est_vaeInnerFree_, 0},
+  {"_nlmixr2est_foceiDiffRows_", (DL_FUNC) &_nlmixr2est_foceiDiffRows_, 7},
+  {"_nlmixr2est_censTailPartials_", (DL_FUNC) &_nlmixr2est_censTailPartials_, 5},
   {"_nlmixr2est_foceiLikLoad_", (DL_FUNC) &_nlmixr2est_foceiLikLoad_, 1},
   {"_nlmixr2est_foceiLikUnload_", (DL_FUNC) &_nlmixr2est_foceiLikUnload_, 0},
+  {"_nlmixr2est_foceiSetEtasHeld_", (DL_FUNC) &_nlmixr2est_foceiSetEtasHeld_, 1},
+  {"_nlmixr2est_foceiFitRunning_", (DL_FUNC) &_nlmixr2est_foceiFitRunning_, 0},
   {"_nlmixr2est_foceiLikSetTheta_", (DL_FUNC) &_nlmixr2est_foceiLikSetTheta_, 1},
   {"_nlmixr2est_foceiLikEval_", (DL_FUNC) &_nlmixr2est_foceiLikEval_, 3},
   {"_nlmixr2est_foceiLikInnerObjective_", (DL_FUNC) &_nlmixr2est_foceiLikInnerObjective_, 1},
@@ -410,6 +427,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_iwresAutocor_", (DL_FUNC) &_nlmixr2est_iwresAutocor_, 3},
   // FOCEi
   {"_nlmixr2est_foceiInnerLp", (DL_FUNC) &_nlmixr2est_foceiInnerLp, 2},
+  {"_nlmixr2est_foceiLhsStoreN_", (DL_FUNC) &_nlmixr2est_foceiLhsStoreN_, 1},
   {"_nlmixr2est_foceiSubjectRFR_", (DL_FUNC) &_nlmixr2est_foceiSubjectRFR_, 23},
   {"_nlmixr2est_foceiRAllFR_", (DL_FUNC) &_nlmixr2est_foceiRAllFR_, 25},
   {"_nlmixr2est_foceiRAllFoceFR_", (DL_FUNC) &_nlmixr2est_foceiRAllFoceFR_, 26},
@@ -472,6 +490,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_saemBurnTrendTest", (DL_FUNC) &_nlmixr2est_saemBurnTrendTest, 2},
   {"_nlmixr2est_saemGainsTest", (DL_FUNC) &_nlmixr2est_saemGainsTest, 6},
   {"_nlmixr2est_saemNelderTest", (DL_FUNC) &_nlmixr2est_saemNelderTest, 2},
+  {"_nlmixr2est_boundedMin1DTest", (DL_FUNC) &_nlmixr2est_boundedMin1DTest, 6},
   {"_nlmixr2est_saemPhi0NewtonN_", (DL_FUNC) &_nlmixr2est_saemPhi0NewtonN_, 0},
   {"_nlmixr2est_npRegressNewtonN_", (DL_FUNC) &_nlmixr2est_npRegressNewtonN_, 0},
   {"_nlmixr2est_npPosteriorFromLp_", (DL_FUNC) &_nlmixr2est_npPosteriorFromLp_, 3},
@@ -501,6 +520,7 @@ static const R_CallMethodDef CallEntries[] = {
   {"_nlmixr2est_npSobolGrid_", (DL_FUNC) &_nlmixr2est_npSobolGrid_, 3},
   {"_nlmixr2est_npCondense_", (DL_FUNC) &_nlmixr2est_npCondense_, 4},
   {"_nlmixr2est_npagCycle_", (DL_FUNC) &_nlmixr2est_npagCycle_, 6},
+  {"_nlmixr2est_censRowPartials_", (DL_FUNC) &_nlmixr2est_censRowPartials_, 6},
   {"_nlmixr2est_npObjAtGamma_", (DL_FUNC) &_nlmixr2est_npObjAtGamma_, 3},
   {NULL, NULL, 0}
 };
