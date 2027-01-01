@@ -619,7 +619,7 @@
     return(NULL)
   }
   # the node terms are differentiated around the EBE; a fixed grid is not placed there
-  if (nAGQ > 1L && !identical(rxode2::rxGetControl(ui, "agqCenter", "mode"), "mode")) {
+  if (.foceiAgqFixedGrid(nAGQ, rxode2::rxGetControl(ui, "agqCenter", "mode"))) {
     return(NULL)
   }
   # The grid is placed by Ht's Cholesky FACTOR (etaCur = etahat + chol(Ht)^-1 x), so we
