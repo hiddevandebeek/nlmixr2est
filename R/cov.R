@@ -625,6 +625,20 @@
   as.integer(formals(foceiControl)$maxInnerIterations)
 }
 
+#' Turn off the mu regression of a mu-referenced FOCEI-family control
+#'
+#' A covariance takes every structural theta as an ordinary parameter, nothing
+#' excluded or re-profiled; `fast` and every other setting stay, so the full
+#' model is rebuilt the same way.
+#' @param control a `foceiControl()`
+#' @return `control` with `muModel = "none"` and no mu-group wiring
+#' @noRd
+.foceiDropMuModel <- function(control) {
+  control$muModel <- "none"
+  control[grep("^foceiMu", names(control), value = TRUE)] <- NULL
+  control
+}
+
 #' Refit at the converged estimates with a covariance request
 #'
 #' A zero-iteration `est = "none"` output pass; nothing is installed on `obj`.
@@ -703,6 +717,11 @@
   .ui <- obj$ui
   .mat <- obj$etaMat # as.matrix(nlme::random.effects(obj)[, -1])
   .control$skipCov <- obj$skipCov
+  if (.foceiIsMuFamily(.env$est)) {
+    # the C++ covariance step bails for the mu regression
+    .control <- .foceiDropMuModel(.control)
+    .control$skipCov <- NULL
+  }
   .control$etaMat <- .mat
   .ret <- .nlmixr2AsFitted(
     nlmixr2CreateOutputFromUi(
@@ -725,6 +744,14 @@
   .ret
 }
 
+#' Is `est` a mu-referenced (lin/irls) FOCEI-family method?
+#' @param est estimation method string
+#' @return logical
+#' @noRd
+.foceiIsMuFamily <- function(est) {
+  isTRUE(grepl("^(m|i)(focei|foce|focep|agq|laplace)$", est))
+}
+
 #' Base est whose full model the post-fit covariance recompute runs on
 #'
 #' `NULL` for ests without a post-fit recompute.
@@ -733,7 +760,7 @@
 #' @noRd
 .foceiRecomputeBaseEst <- function(est) {
   # mu-referenced (lin/irls) families recompute on their own base method
-  if (grepl("^(m|i)(focei|foce|focep|agq|laplace)$", est)) {
+  if (.foceiIsMuFamily(est)) {
     return(sub("^(m|i)", "", est))
   }
   # methods whose estimation pass cannot produce a covariance (EM table pass,
@@ -775,7 +802,9 @@
   if (isTRUE(fit$control$impCov)) {
     return(NULL)
   }
-  .foceiRecomputeCov(fit, .baseEst, tryCatch(fit$foceiControl, error = function(e) NULL))
+  .control <- tryCatch(fit$foceiControl, error = function(e) NULL)
+  # only the mu families took maxInnerIterations from the user; the others set it themselves
+  .foceiRecomputeCov(fit, .baseEst, .control, held = .foceiIsMuFamily(est) && .foceiEtasHeld(.control))
 }
 
 #' Recompute a fit's FOCEi covariance at its converged estimates
@@ -785,9 +814,10 @@
 #' @param fit completed nlmixr2 fit (object or its env)
 #' @param baseEst FOCEI-family est the recompute runs
 #' @param control `foceiControl()` with the covariance request, or `NULL`
+#' @param held the fit held its ETAs (`.foceiEtasHeld()`): the covariance does too
 #' @return as `.foceiRecomputeMuCov()`
 #' @noRd
-.foceiRecomputeCov <- function(fit, baseEst, control) {
+.foceiRecomputeCov <- function(fit, baseEst, control, held = FALSE) {
   .baseEst <- baseEst
   .control <- control
   if (is.null(.control)) {
@@ -802,23 +832,20 @@
   if (is.null(.ui)) {
     return(list(what = .what))
   }
-  .control$muModel <- "none" # recompute the foceiModel on the full model
-  # drop the mu-group wiring so the recompute treats every structural theta as an
-  # ordinary parameter (nothing excluded/re-profiled by the mu machinery); keep `fast`
-  # (and every other setting) as specified so the full model is rebuilt the same way.
-  for (.mn in grep("^foceiMu", names(.control), value = TRUE)) {
-    .control[[.mn]] <- NULL
-  }
+  .control <- .foceiDropMuModel(.control)
   # The covariance is evaluated AT the fit's converged point: maxOuterIterations=0 keeps the
   # final thetas, and maxInnerIterations=0 reports the final etas (etaMat) as they are.  Its
   # finite-difference legs still differentiate the marginal likelihood, re-optimizing the
-  # etas from etaMat at every probe (covMaxInnerIterations, see .covInnerIterations()).
+  # etas from etaMat at every probe (covMaxInnerIterations, see .covInnerIterations()),
+  # unless the fit itself held them.
   # Runs through the FULL nlmixr2() path (the leaner nlmixr2CreateOutputFromUi posthoc cov is
   # not faithful); must run on the COMPLETED fit (post mu-finalization) or it corrupts the
   # mu-covariate rewrite.
   .control$est <- .baseEst
   .control$maxOuterIterations <- 0L
-  .control$covMaxInnerIterations <- .covInnerIterations(.control)
+  if (!held) {
+    .control$covMaxInnerIterations <- .covInnerIterations(.control)
+  }
   .control$maxInnerIterations <- 0L
   .control$boundTol <- 0
   .control$calcTables <- FALSE
@@ -1076,6 +1103,9 @@
   # the nested fit's decline message was suppressed with the rest of its output
   if (isTRUE(.ok) && !is.null(.r$extras$covExactNote)) {
     .foceiExactCovSay(.env, .r$extras$covExactNote)
+  }
+  if (.foceiIsMuFamily(est)) {
+    .foceiWarnConditionalCov(.env, .env$foceiControl)
   }
   invisible(.ok)
 }
@@ -1969,6 +1999,7 @@ setCov.imp <- function(fit, method, control = impCovControl(), ...) {
     if (.full) "analytic" else .covFullName("analytic"),
     .covToReportedScale(env, .covAnalyticScope(env, .r$cov, !.full))
   )
+  .foceiWarnConditionalCov(env, fit$control)
   invisible(TRUE)
 }
 
