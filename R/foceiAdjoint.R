@@ -1122,6 +1122,8 @@
     chkTan = if (plain) integer(0) else as.integer(.chkTan),
     blk = if (plain) integer(0) else as.integer(.blk),
     chkPar = if (plain) integer(0) else length(split$adjTheta) + seq_len(.nE) - 1L,
+    # (does a covariate vary within a subject?)
+    covVaries = length(split$facts$tv) > 0L,
     type = split$type,
     src = split$src,
     adjTheta = split$adjTheta,
@@ -1254,6 +1256,7 @@
     adjTrans = .comp$trans,
     adjN = .comp$n,
     adjSweepOnly = sweepOnly,
+    adjCovVaries = isTRUE(.a$covVaries),
     adjJacRow = as.integer(.a$jacComp$row),
     adjJacCol = as.integer(.a$jacComp$col),
     adjJacVal = as.integer(.a$jacComp$val),
