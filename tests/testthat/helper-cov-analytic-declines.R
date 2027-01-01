@@ -32,7 +32,8 @@
   .foceiAnalyticAssembleR = "an assembler: every return() is checked by the return gate",
   .foceiAnalyticAssembleRFR = "an assembler: every return() is checked by the return gate",
   .foceiAnalyticFallback = "the decline itself",
-  .covSingularAt = "a diagnostic: NULL means no parameter to name, not a decline"
+  .covSingularAt = "a diagnostic: NULL means no parameter to name, not a decline",
+  .scaleSensSetup = "a speed route: NULL means every sensitivity is integrated, and it says why itself"
 )
 
 # Entry points of the chain
