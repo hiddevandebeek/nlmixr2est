@@ -137,9 +137,10 @@
 
 #' The dose kinds of the data
 #'
-#' `bolus`: bolus records; `infDur`: infusions of a data duration (`DUR`); `infRate`: infusions of a
-#' fixed (`RATE > 0`) or modeled (`RATE = -1`) rate or of a modeled duration (`RATE = -2`: the
-#' translated start and stop of a split record do not pair again when the pooled solve translates them once more).
+#' `bolus`: bolus records; `infDur`: infusions of a data duration (`DUR`);
+#' `infRate`: infusions of a fixed (`RATE > 0`) or modeled (`RATE = -1`) rate
+#' or of a modeled duration (`RATE = -2`: the translated start and stop of a split record
+#' do not pair again when the pooled solve translates them once more).
 #' @param data the fit's data
 #' @param plain its records, `.rxFoceiCarryPlainEvid()`
 #' @return list(bolus, infDur, infRate, infFixed, infModel, infModelRate, infModelDur)
@@ -430,7 +431,16 @@
       }
     },
     agq = function(x) {
-      if (as.integer(rxode2::rxGetControl(x$ui, "nAGQ", 0L)) > 0L) "AGQ or Laplace (nAGQ > 0) is not covered"
+      .k <- as.integer(rxode2::rxGetControl(x$ui, "nAGQ", 0L))
+      if (identical(.k, 1L)) {
+        "Laplace (nAGQ = 1) is not covered"
+      } else if (.k > 1L && isTRUE(x$facts$cens)) {
+        "censored observations are not covered with nAGQ > 1"
+      } else if (.k > 1L && any(as.character(x$ui$predDfFocei$distribution) != "norm")) {
+        "an ll() endpoint with nAGQ > 1 is not covered"
+      } else if (.k > 1L && !identical(as.integer(rxode2::rxGetControl(x$ui, "interaction", 1L)), 1L)) {
+        "nAGQ > 1 without interaction is not covered"
+      }
     },
     ll = function(x) {
       if (isTRUE(tryCatch(.foceiLLGradInScope(x$ui), error = function(e) FALSE))) {
@@ -914,6 +924,7 @@
 #' @param split `.foceiAdjointSplit()`
 #' @param mtime the model's generated `mtime()` lines
 #' @param outs names of the seeded outputs (`NULL`: the kernel's f, R and their eta derivatives)
+#' @param plain `TRUE`: the plain node model, without the one-pass blocks
 #' @param contracted the contracted second-order state of every model state, in the order of `st` (the Laplace model)
 #' @return list(text, ...) the expansion's metadata, or the reason it declines (character)
 #' @noRd
@@ -926,6 +937,7 @@
   split,
   mtime = character(0),
   outs = NULL,
+  plain = FALSE,
   contracted = NULL
 ) {
   modTxt <- .foceiUnbracket(modTxt)
@@ -953,6 +965,11 @@
     return("unrecognized sensitivity states")
   }
   .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
+  # plain: the first-order node model of an AGQ gradient: the states alone (no eta tangents), the outputs f and R
+  # and their explicit sigma terms; every line that reads a tangent is dropped
+  if (plain) {
+    .lines <- .lines[!grepl("rx_as_", .lines, fixed = TRUE)]
+  }
   .isOde <- grepl("^\\s*d/dt\\(", .lines)
   # the base: the model states and their eta sensitivities (a pruned tangent has no state)
   .base <- sub("^\\s*d/dt\\(\\s*([^) ]+)\\s*\\).*$", "\\1", .lines[.isOde])
@@ -987,7 +1004,7 @@
   # the shared sub-expressions that these lines read come first; the kernel outputs have theirs written in
   .outs <- outs
   if (is.null(.outs)) {
-    .outs <- c("rx_predf_", "rx_rvarf_", paste0("rx_f1_", mfDirs), paste0("rx_rvar1_", mfDirs))
+    .outs <- c("rx_predf_", "rx_rvarf_", if (!plain) c(paste0("rx_f1_", mfDirs), paste0("rx_rvar1_", mfDirs)))
   }
   .outRhs <- function(.nm) {
     .l <- grep(paste0("^\\s*", .nm, "\\s*="), .lines[.isOut], value = TRUE)
@@ -1035,7 +1052,7 @@
   .chkTan <- rep(-1L, .nE * length(.x$st))
   # only the generated tangent states can be a tangent's copy: a physical state whose name looks like one is not
   .tanSt <- ifelse(.x$st %in% st, NA_character_, .x$st)
-  for (.c in which(.x$st %in% st)) {
+  for (.c in if (plain) integer(0) else which(.x$st %in% st)) {
     .t <- match(paste0("rx_as_", .x$st[.c], "_", mfDirs), .tanSt) - 1L
     .chkTan[seq_len(.nE) + .nE * (.c - 1L)] <- ifelse(is.na(.t), -1L, .t)
   }
@@ -1097,12 +1114,13 @@
       h2 = as.integer(rbind(.h$row, .h$u, .h$r, .h$val)),
       h2dim = as.integer(c(.h$nb, .h$nh, .h$nOut))
     ),
-    chkTan = as.integer(.chkTan),
-    blk = as.integer(.blk),
-    chkPar = length(split$adjTheta) + seq_len(.nE) - 1L,
+    chkTan = if (plain) integer(0) else as.integer(.chkTan),
+    blk = if (plain) integer(0) else as.integer(.blk),
+    chkPar = if (plain) integer(0) else length(split$adjTheta) + seq_len(.nE) - 1L,
     type = split$type,
     src = split$src,
-    adjTheta = split$adjTheta
+    adjTheta = split$adjTheta,
+    plain = plain
   )
 }
 
@@ -1251,11 +1269,12 @@
 #' `nlmixr2global$foceiPoolParams` while it builds the outer model.
 #' @param modTxt model text
 #' @param private parameters of this model alone, declared last
+#' @param drop pool parameters this model is not given (the Laplace weights of a plain node model)
 #' @return the text with a leading `param()` line (unchanged without the pool's order and without private ones)
 #' @noRd
-.foceiPoolParamLine <- function(modTxt, private = character(0)) {
+.foceiPoolParamLine <- function(modTxt, private = character(0), drop = character(0)) {
   .p0 <- setdiff(rxode2::rxModelVars(modTxt)$params, private)
-  .pool <- .foceiUnbracket(nlmixr2global$foceiPoolParams)
+  .pool <- setdiff(.foceiUnbracket(nlmixr2global$foceiPoolParams), drop)
   if (length(.pool) && all(.p0 %in% .pool)) {
     .p0 <- .pool
   } else if (!length(private)) {
@@ -1431,7 +1450,7 @@
   grepl(
     paste0(
       "^adjointGrad: (rxode2 declined|the second-order sensitivities of the adjoint solve",
-      "|the adjoint gradient was refused)"
+      "|the adjoint gradient was refused|the quadrature grid or its weights)"
     ),
     conditionMessage(attr(x, "condition"))
   )
