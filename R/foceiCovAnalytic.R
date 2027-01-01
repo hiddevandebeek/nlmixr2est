@@ -2669,8 +2669,14 @@
   adj = NULL,
   adjPlain = FALSE,
   unify = NULL,
-  sym = TRUE
+  sym = TRUE,
+  lcSlots = FALSE
 ) {
+  # the forward second derivatives of these dose parameters read 0; only the costate sweep (lcSlots) has them
+  if (!isTRUE(lcSlots) && .foceiLinCmtNoSecondOrder(ui)) {
+    .foceiAnalyticWhy$detail <- "a linCmt() model with this dose parameter has no forward second-order sensitivities"
+    return(NULL)
+  }
   order <- as.integer(order)
   # the ll() route (third) has its own symmetric layout (.symL below): the minimal grid is for FOCEI / FOCE
   minimal <- isTRUE(minimal) && !isTRUE(third) && order >= 2L && "symmetric" %in% names(formals(rxode2::.rxSens))
@@ -2693,6 +2699,7 @@
       rxode2::rxGetControl(ui, "foceiLinCmtCarryN", 0L),
       if (isTRUE(rxode2::rxGetControl(ui, "foceiLinCmtSsNoGrad", FALSE))) "|ssng",
       if (isTRUE(third) && order >= 2L) "|f3",
+      if (isTRUE(lcSlots)) "|lcs",
       if (isTRUE(llik)) "|llk",
       if (.foceiOuterShare(ui)) "|shr",
       # the log-density partials are shared without it too (see .foceiLapPartials())
@@ -2910,7 +2917,7 @@
       # Shared text (see .foceiOuterShare()): the heavy expressions (prediction / variance derivatives) are
       # collected as symengine expressions, each right-hand side stays a token until all are written at once
       # from one expression graph, every distinct sub-expression once.
-      .shr <- .foceiOuterShare(ui)
+      .shr <- !lcSlots && .foceiOuterShare(ui)
       .shBox <- new.env(parent = emptyenv())
       .shBox$expr <- list()
       .toRxS <- function(.l) {
@@ -3532,6 +3539,21 @@
       if (is.null(.pastLines)) {
         .pastLines <- character(0)
       }
+      # the linCmt() costate sweep's slot derivatives, as extra lhs columns
+      .lcs <- NULL
+      if (isTRUE(lcSlots)) {
+        .lcs <- if (is.null(.lcc)) {
+          .foceiLinCmtSlotLines(ui, .s, dirs[startsWith(dirs, "ETA_")], .sigTh)
+        } else {
+          "a time-varying linCmt() parameter"
+        }
+        if (is.character(.lcs)) {
+          return(.foceiAnalyticNote(.lcs))
+        }
+        .fL1 <- .foceiLinCmtZeroFirst(.fL1)
+        .rvarL <- .foceiLinCmtZeroFirst(.rvarL)
+        .sigL <- .foceiLinCmtZeroFirst(.sigL)
+      }
       .predfL <- paste0("rx_predf_=", .toRxS(.pred))
       # shared text: the right-hand sides join the output lines in one expression graph, so a factor shared by
       # the model's ODEs, the sensitivity ODEs and the outputs is computed once per call.  (rxode2 writes these
@@ -3551,6 +3573,7 @@
         .pastLines,
         .lcc$lines,
         .foceiLinCmtCarryPad(ui, .s),
+        .lcs$lines,
         .predfL,
         .fL1,
         .fL2,
@@ -3701,7 +3724,8 @@
           adj = adj,
           adjPlain = adjPlain,
           unify = unify,
-          sym = FALSE
+          sym = FALSE,
+          lcSlots = lcSlots
         ))
       }
       list(
@@ -3728,7 +3752,10 @@
               list(i3 = match(.P3$i, dirs), j3 = match(.P3$j, dirs), k3 = match(.P3$k, dirs))
             )
           },
-          if (!is.null(.lapCols)) list(lap = .lapCols)
+          if (!is.null(.lapCols)) list(lap = .lapCols),
+          if (!is.null(.lcs)) {
+            list(lc = c(.lcs$cols, list(used = .lcs$used, nEta = .lcs$nEta, ncmt = .lcs$ncmt, oral = .lcs$oral)))
+          }
         ),
         cores = .cores,
         key = .key,
