@@ -2,6 +2,10 @@
 
 ## Bug fixes
 
+- `est = "laplace"` with `lnorm()`: a record with a prediction of 0 (an observation ahead of the first dose, or
+  after a reset) no longer adds a false derivative to the objective and gradient (needs the updated `rxode2`,
+  #2711).
+
 - `$etaBar`, the eta normality tests and the inter-occasion shrinkage counted an occasion that a subject does
   not have as a deviation of 0.  Only the occasions present in the data count now; `$iov` itself is unchanged
   (#2570).
