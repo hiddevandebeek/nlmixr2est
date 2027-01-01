@@ -76,7 +76,7 @@
             .fm <- ui$foceiModel
           }
           if (inherits(.fm$outer, "rxode2") && !is.null(.fm$outerMeta)) {
-            .foceiAugControl(c(list(augMod = .fm$outer), .fm$outerMeta), ui)
+            .foceiAugControl(c(list(augMod = .fm$outer, comp = .fm$outerComp), .fm$outerMeta), ui)
           } else {
             NULL
           }
@@ -192,13 +192,9 @@
       .thPos <- tryCatch(as.integer(ui$iniDf$ntheta[match(st$dir$thStruct, ui$iniDf$name)]), error = function(.) {
         integer(0)
       })
-      # the sweep Hessian: the model's own, or an adjointGrad fit's forward model of the minimal grid
+      # the sweep Hessian: a model of its own (an ll() fit, or an adjointGrad fit), or the gradient's
       .sw <- tryCatch(
-        if (!is.null(am[["adj"]])) {
-          .foceiAdjointSweepSetup(.fm, ui, .sgK)
-        } else {
-          .foceiHessianSweepSetup(am)
-        },
+        if (.isLL || !is.null(am[["adj"]])) .foceiSweepOwnSetup(.fm, ui, .sgK) else .foceiHessianSweepSetup(am),
         error = function(e) NULL
       )
       c(
@@ -987,7 +983,7 @@
       if (any(.dist %in% c("dnorm", "t", "cauchy"))) {
         .ie <- ui$iniDf
         if (any(!.ie$fix & .ie$err %in% c("boxCox", "yeoJohnson", "t"), na.rm = TRUE)) {
-          return(FALSE)
+          return(structure(FALSE, why = "an estimated boxCox/yeoJohnson lambda or t degrees of freedom is not covered"))
         }
       }
       # linCmt() anywhere (not only as the endpoint): no 2nd-order sensitivities, and
@@ -1041,8 +1037,19 @@
 # Does the outer optimizer ask for the analytic outer Hessian (theta-theta second-order rows)?
 # `auto`: whether "auto" (trust) reads the exact Hessian: only when the sweep serves the fit (else the BFGS update)
 .foceiOuterWantsHessian <- function(ui, auto = NULL) {
-  .opt <- rxode2::rxGetControl(ui, "outerOptTxt", "")
-  .cur <- rxode2::rxGetControl(ui, "outerTrustHessian", "auto")
+  .foceiControlWantsHessian(
+    rxode2::rxGetControl(ui, "outerOptTxt", ""),
+    rxode2::rxGetControl(ui, "outerTrustHessian", "auto"),
+    rxode2::rxGetControl(ui, "fast", FALSE),
+    # (read only for trust with "auto")
+    auto = .foceiSweepOn() && (if (is.null(auto)) .foceiHessianSweepServes(ui) else auto),
+    registered = .foceiOuterOptUserHessian(ui)
+  )
+}
+
+# The same from the control's own values (`outerOptTxt`, `outerTrustHessian`, `fast`)
+# `registered`: the optimizer was registered with hessian = TRUE
+.foceiControlWantsHessian <- function(.opt, .cur, fast, auto = .foceiSweepExplicit(), registered = FALSE) {
   # "auto" is BFGS (for trust unless the sweep serves the fit), "bfgs" and "fd" read no exact Hessian, the
   # hybrid reseeds from it; a custom optimizer (or one registered with hessian = TRUE) is handed
   # control$hessian whatever outerTrustHessian says
@@ -1050,15 +1057,11 @@
   if (is.null(.cur)) {
     .cur <- if (.opt == "nlminb") "analytic" else "auto"
   }
-  .auto <- .opt == "trust" &&
-    .cur == "auto" &&
-    .foceiSweepOn() &&
-    (if (is.null(auto)) .foceiHessianSweepServes(ui) else auto)
-  isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
+  isTRUE(fast) &&
     (.opt == "custom" ||
-      .foceiOuterOptUserHessian(ui) ||
+      registered ||
       (.opt == "nlminb" && .cur == "analytic") ||
-      (.opt == "trust" && (.cur %in% c("analytic", "hybrid") || .auto)))
+      (.opt == "trust" && (.cur %in% c("analytic", "hybrid") || (.cur == "auto" && auto))))
 }
 
 # Is the fit trust with outerTrustHessian = "auto" (BFGS whenever the sweep does not serve it)?
@@ -1132,12 +1135,19 @@ rxUiGet.foceiOuter <- function(x, ...) {
   # trust on a model the sweep does not cover: the full grid and main's exact Hessian, said once
   # ("auto" keeps the minimal model without the sweep: the optimizer falls back to the BFGS update)
   .kept <- if (.foceiOuterAutoTrust(.ui)) {
-    "keeping the BFGS update"
+    "the BFGS update"
   } else {
-    "keeping the exact Hessian from finite-differenced third-order sensitivities"
+    "the exact Hessian from finite-differenced third-order sensitivities"
   }
   # (a decline the plan already named keeps its reason)
-  if (.min && .plan$ask && !is.null(.am) && is.null(.am$hs) && (is.null(.plan$why) || !.foceiOuterAutoTrust(.ui))) {
+  if (
+    .min &&
+      is.null(.dirLL) &&
+      .plan$ask &&
+      !is.null(.am) &&
+      is.null(.am$hs) &&
+      (is.null(.plan$why) || !.foceiOuterAutoTrust(.ui))
+  ) {
     .plan$why <- if (!is.null(.am$hsWhy)) {
       .am$hsWhy
     } else if (.foceiHessianSweepJump()) {
@@ -1156,7 +1166,7 @@ rxUiGet.foceiOuter <- function(x, ...) {
       .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = FALSE)
     }
   }
-  if (.plan$ask && !is.null(.plan$why)) {
+  if (.plan$ask && !is.null(.plan$why) && is.null(.dirLL)) {
     .foceiHessianSweepSay(.ui, .plan$why, .kept)
   }
   if (!is.null(.am) && !is.null(.why)) {
