@@ -4147,11 +4147,17 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
 #' outer model cannot ([.foceiLinCmtNoSecondOrder()]) and is not built ([.foceiAnalyticAugModelDirs()]), so a decline of
 #' the sweep ends in the finite-difference gradient.
 #' @param ui rxode2 ui
-#' @param adjointGrad the fit's `adjointGrad` (the ui has no control yet while the control is made)
+#' @param adjointGrad,tape the fit's `adjointGrad` and [.foceiLinCmtTapeDoses()] (while the control is made the ui has
+#'   none, or that of an earlier fit)
 #' @return logical
 #' @noRd
-.foceiLinCmtNoOuter <- function(ui, adjointGrad = rxode2::rxGetControl(ui, "adjointGrad", FALSE)) {
+.foceiLinCmtNoOuter <- function(
+  ui,
+  adjointGrad = rxode2::rxGetControl(ui, "adjointGrad", FALSE),
+  tape = .foceiLinCmtTapeDoses(ui)
+) {
   .foceiLinCmtNoSecondOrder(ui) &&
+    !tape &&
     (!isTRUE(adjointGrad) ||
       !.foceiLinCmtHasSecondOrder() ||
       .foceiLinCmtIniModeled(ui))
@@ -4408,6 +4414,17 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   # reads and rxode2lincmt's kernel for them (nlmixr2/rxode2lincmt#17); without
   # them rxode2 silently drops those terms (#1103), so the inner Hessian stays
   # the Shi21 finite difference.
+  if (isTRUE(rxode2::rxGetControl(.ui, "detHessFd", FALSE)) && .foceiUsesLinCmt(.ui)) {
+    # default Laplace: from the costate sweep where it serves the model
+    .r <- .foceiAddHdEta2Lc(.ui, .s)
+    if (is.environment(.r)) {
+      return(.r)
+    }
+    if (.foceiLinCmtNoSecondOrder(.ui) || .foceiLinCmtModeledDoseTiming(.ui)) {
+      .foceiLlHess2Decline(.ui, .r, "Laplace")
+      return(.s)
+    }
+  }
   if (.foceiLinCmtKeepsFdHessian(.ui, .conditional)) {
     return(.s)
   }
@@ -4694,6 +4711,8 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   # re-solves `..innerHess2` per subject at eta* for the exact Hessian.  NULL (no 2nd-order
   # model) unless `.foceiMaybeAddHdEta2` populated `..sens2`/`..HdEta2`.
   if (!is.null(.s$..HdEta2)) {
+    # the sweep fills the first-order columns itself
+    .z <- if (is.null(.s$..hess2Lc)) identity else .foceiLinCmtZeroFirst
     .s$..innerHess2 <- paste(
       c(
         .preLhs,
@@ -4711,9 +4730,9 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
         .arEtaSens,
         attr(.s$..linCmtCarryPairs, "carryCovInterval")$copies,
         .prd,
-        .s$..HdEta,
+        .z(.s$..HdEta),
         .r,
-        .s$..REta,
+        .z(.s$..REta),
         .adjLhs,
         .s$..HdEta2,
         .s$..RdEta2,
@@ -5595,6 +5614,7 @@ attr(rxUiGet.predDfFocei, "rstudio") <- NA
   .ret <- list(
     inner = inner,
     innerHess2 = innerHess2,
+    innerHess2Lc = if (!is.null(innerHess2)) s$..hess2Lc,
     innerOeta = innerOeta,
     predOnly = .predOnly,
     extra.pars = s$..extraPars,
@@ -6115,7 +6135,9 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 53: the adjoint models leave the doses of their tangent states to rxode2's event jumps.
   ## Version 54: the sweep Hessian of an ll() fit runs on the minimal second-order model (no tangents of sigma).
   ## Version 55: the slot columns of the linCmt() costate sweep (adjointGrad = TRUE).
-  .cacheFormat <- 55L
+  ## Version 56: one layout of the linCmt() slot columns (.foceiLinCmtSlotLines()).
+  ## Version 57: a residual variance that reads a linCmt() amount is not read from the tape.
+  .cacheFormat <- 57L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -6139,6 +6161,7 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     if (.conditional) "conditionalInner1",
     # (the default Laplace route may leave the second-order model out, a requested conditional Hessian not)
     if (isTRUE(rxode2::rxGetControl(.ui, "detHessFd", FALSE))) "detHessFd",
+    if (.foceiUsesLinCmt(.ui) && is.null(.foceiLinCmtTapeSolveWhy(.ui$control))) "linCmtHessSweep1",
     if (.rxFoceiLinCmtDoseDirs()) "linCmtDoseDirs2",
     .ui$predDfFocei$distribution,
     all(is.na(.iniDf$neta1)),
@@ -6171,6 +6194,9 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
     # a fit that reads the analytic outer Hessian needs the full second-order grid, a
     # gradient-only fit the minimal one: the two must not share a cached model
     if (.foceiOuterWantsHessian(.ui)) "outerHessianFullGrid",
+    # the outer model holds the lines of the one-solve linCmt() Hessian only when rxode2lincmt has its kernel
+    if (.foceiLinCmtHessAsk(.ui)) "linCmtHess",
+    if (.foceiLinCmtTapeDoses(.ui)) "linCmtTape",
     .foceType,
     .agqNodes,
     .constCovs,
@@ -6351,6 +6377,11 @@ rxUiGet.foceiModel <- function(x, ...) {
     .hs <- attr(.ret, "hsDecline")
     if (!is.null(.hs)) {
       do.call(.foceiHessianSweepSay, c(list(x[[1]]), .hs))
+    }
+    # and why the third order of a linCmt() model is differenced
+    .lc <- .ret$outerMeta$lcWhy
+    if (!is.null(.lc)) {
+      .foceiLinCmtHessSay(x[[1]], .lc)
     }
     return(.ret)
   }
@@ -8470,12 +8501,30 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     return(TRUE)
   }
   .nLin <- tryCatch(unname(rxode2::.rxLinNcmt(ui)["numLin"]), error = function(e) NA_integer_)
+  ui <- rxode2::rxUiDecompress(ui)
+  .foceiNoteConstCovs(ui, data)
+  if (is.null(.foceiLinCmtInnerHessWhy(ui, data))) {
+    return(TRUE)
+  }
   !.foceiLinCmtNoSecondOrder(ui) &&
     !.foceiLinCmtModeledDoseTiming(ui) &&
     !is.na(.nLin) &&
     length(rxode2::rxModelVars(ui)$state) <= .nLin &&
     !.laplaceCovVaries(ui, data) &&
     is.null(.foceiLinCmtReadsWhy(ui, data))
+}
+
+#' Is `fast = TRUE` going to be turned off for this `linCmt()` model?
+#' @param ui,control,data see `.laplaceGaussInScope()`
+#' @return logical
+#' @noRd
+.laplaceLinCmtFastOff <- function(ui, control, data = NULL) {
+  if (!.foceiUsesLinCmt(ui)) {
+    return(FALSE)
+  }
+  ui <- rxode2::rxUiDecompress(ui)
+  .foceiNoteConstCovs(ui, data)
+  .foceiLinCmtNoOuter(ui, control$adjointGrad, tape = FALSE)
 }
 
 #' Does a model covariate change within a subject of the data (or can the data not tell)?
@@ -8518,7 +8567,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
 #' @return logical
 #' @noRd
 .laplaceGaussInScope <- function(ui, control, data = NULL) {
-  !isTRUE(as.logical(control$fast)) &&
+  # (`fast` without an analytic outer gradient is turned off later: .foceiFamilyControl())
+  (!isTRUE(as.logical(control$fast)) || .laplaceLinCmtFastOff(ui, control, data)) &&
     all(ui$predDf$distribution == "norm") &&
     identical(as.integer(control$nAGQ), 1L) &&
     !.foceiWantsConditional(control) &&
@@ -8670,8 +8720,10 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   # linCmt() has no symbolic state sensitivities, so the augmented `..outer` model
   # cannot be built -- downgrade fast once here (plain focei gradient) instead of
   # re-attempting the symengine build on every outer-gradient call.
-  if (isTRUE(.control$fast) && .foceiLinCmtNoOuter(.ui, .control$adjointGrad)) {
-    .why <- .foceiLinCmtTimingWhy(.ui)
+  .tape <- if (isTRUE(.control$fast) && .foceiUsesLinCmt(.ui)) .foceiLinCmtTapeWhy(.ui, .control) else NA
+  .control$linCmtTapeDoses <- if (is.null(.tape)) TRUE
+  if (isTRUE(.control$fast) && !is.null(.tape) && .foceiLinCmtNoOuter(.ui, .control$adjointGrad, FALSE)) {
+    .why <- if (is.na(.tape)) .foceiLinCmtTimingWhy(.ui) else .tape
     .minfo(
       paste0(
         "linCmt() model: the analytic 'fast' gradient does not apply",
@@ -8684,7 +8736,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   }
   # the analytic gradient reads the same second-order linCmt() sensitivities as the exact inner Hessian
   if (isTRUE(.control$fast)) {
-    .why <- .foceiLinCmtReadsWhy(.ui, env$data)
+    # (the dose parameters are decided above: the tape or the adjoint may serve them)
+    .why <- .foceiLinCmtReadsWhy(.ui, env$data, timing = FALSE)
     if (!is.null(.why)) {
       .minfo(paste0("linCmt(): the analytic 'fast' gradient does not apply -- using fast = FALSE (", .why, ")"))
       .control <- .foceiDowngradeFast(.control)
@@ -9381,6 +9434,10 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     .foceiDeclinesFinish(ui, .ret, .control)
     .foceiCovGradNote(.ret, .control)
     .foceiCovSweepNote(.ret, .control)
+    .lcWhy <- get0("linCmtHessWhy", envir = .ret, inherits = FALSE)
+    if (!is.null(.lcWhy)) {
+      .foceiLinCmtHessSay(.ret, .lcWhy, " of a refused subject")
+    }
     .fdFullInstalled <- .foceiInstallFdFullCov(.ret)
     .foceiWarnConditionalCov(.ret, .control)
     # both installers replace $cov with a matrix on the mlogit estimation scale;

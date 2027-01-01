@@ -552,6 +552,10 @@
       .E$trans$lamD <- lapply(.trLamD, `[`, .keep)
     } # both-sides transform: DV -> tbs(DV) scale
     Es[[i]] <- .foceiFloorRvar(.E)
+    # the same for the variance, its sigma and chain columns (a floored row's are zeroed just above)
+    if (anyNA(Es[[i]][c("f", "a", "A", "R", "aR", "AR", "Rsig", "RsigDir", "Rsig2")], recursive = TRUE)) {
+      return(.foceiAnalyticNote(paste0("subject ", labels[i], ": NA sensitivity reads")))
+    }
   }
   Es
 }
@@ -1028,7 +1032,7 @@
       }
       # linCmt() anywhere (not only as the endpoint): no 2nd-order sensitivities, and
       # rxode2 >= 5.1.8 drops those terms silently instead of failing the build (#1103).
-      if (.foceiLinCmtNoSecondOrder(ui) || .foceiUsesLagVar(ui) || .foceiUsesAr(ui)) {
+      if (.foceiLinCmtNoOuter(ui) || .foceiUsesLagVar(ui) || .foceiUsesAr(ui)) {
         return(FALSE)
       }
       if (!.analyticGradAllowsBoundedTr(ui, caller)) {
@@ -1234,13 +1238,14 @@ rxUiGet.foceiOuter <- function(x, ...) {
   } else {
     "the exact Hessian from finite-differenced third-order sensitivities"
   }
-  # (a decline the plan already named keeps its reason)
+  # (a decline the plan already named keeps its reason; a linCmt() model with its own one-solve Hessian misses nothing)
   if (
     .min &&
       is.null(.dirLL) &&
       .plan$ask &&
       !is.null(.am) &&
       is.null(.am$hs) &&
+      is.null(.am$cols$lc) &&
       (is.null(.plan$why) || !.foceiOuterAutoTrust(.ui))
   ) {
     .plan$why <- .foceiHessianSweepNoHs(.am)
@@ -1248,8 +1253,11 @@ rxUiGet.foceiOuter <- function(x, ...) {
       .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = FALSE)
     }
   }
-  if (.plan$ask && !is.null(.plan$why) && is.null(.dirLL)) {
+  if (.plan$ask && !is.null(.plan$why) && is.null(.dirLL) && is.null(.am$cols$lc)) {
     .foceiHessianSweepSay(.ui, .plan$why, .kept)
+  }
+  if (!is.null(.am$lcWhy)) {
+    .foceiLinCmtHessSay(.ui, .am$lcWhy)
   }
   if (!is.null(.am) && !is.null(.why)) {
     .am$adjWhy <- .why

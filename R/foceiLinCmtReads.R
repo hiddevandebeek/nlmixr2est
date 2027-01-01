@@ -92,19 +92,26 @@
 #' @return logical; `TRUE` when the data cannot be read
 #' @noRd
 .foceiLinCmtHasInfusion <- function(data) {
-  .kinds <- .foceiAdjointDoseKinds(data)
-  !isFALSE(.kinds$infDur || .kinds$infRate)
+  # (the data as given, not yet translated: RATE / DUR, or the kind in a classic EVID)
+  .rd <- .foceiEventFrame(data)
+  if (is.null(.rd)) {
+    return(TRUE)
+  }
+  .classic <- .foceiClassicEvid(suppressWarnings(as.numeric(.rd[["EVID"]])))
+  .on <- function(n) any(suppressWarnings(as.numeric(.rd[[n]])) != 0, na.rm = TRUE)
+  .on("RATE") || .on("DUR") || any(.classic$kind %in% c(1:2, 6:9) | .classic$flag == 40)
 }
 
 #' Why the second-order `linCmt()` reads of the installed packages cannot serve this fit
 #' @param ui rxode2 ui
 #' @param data the fit's data
+#' @param timing also ask for estimated dose times?
 #' @return the reason, or `NULL`
 #' @noRd
-.foceiLinCmtReadsWhy <- function(ui, data) {
+.foceiLinCmtReadsWhy <- function(ui, data, timing = TRUE) {
   if (!.foceiUsesLinCmt(ui)) {
     NULL
-  } else if (!is.null(.why <- .foceiLinCmtTimingWhy(ui))) {
+  } else if (timing && !is.null(.why <- .foceiLinCmtTimingWhy(ui))) {
     .why
   } else if (.foceiLinCmtHasEvents(data) && !.foceiLinCmtEventsOk()) {
     paste0(
