@@ -23,6 +23,100 @@
     "liblsodaadj" %in% names(rxode2::odeMethodToInt(NULL))
 }
 
+#' Does the installed rxode2lincmt register the entry points of the linCmt() costate sweep?
+#'
+#' rxode2 resolves `linCmtAdjTape` from rxode2lincmt when the callback is armed, nlmixr2est resolves the sweep itself
+#' (`linCmtAdjObs`); an older rxode2lincmt lacks them and the resolution is an error, so the capability check asks
+#' first.  The argument struct of the sweep must have the layout nlmixr2est was built with (`linCmtAdjObsLayout`).
+#' `options(nlmixr2est.lincmtEntries)` (a logical) overrides the answer, for tests.
+#' @return logical; FALSE carries the reason in `attr(, "reason")`
+#' @noRd
+.foceiLinCmtEntriesOk <- function() {
+  .o <- getOption("nlmixr2est.lincmtEntries")
+  if (is.logical(.o) && length(.o) == 1L && !is.na(.o)) {
+    .ok <- .o
+  } else {
+    .ok <- tryCatch(
+      {
+        loadNamespace("rxode2lincmt")
+        # every dosing record is left to the sweep, so an older kernel without event rows is not enough
+        .caps <- get0(".linCmtCapabilities", envir = asNamespace("rxode2lincmt"), inherits = FALSE)
+        is.function(.caps) &&
+          all(c("adjEvents", "adjApplied", "adjSteadyStateDose") %in% .caps()) &&
+          all(vapply(
+            c("linCmtAdjTape", "linCmtAdjObs", "linCmtAdjObsLayout", "linCmtAdjValueOnly"),
+            function(.n) isTRUE(.Call(`_nlmixr2est_lincmtEntry`, .n, PACKAGE = "nlmixr2est")),
+            logical(1)
+          ))
+      },
+      error = function(e) FALSE
+    )
+  }
+  if (isTRUE(.ok)) {
+    return(.foceiLinCmtLayoutOk())
+  }
+  structure(
+    FALSE,
+    reason = paste0(
+      "the installed rxode2lincmt has no linCmt() costate entry points ",
+      "(it needs the capabilities \"adjEvents\", \"adjApplied\" and \"adjSteadyStateDose\": a costate sweep that ",
+      "applies f() to a record as the solve does and takes a steady-state dose beside a dose parameter, ",
+      "rxode2lincmt PR 60)"
+    )
+  )
+}
+
+#' Has the costate sweep of the installed rxode2lincmt the argument layout nlmixr2est was built with?
+#'
+#' @param layout c(installed, needed)
+#' @return logical; FALSE carries the reason in `attr(, "reason")`
+#' @noRd
+.foceiLinCmtLayoutOk <- function(layout = .Call(`_nlmixr2est_lincmtLayout`, PACKAGE = "nlmixr2est")) {
+  if (layout[1] == layout[2]) {
+    return(TRUE)
+  }
+  structure(
+    FALSE,
+    reason = sprintf(
+      paste0(
+        "the linCmt() costate sweep of the installed rxode2lincmt has layout %d, this nlmixr2est needs %d ",
+        "(reinstall both)"
+      ),
+      layout[1],
+      layout[2]
+    )
+  )
+}
+
+#' Does the installed rxode2 carry the linCmt() costate sweep (first step of serving linCmt() models)?
+#'
+#' rxode2 arms the callback that runs after a subject's solve (`rxode2LinCmtAdjArm()`, pointer slot 149) and
+#' rxode2lincmt sweeps the tape of that solve (`linCmtAdjObs`).
+#' @param ui optional rxode2 ui: also asks whether this model's slots are served (a pure `linCmt()` model,
+#'   constant slots, every theta in them mu-referenced), see [.foceiLinCmtSlotLines()]
+#' @return logical; FALSE carries the reason in `attr(, "reason")`
+#' @noRd
+.foceiLinCmtAdjOk <- function(ui = NULL) {
+  .ok <- isTRUE(unname(.rxode2Optional()["linCmtAdjSet"]))
+  if (!.ok) {
+    return(structure(FALSE, reason = "the installed rxode2 has no linCmt() costate sweep"))
+  }
+  .e <- .foceiLinCmtEntriesOk()
+  if (!isTRUE(.e)) {
+    return(.e)
+  }
+  if (is.null(ui)) {
+    return(TRUE)
+  }
+  # the model: pure linCmt(), constant slots, every swept theta mu-referenced (cs = etas)
+  .eta <- paste0("ETA_", seq_len(max(0L, as.integer(ui$iniDf$neta1), na.rm = TRUE)), "_", recycle0 = TRUE)
+  .r <- tryCatch(.foceiLinCmtSlotLines(ui, ui$loadPruneSens, .eta), error = function(e) conditionMessage(e))
+  if (is.character(.r)) {
+    return(structure(FALSE, reason = .r))
+  }
+  TRUE
+}
+
 #' Does the installed rxode2 move the tangent states of an adjoint model at every dosing record?
 #'
 #' The event jumps of `eventSens = "jump"` then move them, at steady states too, and the backward sweep of every adjoint
@@ -79,12 +173,15 @@
     .f$cens <- isTRUE(any(suppressWarnings(as.numeric(.d[["CENS"]])) != 0, na.rm = TRUE)) ||
       isTRUE(any(is.finite(suppressWarnings(as.numeric(.d[["LIMIT"]])))))
   }
+  .plain <- .rxFoceiCarryPlainEvid(data)
+  .f$states <- tryCatch(rxode2::rxModelVars(ui)$state, error = function(e) character(0))
+  .f$doseCmt <- .foceiAdjointDoseKindsByCmt(.plain, .f$states)
   # M2/M4 bounds (a finite LIMIT on an observation, whatever its CENS), which an estimated lambda also moves
   .f$limit <- !is.null(.d) &&
     "LIMIT" %in% names(.d) &&
     any(is.finite(suppressWarnings(as.numeric(.d[["LIMIT"]]))) & .foceiAdjointObsRows(.d))
   # replace / multiply records set a state and its tangents (rx_as_*, base states of the adjoint model)
-  if (any(.rxFoceiCarryPlainEvid(data)$EVID %in% c(5, 6))) {
+  if (any(.plain$EVID %in% c(5, 6))) {
     .f$evBad <- TRUE
   }
   # (the event jumps do not move the second-order states of the Laplace model)
@@ -125,6 +222,42 @@
   .ret$infModel <- .ret$infModelRate || .ret$infModelDur
   .ret$infRate <- .ret$infFixed || .ret$infModel
   .ret[c("bolus", "infDur", "infRate", "infFixed", "infModel", "infModelRate", "infModelDur")]
+}
+
+#' The compartment of every record of the data, by name
+#'
+#' `CMT` (a number or a name); the first state for a record without a compartment (the default one) and `.unknown`
+#' for one that cannot be named (a number beyond the states, an unknown name).
+#' @param rd the records, `.rxFoceiCarryPlainEvid()`
+#' @param states the model's states, in compartment-number order
+#' @return character vector, one per row
+#' @noRd
+.foceiAdjointRecordCmt <- function(rd, states) {
+  .cmt <- if ("CMT" %in% names(rd)) trimws(as.character(rd[["CMT"]])) else rep(NA_character_, nrow(rd))
+  .cmt[!is.na(.cmt) & !nzchar(.cmt)] <- NA_character_
+  .num <- suppressWarnings(as.integer(.cmt))
+  .num[is.na(.cmt)] <- 1L
+  .byNum <- !is.na(.num) & .num >= 1L & .num <= length(states)
+  .cmt[.byNum] <- states[.num[.byNum]]
+  .cmt[!(.cmt %in% states)] <- ".unknown"
+  .cmt
+}
+
+#' The dose kinds of the data, by dosing compartment
+#'
+#' `.foceiAdjointDoseKinds()` of the records of each compartment (`.foceiAdjointRecordCmt()`).
+#' @param plain the records, `.rxFoceiCarryPlainEvid()`
+#' @param states the model's states, in compartment-number order
+#' @return named list, or `NULL` when the data cannot be read
+#' @noRd
+.foceiAdjointDoseKindsByCmt <- function(plain, states) {
+  if (is.null(plain)) {
+    return(NULL)
+  }
+  .cmt <- .foceiAdjointRecordCmt(plain, states)
+  lapply(split(seq_len(nrow(plain)), factor(.cmt, levels = unique(.cmt))), function(.i) {
+    .foceiAdjointDoseKinds(plain = plain[.i, , drop = FALSE])
+  })
 }
 
 # why the last .foceiAdjointSplit() declined
@@ -268,10 +401,24 @@
         "detHessian = \"conditional\" is not covered"
       }
     },
-    linCmt = function(x) if (.foceiUsesLinCmt(x$ui)) "a linCmt() model is not covered",
+    linCmt = function(x) {
+      if (.foceiUsesLinCmt(x$ui)) {
+        .ok <- .foceiLinCmtAdjOk(x$ui)
+        if (!isTRUE(.ok)) {
+          paste0("a linCmt() model is not covered (", attr(.ok, "reason"), ")")
+        } else if (length(x$dir$lamNames)) {
+          "a linCmt() model with an estimated boxCox/yeoJohnson lambda is not covered"
+        } else if (as.integer(rxode2::rxGetControl(x$ui, "nAGQ", 0L)) > 0L) {
+          "a linCmt() model with nAGQ > 0 is not covered"
+        } else {
+          .foceiLinCmtInnerDoseWhy(x$ui, x$facts)
+        }
+      }
+    },
     lambda = function(x) .foceiAdjointLambdaWhy(x),
     events = function(x) {
-      if (isTRUE(x$facts$evBad) && !isTRUE(x$facts$jump)) {
+      # (the linCmt() costate sweep transposes every dosing record)
+      if (!.foceiUsesLinCmt(x$ui) && isTRUE(x$facts$evBad) && !isTRUE(x$facts$jump)) {
         "replace, multiply, compartment-off, EVID = 2, missing-DV or MDV = 1 records are not covered"
       }
     },
@@ -404,7 +551,13 @@
       .scale[.p] <- .m$scale
     }
   }
+  .lc <- .foceiUsesLinCmt(ui)
+  if (.lc && any(.type != 0L)) {
+    .foceiAdjointWhy$split <- "a linCmt() model with a theta that is not mu-referenced is not covered"
+    return(NULL)
+  }
   list(
+    lc = .lc,
     dirs = dir$dirs[seq_len(.neta)],
     adjTheta = .nm[.type == 1L],
     type = .type,
@@ -812,6 +965,19 @@
 #' @noRd
 .foceiAdjointSetup <- function(am, sweepOnly = FALSE) {
   .a <- am[["adj"]]
+  if (isTRUE(.a$lc)) {
+    # linCmt(): no companion; the forward outer model (eta directions) is swept by rxode2's costate driver
+    return(list(
+      adjLc = 1L,
+      adjType = as.integer(.a$type),
+      adjSrc = as.integer(.a$src),
+      adjScale = rep(0L, length(.a$type)),
+      adjNbase = 0L,
+      adjMethod = 0L,
+      adjNout = as.integer(2L + 2L * length(.a$dirs)),
+      adjNp = as.integer(length(.a$dirs))
+    ))
+  }
   .lhs <- rxode2::rxModelVars(am$augMod)$lhs
   .cs <- rep(NA_integer_, length(.a$type))
   .cs[.a$type == 2L] <- match(.a$cs, .lhs)

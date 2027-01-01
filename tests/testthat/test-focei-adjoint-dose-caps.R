@@ -275,4 +275,70 @@ nmTest({
     .f <- .foceiHessianSweepFacts(NULL, data.frame(ID = 1, TIME = 0:1, EVID = c(101, 0), DV = c(NA, 1), AMT = c(1, 0)))
     expect_false(.f$evPairs)
   })
+
+  test_that("the dose kinds are read by compartment", {
+    .st <- c("depot", "center")
+    .d <- data.frame(
+      ID = 1,
+      TIME = c(0, 12, 13),
+      EVID = c(1, 1, 0),
+      AMT = c(100, 100, 0),
+      CMT = c("depot", "center", "center"),
+      RATE = c(0, 50, 0),
+      DV = c(NA, NA, 1)
+    )
+    .kinds <- function(d) .foceiAdjointDoseKindsByCmt(.rxFoceiCarryPlainEvid(d), .st)
+    .by <- .kinds(.d)
+    expect_true(.by$depot$bolus)
+    expect_false(.by$depot$infRate)
+    expect_true(.by$center$infFixed)
+    expect_false(.by$center$bolus)
+    # compartment numbers are the model's states, in order
+    .dn <- .d
+    .dn$CMT <- c(1, 2, 2)
+    expect_identical(.kinds(.dn), .by)
+    # a factor compartment is read by its labels; a classic EVID by its compartment digits
+    .df <- .d
+    .df$CMT <- factor(.df$CMT, levels = c("center", "depot"))
+    expect_identical(.kinds(.df), .by)
+    .dc <- .d
+    .dc$EVID <- c(101, 10201, 0)
+    .dc$CMT <- NULL
+    .dc$RATE <- NULL
+    expect_identical(.kinds(.dc)[c("depot", "center")], .by[c("depot", "center")])
+    # a dose with no compartment is the solve's default one (the first state)
+    .du <- .d
+    .du$CMT[1] <- NA
+    expect_identical(.kinds(.du), .by)
+  })
+
+  test_that("the dose kinds follow a compartment column named YTYPE, STATE or VAR", {
+    .m <- rxode2::rxode2(function() {
+      ini({
+        tcl <- 1
+        tf <- -0.3
+        eta.f ~ 0.05
+        add.sd <- 0.7
+      })
+      model({
+        d/dt(depot) <- -depot
+        d/dt(central) <- depot - exp(tcl) / 30 * central
+        f(central) <- exp(tf + eta.f)
+        cp <- central / 30
+        cp ~ add(add.sd)
+      })
+    })
+    .d <- data.frame(ID = 1, TIME = 0:3, EVID = c(1, 0, 0, 0), AMT = c(100, 0, 0, 0), RATE = c(50, 0, 0, 0), DV = 1)
+    for (.n in c("CMT", "YTYPE", "STATE", "VAR")) {
+      .d2 <- .d
+      .d2[[.n]] <- 2
+      .f <- .foceiAdjointFacts(.m, .d2)
+      expect_true(.f$doseCmt$central$infFixed, info = .n)
+      expect_false(isTRUE(.f$doseCmt$depot$infFixed), info = .n)
+      # a compartment turned off
+      .d2$EVID[3] <- 2
+      .d2[[.n]][3] <- -1
+      expect_true(.foceiAdjointFacts(.m, .d2)$evBad, info = .n)
+    }
+  })
 })

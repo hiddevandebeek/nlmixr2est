@@ -276,7 +276,7 @@ test_that("the carry-cap probe gives 8 when rxode2's count fails or is no count"
   "R/tablePool.R, R/foceiHessianSweep.R, R/foceiAdjoint.R and test-table-pool.R, test-focei-adjoint-check.R, test-focei-adjoint-blocks.R,",
   "test-focei-adjoint-keep.R,",
   "test-agq-adjoint-ll.R, test-focei-adjoint-check-seeds.R, test-laplace-adjoint.R, test-agq-adjoint.R, test-focei-adjoint-refusal.R,",
-  "test-odeswap-peer-solvable.R) and its tests in test-lhs-walk-newind.R"
+  "test-odeswap-peer-solvable.R, test-focei-adjoint-lincmt-ok.R, test-focei-adjoint-lincmt.R) and its tests in test-lhs-walk-newind.R"
 )
 
 # The slot-104 block's warning for the installed rxode2

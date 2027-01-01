@@ -1754,7 +1754,7 @@ record is served, steady states included, with an eta in any of `f()`,
 tangent states; with an older one an eta there keeps the forward gradient.
 A fit the route does not cover (another solver, a `rate()` or `dur()` that
 reads time, the dose history or a time-varying covariate,
-`linCmt()`, `delay()`, an `mtime()` or time switch that moves with a
+`delay()`, an `mtime()` or time switch that moves with a
 parameter, an analytic outer Hessian, an estimated boxCox/yeoJohnson
 lambda with `LIMIT` (M2/M4) data, ...) says so
 once and keeps the forward gradient.  A fixed `mtime()` (from constants or
@@ -1772,6 +1772,14 @@ tighter tolerance, and only one that still fails takes the finite
 difference.  The tolerance a subject needed is where its later gradients
 start.  \code{options(nlmixr2est.adjointCheck = FALSE)} leaves such
 subjects declined.
+A `linCmt()` model is covered too, by a backward sweep over its closed-form
+solution: one `linCmt()` call in clearances and volumes, every estimated theta in it
+with its own eta, and any dosing record, also `SS = 1` and `SS = 2`, reset,
+replace and multiply records.  `f()`, `alag()`, `rate()` and `dur()` can be
+fixed; an estimated `f()` or `alag()`, with its own eta, is covered as well.
+An eta in `rate()`, in `dur()` or in the `f()` of an infusion given by its
+rate is not covered.  A `linCmt()` parameter that changes within a subject, an initial
+amount and a mix with ODEs are not covered.
 With `est = "laplace"` or an `ll()` endpoint the exact Laplace gradient is
 formed the same way: the log-density is the model output, the adjoint
 model carries one contracted second-order state per state (weighted by the
