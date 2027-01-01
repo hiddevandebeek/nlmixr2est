@@ -1084,14 +1084,14 @@
 }
 
 # Does the outer optimizer ask for the analytic outer Hessian (theta-theta second-order rows)?
-# `auto`: whether "auto" (trust) reads the exact Hessian: only when the sweep serves the fit (else the BFGS update)
+# `auto`: whether "auto" (trust) reads the exact Hessian: only when one solve gives it (else the BFGS update)
 .foceiOuterWantsHessian <- function(ui, auto = NULL) {
   .foceiControlWantsHessian(
     rxode2::rxGetControl(ui, "outerOptTxt", ""),
     rxode2::rxGetControl(ui, "outerTrustHessian", "auto"),
     rxode2::rxGetControl(ui, "fast", FALSE),
     # (read only for trust with "auto")
-    auto = .foceiSweepOn() && (if (is.null(auto)) .foceiHessianSweepServes(ui) else auto),
+    auto = .foceiSweepOn() && (if (is.null(auto)) .foceiHessianOneSolve(ui) else auto),
     registered = .foceiOuterOptUserHessian(ui)
   )
 }
