@@ -304,7 +304,7 @@ test_that("a replace or multiply record that a reset cancels leaves the gradient
   }
 })
 
-test_that("the kind of a dose is read from the translated records: DUR = -1 / -2, split doses", {
+test_that("a modeled rate or duration given as DUR = -1 / -2 is read as one", {
   skip_on_cran()
   local_mocked_bindings(.foceiLinCmtInnerDoses = function() FALSE)
   .why <- function(f, d) {
@@ -316,9 +316,6 @@ test_that("the kind of a dose is read from the translated records: DUR = -1 / -2
   expect_match(.why(.dpModel(1L, 0L, c(rate = "central")), .d), "rate(central)", fixed = TRUE)
   .d$DUR <- ifelse(.d$EVID == 1, -2, 0)
   expect_match(.why(.dpModel(1L, 0L, c(dur = "central")), .d), "dur(central)", fixed = TRUE)
-  # a depot bolus that the model splits into a modeled infusion of central: the merged dose reader does not see the
-  # split records (.modelDoseInfuses() is FALSE for an ODE split), so this is not checked yet
-  skip("split bolus of the model into an infusion is not read by the dose kinds after the merge")
 })
 
 test_that("a kernel that does not apply f() to a multiply record is named by what it lacks", {
