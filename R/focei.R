@@ -8684,7 +8684,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   }
   # the analytic gradient reads the same second-order linCmt() sensitivities as the exact inner Hessian
   if (isTRUE(.control$fast)) {
-    .why <- .foceiLinCmtReadsWhy(.ui, env$data)
+    # (the dose parameters are decided above: the adjoint may serve them)
+    .why <- .foceiLinCmtReadsWhy(.ui, env$data, timing = FALSE)
     if (!is.null(.why)) {
       .minfo(paste0("linCmt(): the analytic 'fast' gradient does not apply -- using fast = FALSE (", .why, ")"))
       .control <- .foceiDowngradeFast(.control)
