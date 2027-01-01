@@ -2558,7 +2558,7 @@
             adj$scale,
             paste0(names(.fa), "=", .fa),
             adj$focei,
-            .foceiAdjointDoseCaps()
+            adj$engine
           ),
           collapse = ","
         )
@@ -2655,7 +2655,15 @@
       # .g1/.g2 below reduce to plain symbolic derivatives when .st is empty, which is exactly
       # right.  Bailing on the empty expansion made every such model fall back to finite
       # differences.
-      .s1 <- .nmRxSens(.s, .tDirs, share = .foceiOuterShare(ui))
+      # (the event jumps address the tangent states of an adjoint model by position: no state is left out)
+      .doseTxt <- vapply(.foceiAnalyticDoseVars(.s), function(.v) as.character(get(.v, envir = .s)), character(1))
+      .full <- isTRUE(adj$facts$jump) && (isTRUE(adj$facts$evBad) || .foceiAdjointEtaDose(.doseTxt))
+      .s1 <- .nmRxSens(
+        .s,
+        .tDirs,
+        prune = isTRUE(.s$..nmSensPrune) && !.full,
+        share = .foceiOuterShare(ui)
+      )
       # (dropZeroSens leaves every state out when none of them depends on the directions: that expansion is
       # empty by design, and the symbolic derivatives below are then exact)
       if (length(.st) > 0L && length(.s1) == 0L && !(isTRUE(.s$..nmSensPrune) && length(.s$..sensZero) > 0L)) {
@@ -3516,6 +3524,9 @@
         # joined here so a failed background build takes this tryCatch's fallback
         .nlmixr2estCompileAsyncJoin(.nlmixr2estRxode2(.modTxt, "rxOuter", eventSens = "jump", ui = ui))
       })
+      if (.full && is.null(.augMod$eventSensInfo)) {
+        return(.foceiAnalyticNote("the event jumps do not fit the tangent states of this model"))
+      }
       if (.foceiStateLag(.augMod) && .foceiRxSortsAgain()) {
         return(.foceiAnalyticNote("an alag() reads a state"))
       }
