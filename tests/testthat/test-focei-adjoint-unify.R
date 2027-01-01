@@ -261,4 +261,24 @@ nmTest({
     expect_false(.foceiUnifyLhsOk("param(a);rx_pred_=a;rx_predf_=a;rx_r_=a", .inner))
     expect_false(.foceiUnifyLhsOk("param(a);rx_pred_=a", .inner))
   })
+  test_that("the tables of a unified fit are solved in the table pool", {
+    .skipAdj()
+    skip_if_not(isTRUE(getOption("nlmixr2.tablePool", TRUE)))
+    .d <- nlmixr2data::theo_sd
+    .d$EVID[.d$EVID == 101] <- 1L
+    .fit <- function(pool) {
+      withr::local_options(list(nlmixr2.tablePool = pool))
+      suppressMessages(suppressWarnings(nlmixr2(
+        .mod(),
+        .d,
+        "focei",
+        foceiControl(print = 0L, covMethod = "", adjointGrad = TRUE, maxOuterIterations = 2L)
+      )))
+    }
+    .n <- .tablePoolInfo()$declineN
+    .on <- .fit(TRUE)
+    expect_equal(.tablePoolInfo()$declineN, .n)
+    .off <- .fit(FALSE)
+    expect_equal(as.data.frame(.on), as.data.frame(.off), tolerance = 1e-8)
+  })
 })

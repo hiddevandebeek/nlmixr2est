@@ -101,6 +101,11 @@
 
 ## New features
 
+- The FOCE/FOCEi `adjointGrad = TRUE` gradient reverses the last inner solve's recorded steps instead of solving
+  each subject again, with every solver whose steps rxode2 keeps (`rxode2AdjKeepCtl`).
+  `options(nlmixr2est.adjKeepLast = FALSE)` solves again: the same gradient with `liblsoda`, equal to the accuracy
+  of the solves with `dop853` and `ros4`.
+
 - A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
   outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
 - `foceiControl(sensScale = TRUE)` (off by default) computes a sensitivity direction from the others when the model has
@@ -173,6 +178,16 @@
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
 
+- The FOCE/FOCEi `adjointGrad = TRUE` gradient (`liblsoda`) replays the last inner solve's recorded steps instead of
+  solving each subject again.  Needs an rxode2 with `rxode2AdjKeepCtl`; `options(nlmixr2est.adjKeepLast = FALSE)` solves
+  again, with the same gradient.
+
+- With an rxode2 that has the one-pass adjoint sweep (`rxode2AdjXComb`), the FOCEi adjoint gradient
+  (`adjointGrad = TRUE`, the Laplace one included) declares which states of its model repeat the layout of the
+  model's own states, so rxode2 sweeps adjoints of the model states only instead of inverting the iteration matrix
+  of the whole augmented model.  The values do not change.  An older rxode2 works as before;
+  `options(nlmixr2est.adjointBlocks = FALSE)` switches the declaration off.
+
 - Fitting the last fitted model with a `dnorm()`, `t()` or `cauchy()` endpoint again reuses the models its
   tables need instead of building them again.
 
@@ -192,12 +207,6 @@
   models; with `fast = TRUE` and `est = "laplace"` the objective and the etas were wrong, without a message.
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
-- With an rxode2 that has the one-pass adjoint sweep (`rxode2AdjXComb`), the FOCEi adjoint gradient
-  (`adjointGrad = TRUE`, the Laplace one included) declares which states of its model repeat the layout of the
-  model's own states, so rxode2 sweeps adjoints of the model states only instead of inverting the iteration matrix
-  of the whole augmented model.  The values do not change.  An older rxode2 works as before;
-  `options(nlmixr2est.adjointBlocks = FALSE)` switches the declaration off.
-
 - With `adjointGrad = TRUE`, a gradient setup that fails with an error, is out of scope, or has no adjoint
   companion now says so once ("adjointGrad: ...; the gradient runs without the adjoint"). Before, the fit
   ran without the adjoint and gave no message.
@@ -522,6 +531,9 @@
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
 
+- `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
+  again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value
+  of the preceding doses, and the gradient could be wrong without a message.
 - A censored observation (`CENS = 1` or `-1`) of an `lnorm()`, `boxCox()`, `yeoJohnson()`, logit or probit endpoint no
   longer adds the log-Jacobian of the DV transformation to the FOCEi-family, importance sampling and nonparametric
   objectives: it contributes a probability, which is the same on both scales.  With a fixed transformation only the
@@ -529,10 +541,6 @@
 - The objective, AIC and BIC of an `est = "saem"` fit with censored data scored a censored observation as one measured
   at the limit and ignored `LIMIT`, for every residual error model.  They now use the censored likelihood (M2, M3 and
   M4), as FOCEi does.  The estimates are unchanged (#2577).
-
-- `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
-  again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value
-  of the preceding doses, and the gradient could be wrong without a message.
 
 - `nlm`, `nlminb`, `bobyqa`, `optim`, `trust` and the other likelihood optimizers of that family left the
   log-Jacobian of the DV transformation out of the likelihood for `lnorm()`, `boxCox()`, `yeoJohnson()`, `logitNorm()`
