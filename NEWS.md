@@ -160,6 +160,11 @@
   second time, so a `linCmt()` objective evaluation is faster.  Results are unchanged.  Needs an rxode2 whose
   `rxLhsStoreSet()` keeps peer-model rows and transform values.
 
+- With `adjointGrad = TRUE`, a gradient setup that fails with an error, is out of scope, or has no adjoint
+  companion now says so once ("adjointGrad: ...; the gradient runs without the adjoint"). Before, the fit
+  ran without the adjoint and gave no message.
+- With `adjointGrad = TRUE`, the covariance step (`covGrad`) now takes its predicted-mode gradient from the adjoint
+  instead of re-solving the inner problem at every step (warfarin FOCEI covariance step 2.94 s to 0.91 s).
 - A speed route that is asked for but declined (`adjointGrad`, `covGrad`, the outer and covariance
   Hessian sweeps, `covMethod = "analytic"`, `dropZeroSens`, `etaPolish`) now says why once per fit, and the
   reason is kept in `fit$env$declines`.  Before, several of these declines were silent.
@@ -651,6 +656,13 @@
 - The published FOCEi objective of `est = "imp"`, `"impmap"`, `"qrpem"` and `"its"` fits, and `setOfv(fit, "imp")`, are
   evaluated with the fit's own `rxControl()`, `addProp` and `propZero`.  They used the defaults, so a fit with
   `rxControl(covsInterpolation = "nocb")` reported the objective of a `locf` solve.  Estimates are unchanged.
+- With `adjointGrad = TRUE`, a gradient setup that lost the adjoint layout (or whose layout the engine
+  could not load) no longer runs the forward analytic gradient on the adjoint's model, which gave a
+  covariate coefficient the gradient of its theta; the fit now runs again as `adjointGrad = FALSE`.
+- FOCE fits whose gradient is taken at the FOCE mode rather than the inner EBEs (`adjointGrad = TRUE`,
+  `etaPolish = "none"`, or `foce+`) now start the covariance step's (`covGrad`) predicted modes from that
+  mode.
+
 - The bounds of a `mix()` proportion (`p1 <- c(0, 0.5, 1)`) were applied to `mlogit(p1)`, which held `p1`
   inside [0.5, 0.731] without saying so; the fit ended "Boundary issue" with no covariance. With two
   components the bounds are now on the probability. `saem` no longer errors on a bounded proportion. `saem`,
