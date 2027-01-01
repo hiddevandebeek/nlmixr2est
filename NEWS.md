@@ -95,9 +95,6 @@
 - The covariance from the exact gradient (`covGrad`) now serves models with priors on `theta` or `omega`;
   they used the finite-difference covariance before.
 
-- The covariance from the exact gradient (`covGrad`, on by default with `fast = TRUE`) now serves models with a
-  fixed `omega` and models with inter-occasion variability; both used the finite-difference covariance before.
-
 ## New features
 
 - User-visible change: the default covariance of a `fast = FALSE` FOCEi/FOCE/Laplace fit (`covMethod = "r,s"`, `"r"`, `"s"`)
@@ -128,16 +125,6 @@
   damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
   `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
   `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
-- With `fast = TRUE` the covariance step takes R from the exact outer Hessian of one backward sweep when the
-  installed rxode2 has the sweep engine and the fit is one it serves (FOCEi/FOCE on an error-controlled ODE solver;
-  not a `linCmt()`, mixture or prior model, an estimated lambda, compartment-off or `EVID = 7` records, or a lagged
-  steady-state dose on an rxode2 that does not report `sweepLagSs`).  The optimizer does not change: `outerTrustHessian = "auto"` stays the
-  damped-BFGS update, and reads the sweep's exact Hessian only with `options(nlmixr2est.outerHessianSweep = TRUE)`.
-  `options(nlmixr2est.outerHessianSweep = FALSE)` leaves the sweep out altogether.  A requested
-  `covMethod = "analytic"` stays analytic; only `options(nlmixr2est.outerHessianSweep = TRUE)` replaces it.
-  A covariate coefficient keeps its multiplier where its `eta`'s first derivatives vanish (the standard error was
-  too small there) and a steady-state dose that `splitBolus()` moves into a lagged compartment counts as lagged.
-
 - A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
   `fit$env$declines`.
 
