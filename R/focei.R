@@ -6092,9 +6092,9 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 45 (44: another open pull request): extended mu-referencing expands inside exponents, so more
   ## thetas reuse an eta's sensitivity states.
   ## Version 48 (46, 47: other open pull requests): dropZeroSens defaults to TRUE for every route.
-  ## Version 53 (46-51: other open pull requests; 52: the sweep Hessian's model and companions): the adjoint models
-  ## leave the doses of their tangent states to rxode2's event jumps.
-  .cacheFormat <- 53L
+  ## Version 54 (46-51: other open pull requests; 52, 53: the ones before this one): the sweep Hessian of an ll()
+  ## fit runs on the minimal second-order model (no tangents of sigma).
+  .cacheFormat <- 54L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
