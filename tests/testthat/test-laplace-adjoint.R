@@ -701,12 +701,13 @@ nmTest({
     expect_match(.foceiLapAdjTable$control$steady(.x), "steady-state", fixed = TRUE)
     .x$facts$ss <- FALSE
     .x$facts$anySs2 <- TRUE
-    if (.foceiAdjointDoseCaps()[["ss2"]]) {
-      # an rxode2 that reports the SS = 2 fix serves it
-      expect_null(.foceiLapAdjTable$control$ss2(.x))
-    } else {
-      expect_match(.foceiLapAdjTable$control$ss2(.x), "SS = 2", fixed = TRUE)
-    }
+    # with and without the SS = 2 fix of rxode2
+    .old <- options(nlmixr2est.adjointDoseCaps = c(ss2 = TRUE))
+    on.exit(options(.old), add = TRUE)
+    expect_null(.foceiLapAdjTable$control$ss2(.x))
+    options(nlmixr2est.adjointDoseCaps = c(ss2 = FALSE))
+    expect_match(.foceiLapAdjTable$control$ss2(.x), "SS = 2", fixed = TRUE)
+    options(.old)
     .x$facts$anySs2 <- FALSE
     .x$facts$cens <- TRUE
     .ini <- data.frame(name = c("add.sd", "nu"), err = c("add", "t"), fix = c(FALSE, FALSE))
