@@ -296,6 +296,7 @@
   M2/M3/M4) now get the analytic outer gradient when every endpoint is an
   untransformed Gaussian; they used to fall back to `fast = FALSE` (#1902).
 
+- AGQ fits with a finite `llikLow`/`llikHi` now get the analytic outer gradient
 - The censored `fast = TRUE` gradient also covers `t()` / `cauchy()`
   endpoints with a fixed df and transformed endpoints (`lnorm`, `boxCox`,
   `yeoJohnson`, `logitNorm`, `probitNorm`, ...) with a fixed lambda, alone or
@@ -318,6 +319,10 @@
   `rxControl(nonmem = TRUE)`, keep the exact Hessian from finite-differenced third-order sensitivities.
 - The one-sweep outer Hessian and `adjointGrad = TRUE` serve a time switch at a covariate (`t < SW`), whose companion model
   did not compile, so that the fit lost its exact Hessian.
+- The log-likelihood clamp of the quadrature methods is now `llikLow`/`llikHi`,
+  names that do not depend on the method, instead of `agqLow`/`agqHi`.  The old
+  names still work and warn.  A finite bound is now an error for a method that
+  does not apply it (FOCE, FOCEI, imp, ...); it used to be ignored (#1835).
 - The exact outer Hessian of `outerOpt = "trust"` (main's and the one-sweep one,
   `options(nlmixr2est.outerHessianSweep = TRUE)`) now serves AGQ with a finite
   `agqLow`/`agqHi`, and with the option the covariance takes its R from the sweep
@@ -535,6 +540,7 @@
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
 
+
 - `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
   again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value
   of the preceding doses, and the gradient could be wrong without a message.
@@ -751,7 +757,6 @@
   not yet through `etTrans()` follows the installed rxode2 on `NaN` again: with
   current rxode2 an `EVID` 0 record with a `NaN` `DV` and a dose amount is an
   observation, and one with a missing `DV` and a `NaN` amount is not.
-
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
@@ -1256,8 +1261,8 @@
   route does not cover (another solver, `SS = 2`, a lag time with steady-state
   or additional (`ADDL`) doses, a modeled rate or duration with steady-state
   doses, replace/multiply records, `linCmt()`, `delay()`, an `mtime()` or time
-  switch that moves with a parameter (#1877), AGQ, `ll()`
-  endpoints, an estimated lambda with `LIMIT` (M2/M4) data, ...) says why once and runs on the forward gradient; an rxode2 that
+  switch that moves with a parameter (#1877), an estimated lambda with `LIMIT`
+  (M2/M4) data, ...) says why once and runs on the forward gradient; an rxode2 that
   reports the dose cases fixed (`rxode2:::.rxAdjointDoseFixes()`) covers `SS = 2`, a
   lag time with steady-state or `ADDL` doses and a modeled rate or duration with
   steady-state doses (without an eta) too.  A subject
@@ -1297,6 +1302,35 @@
   `linCmt()`, `delay()`, AGQ and another solver keep the forward gradient
   and say why once.  Nothing changes for a fit that does not set the option: `adjointGrad = TRUE` never changes the
   objective.
+
+- `agqControl(adjointGrad = TRUE)` (or `foceiControl(nAGQ = k, adjointGrad = TRUE)`) forms the
+  gradient of the adaptive-quadrature objective (`nAGQ > 1`, Gaussian endpoints without
+  censoring, liblsoda) from rxode2's discrete adjoint, on top of the Laplace adjoint gradient.  Every
+  quadrature node trajectory gets one backward sweep, the dependence of the node placement (the Cholesky
+  factor of the determinant Hessian) on the parameters is one more seed set at the mode, and the mode
+  enters through the same adjoint vector as in FOCEi.  The gradient equals the forward AGQ gradient up to
+  the solver tolerance (2.5e-11 to 1.6e-8 at tolerance 1e-10) and takes 1.15 to 1.5 times as long on the models
+  tried.  The route is opt-in and the forward gradient stays the default.  Every `agqCenter`, a finite `llikLow` /
+  `llikHi`, `cholSEOpt = TRUE`, an estimated `boxCox()` / `yeoJohnson()` lambda and held etas
+  (`maxInnerIterations = 0`) are covered.  `nAGQ = 1` is the Laplace route above
+  (`agqCenter = "mode"` only); censored data, or a Hessian that `cholSEOpt` had to repair, say why once and keep
+  the forward gradient (finite differences for an `ll()` endpoint).  A subject refused or not
+  verified by the per-subject check in one of the solves makes the fit start again on the forward gradient, said once.
+
+- `agqControl(adjointGrad = TRUE)` also covers `ll()` endpoints (including est = "agq" on a Gaussian endpoint written as
+  `ll()`), where the forward route has no analytic gradient for `nAGQ > 1`: that fit used a finite-difference gradient,
+  0.9 to 4.1 seconds per gradient on the models measured and 2.5e-4 off the true gradient.  The adjoint gradient reuses the
+  second-order eta model and the backward sweep of the Laplace adjoint: every quadrature node trajectory gets one
+  first-order sweep weighted by the node's softmax weight, and the contraction with the exact inner Hessian is the
+  Laplace one with the inverse Hessian replaced by the fixed matrix of the quadrature.  The gradient agrees with the finite
+  differences of the AGQ objective to 1e-8 (Poisson, Bernoulli) and 1e-6 (a Gaussian endpoint written as `ll()`; the
+  finite differences are the limit there) and is about 20 times faster per gradient than the finite-difference one.
+  Whatever it does not cover (censored data, another solver, `etaPolish` other than "none", ...) is said once at set-up and the fit keeps the finite-difference gradient.
+  An observation at a zero prediction under an `ll()`-written error that depends on the prediction gets no seed at the
+  nodes: with `agqCenter = "start"` or `"prior"` the gradient of such data was off without a message, and with `"mode"`
+  the message blamed rxode2.  An observation whose derivatives alone are undefined, such as a Hill exponent with a random
+  effect at a zero concentration, keeps its seeds: its parts of the Laplace and AGQ adjoint gradients were dropped
+  (#1838).
 
 - With `options(nlmixr2est.outerHessianSweep = TRUE)` (off by default), `outerOpt = "trust"` (or a custom
   `outerOpt` function that reads `control$hessian`) forms its exact outer Hessian of a FOCEI fit, or of a FOCE fit with the variance frozen at eta = 0 (`foce = "nonmem"`; a second seeded sweep over the solve at eta = 0), or of a `foce = "foce+"` fit, or of an AGQ fit (`nAGQ > 1` with interaction: one seeded sweep per quadrature node
@@ -1396,7 +1430,6 @@
   faster.  `nmc = 3` restores the old behavior and `nmc = "monolix"` uses
   Monolix's rule, `ceiling(50 / N)` chains.  `fit$saemNmc` reports the number
   of chains the fit ran (#1607).
-
 - The analytic outer gradient and `covMethod = "analytic"` covariance now handle
   a structural parameter that is the mu-reference of more than one random effect
   (one typical value entering two parameters, each with its own eta), which
