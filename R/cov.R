@@ -704,13 +704,16 @@
   .mat <- obj$etaMat # as.matrix(nlme::random.effects(obj)[, -1])
   .control$skipCov <- obj$skipCov
   .control$etaMat <- .mat
-  .ret <- nlmixr2CreateOutputFromUi(
-    .ui,
-    data = .dat,
-    control = .control,
-    table = .env$table,
-    env = .env2,
-    est = "none"
+  .ret <- .nlmixr2AsFitted(
+    nlmixr2CreateOutputFromUi(
+      .ui,
+      data = .dat,
+      control = .control,
+      table = .env$table,
+      env = .env2,
+      est = "none"
+    ),
+    .env
   )
   .renv <- tryCatch(.ret$env, error = function(e) NULL)
   if (is.environment(.renv)) {
@@ -842,20 +845,17 @@
   .oldLog <- .covExactBusy$log
   .covExactBusy$log <- .log
   on.exit(.covExactBusy$log <- .oldLog, add = TRUE)
-  # nlmixr2() looks up user functions (backTransform("fun")) where the fit was called from
-  .envir <- nlmixr2global$nlmixrEvalEnv$envir
-  on.exit(nlmixr2global$nlmixrEvalEnv$envir <- .envir, add = TRUE)
   .fit2 <- try(
     suppressMessages(suppressWarnings(
       .nlmixr2PriorGateBypass(
-        .nlmixr2KeepTiming(nlmixr2(
+        .nlmixr2KeepTiming(.nlmixr2Nested(
           .ui,
           data = getData(fit),
           est = .baseEst,
           control = .control,
-          likPenalty = .likPenaltyRefitSpecs(fit),
-          envir = .envir
-        ))
+          likPenalty = .likPenaltyRefitSpecs(fit)
+        )),
+        fit
       )
     )),
     silent = TRUE

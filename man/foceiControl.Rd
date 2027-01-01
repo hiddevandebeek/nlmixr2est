@@ -471,9 +471,12 @@ says "accepted"); otherwise they are measured as usual ("fell back").
     method that is installed (\code{covMethod = "r,s"} falls back to
     \code{"r"}, \code{"|r|"} and so on) or the standard errors can change.  A model
     with collinear parameters can get no standard errors at all, with a
-    message that names the parameters.  The stencil can be the better route
-    there: a Poisson Laplace fit gave standard errors of 0.18 / 0.23 / 0.04 with
-    the stencil and 5.3 / 5.3 / 1.05 with the exact gradient.  \code{covGrad = FALSE} gives the previous covariance.}
+    message that names the parameters.  Small standard errors from the
+    stencil can mislead there: a Poisson Laplace fit whose \code{tcl}, \code{tv} and
+    \code{ts} cannot be told apart gave 0.18 / 0.23 / 0.04 with the stencil
+    and 5.3 / 5.3 / 1.05 with the exact gradient, and the large ones are the
+    right sign that the data do not determine them.
+    \code{covGrad = FALSE} gives the previous covariance.}
 
 \item{corWarn}{warn when two estimates' correlation is at least this in
 absolute value after the covariance step; \code{NA} or \code{Inf} turns
@@ -511,8 +514,8 @@ omega entries carry a bias of up to several percent that the exact route does no
 The recompute builds the analytic gradient model, a one-time compile.  A model
 the exact route does not cover (\code{covFull = FALSE}, an explicit
 \code{covGrad = FALSE}, an \code{invWishart()} omega prior, \code{fo = TRUE}, a model the gradient model
-declines such as a mixture, a \code{linCmt()} model with a steady-state infusion at least as long as its
-interval on an rxode2lincmt without nlmixr2/rxode2lincmt#107) keeps the
+declines such as a mixture, a \code{linCmt()} model with a reset or a steady-state infusion at least as
+long as its interval on an rxode2lincmt without nlmixr2/rxode2lincmt#107) keeps the
 stencil covariance and says why in one message.  \code{FALSE} keeps the stencil
 covariance of the fit itself.
 \code{fit$env$covExactNote} holds the reason when the exact route did not serve.}
@@ -547,7 +550,8 @@ on a fit the sweep serves.  The exact outer Hessian is
 sensitivity models leave out structurally zero sensitivity states (zero
 initial value, no direct parameter term and depending only on other zero
 states), for example the depot's sensitivity to clearance.  The default is
-\code{getOption("nlmixr2est.sensPrune", fast)}, so the fast gradient prunes.  It needs an rxode2 whose
+\code{getOption("nlmixr2est.sensPrune", fast)}, so the fast gradient prunes; with \code{fast=FALSE} an
+\code{ll()} endpoint's exact inner Hessian prunes too when the option is unset.  It needs an rxode2 whose
 \code{.rxSens()} has \code{prune=}; otherwise it has no effect.
 \code{matExp()}/\code{indLin()}, \code{linCmt()} and lag-variable models,
 data with replace/multiply events or a compartment turned off, and fits with a
@@ -1747,8 +1751,9 @@ inverse of the inner Hessian the objective computed), and one solve and one
 sweep give the log-determinant derivative and the gradient of every
 structural parameter.  The per-subject reversal check, the tolerance ladder
 and the per-subject finite difference above are the same there.  Censored
-observations of a Gaussian endpoint are covered.  Censored `t` / `cauchy`
-or transformed endpoints, an eta in a modeled bioavailability, lag, rate
+observations of a Gaussian, `t` or `cauchy` endpoint (transformed or not) are
+covered, and those of other `ll()` endpoints keep their own density, as in the
+objective.  Censored `t` endpoints with an estimated `nu`, an eta in a modeled bioavailability, lag, rate
 or duration, steady-state doses the engine does not cross and `linCmt()`
 keep the forward gradient there.
 The objective is evaluated with the first-order mode correction (the
