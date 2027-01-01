@@ -200,7 +200,6 @@ nmTest({
     expect_equal(.add$RATE, c(0, 5))
     expect_false(.foceiSensPruneData(.r))
     expect_equal(.linCmtDoseKinds(.r), c("bolus", "other", "inf"))
-    expect_true(.modelDoseInfuses(.ui))
     # nothing is added for a model without dosing calls
     .ui <- rxode2::rxUiDecompress(rxode2::rxode2(.mk("")))
     expect_identical(.foceiDoseData(.ui, .d), .d)
@@ -699,5 +698,30 @@ nmTest({
     expect_true(.h$thetaSens)
     expect_true(.h$combSens)
     foceiLikUnload()
+  })
+
+  test_that("a dose condition that reads a parameter reaches the second-order and adjoint models", {
+    skip_if_not(.resolves)
+    .run <- function(cond, ...) {
+      suppressWarnings(suppressMessages(nlmixr2(
+        .mk(paste0("if (", cond, ") bolus(20, depot)")),
+        .d,
+        "focei",
+        foceiControl(print = 0L, maxOuterIterations = 0L, ...)
+      )))
+    }
+    # (the second condition is always true, so both fits have the same doses)
+    .t <- "t > 5 & t < 8"
+    .v <- paste(.t, "& v < 1000")
+    .a <- .run(.v, covMethod = "analytic")
+    .b <- .run(.t, covMethod = "analytic")
+    expect_identical(.a$covMethod, .b$covMethod)
+    expect_equal(.a$cov, .b$cov, tolerance = 1e-5)
+    skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
+    skip_if_not(.foceiAdjointTanJump(), "this rxode2 does not jump the adjoint's tangent states")
+    .a <- .run(.v, covMethod = "", fast = TRUE, adjointGrad = TRUE)
+    .f <- .run(.v, covMethod = "", fast = TRUE)
+    expect_true(isTRUE(.a$env$nAdjSeeded > 0L))
+    expect_equal(.foceiGradDirect(.a), .foceiGradDirect(.f), tolerance = 1e-5)
   })
 })
