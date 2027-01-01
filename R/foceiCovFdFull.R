@@ -365,12 +365,24 @@
   } else {
     "finite-difference"
   }
-  if (!isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE))) {
+  # no R (covMethod = "", a boundary): there is no source to name
+  if (!.foceiSweepOn() || (.src != "analytic" && !exists("R", envir = .ret, inherits = FALSE))) {
     return(invisible(.src))
   }
   if (isTRUE(.ret$covRSweep)) {
     .src <- "sweep"
-  } else if (!(is.numeric(.control$covMethod) && identical(as.integer(.control$covMethod), 0L))) {
+    # an explicit covMethod = "analytic" is replaced on a fit the sweep serves (covSweepTakesR)
+    if (identical(.control$covType, "analytic") && isTRUE(.control$covMethodExplicit)) {
+      message(sprintf(
+        "covMethod = \"analytic\": R is from the exact sweep Hessian instead (\"%s\" shape)",
+        sub(" (full)", "", .ret$covMethod, fixed = TRUE)
+      ))
+    }
+  } else if (
+    !(is.numeric(.control$covMethod) && identical(as.integer(.control$covMethod), 0L)) &&
+      # the default sweep leaves a requested analytic covariance alone
+      !(identical(.control$covType, "analytic") && !.foceiSweepExplicit())
+  ) {
     .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
     if (is.null(.why)) {
       .why <- tryCatch(.foceiHessianSweepPlan(.ret$ui)$why, error = function(e) NULL)
@@ -382,7 +394,9 @@
       .ret,
       "covSweep",
       .why,
-      paste0("covariance R from the sweep: not used, ", .why, "; using the ", .src, " covariance")
+      paste0("covariance R from the sweep: not used, ", .why, "; using the ", .src, " covariance"),
+      # (the sweep is the default: said only when it was asked for)
+      say = .foceiSweepExplicit()
     )
   }
   assign("covRSource", .src, envir = .ret)
