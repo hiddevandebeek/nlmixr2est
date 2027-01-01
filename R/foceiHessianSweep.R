@@ -147,8 +147,13 @@
     return(.why)
   }
   .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
-  .eq <- grep("^\\s*(d/dt\\(|rx_(predf|rvarf|f1|rvar1)_)", .lines, value = TRUE)
-  .dose <- function(.kind) grep(paste0("^\\s*(", .kind, ")\\("), .lines, value = TRUE)
+  # (with the shared sub-expressions they read)
+  .read <- function(.re) {
+    .l <- grepl(.re, .lines)
+    .lines[.l | .foceiShareDefs(.lines, .lines[.l])]
+  }
+  .eq <- .read("^\\s*(d/dt\\(|rx_(predf|rvarf|f1|rvar1)_)")
+  .dose <- function(.kind) .read(paste0("^\\s*(", .kind, ")\\("))
   .hist <- "(tad|tafd|tlast|tfirst)0?"
   if (any(.foceiReads(.dose("alag|lag|rate|dur"), .hist))) {
     return("an alag(), rate() or dur() that reads the time since a dose is not covered")
@@ -356,17 +361,17 @@
   .ze <- c(rep("", length(st)), rep(.eta, each = length(st)))[.zn %in% .ode]
   .zn <- .zn[.zn %in% .ode]
   .rev <- c(.lines[.ode %in% .zn], .lines[.isDose], .lines[.ic %in% .zn])
-  # (dosing modifiers and equations that read `t`: rxode2's pair rows form their time derivatives)
-  if (identical(doses, "jump")) {
-    .rev <- .foceiRecordTimeAsT(.rev)
-  }
   .outRhs <- function(.nm) {
     .l <- grep(paste0("^\\s*", .nm, "\\s*="), .lines, value = TRUE)
     if (length(.l) == 0L) "0" else sub("^[^=]*=\\s*", "", .l[1])
   }
   .outs <- c("rx_predf_", "rx_rvarf_", paste0("rx_f1_", .eta), paste0("rx_rvar1_", .eta))
-  .outE <- vapply(.outs, .outRhs, character(1))
+  .outE <- .foceiShareInline(.lines, vapply(.outs, .outRhs, character(1)))
+  # the shared sub-expressions of the sensitivity text that these lines read come first
+  .rev <- c(.lines[.foceiShareDefs(.lines, .rev)], .rev)
+  # (dosing modifiers and equations that read `t`: rxode2's pair rows form their time derivatives)
   if (identical(doses, "jump")) {
+    .rev <- .foceiRecordTimeAsT(.rev)
     .outE[] <- .foceiRecordTimeAsT(.outE)
   }
   .fix <- function(.t) {
@@ -759,7 +764,7 @@
         }
         .m
       },
-      error = function(e) NULL
+      error = function(e) .foceiAnalyticNote(conditionMessage(e))
     )
     if (is.null(.m)) {
       return(NULL)
