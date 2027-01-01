@@ -51,8 +51,8 @@ nmTest({
     # the numbers of the model as written
     .numbered <- .named
     .numbered$cmt <- unname(c(central = 2, cp = 3, cq = 4)[.named$cmt])
-    .a <- as.data.frame(rxode2::rxSolve(.fit, .named, returnType = "data.frame"))
-    .b <- as.data.frame(rxode2::rxSolve(.fit, .numbered, returnType = "data.frame"))
+    .a <- rxode2::rxWithSeed(3, as.data.frame(rxode2::rxSolve(.fit, .named, returnType = "data.frame")))
+    .b <- rxode2::rxWithSeed(3, as.data.frame(rxode2::rxSolve(.fit, .numbered, returnType = "data.frame")))
     expect_equal(.b$ipredSim, .a$ipredSim)
   })
 })
