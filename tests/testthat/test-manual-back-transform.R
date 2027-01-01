@@ -378,6 +378,9 @@ nmTest({
     ctl$maxOuterIterations <- 0L
     r <- .nativePinnedRefit(f, "focei", ctl)
     expect_equal(unname(r$parFixedDf["tka", "Back-transformed"]), 100 * unname(r$parFixedDf["tka", "Estimate"]))
+    suppressWarnings(suppressMessages(setCov(f, "sa")))
+    expect_identical(f$covMethod, "sa")
+    expect_equal(unname(f$parFixedDf["tka", "Back-transformed"]), 100 * unname(f$parFixedDf["tka", "Estimate"]))
   })
 })
 
