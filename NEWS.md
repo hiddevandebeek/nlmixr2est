@@ -512,6 +512,10 @@
   (`covGrad`) takes each subject's side of the stop.  Where an observation lies between two stops
   too close for either side, the analytic covariance differences across them, subject by subject, and says so.
 
+- A gradient optimizer added with `foceiOuterOptRegister()` could not use `control$hessian`: the fit built
+  the minimal second-order model and the call failed with status -4.  Register it with the new argument
+  `hessian = TRUE` to get the exact outer Hessian; without it the error now says so.
+
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its
   derivative was silently 0); its dH/dX is differenced through the second-order model.  The matching wrong
