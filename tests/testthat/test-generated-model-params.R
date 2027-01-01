@@ -233,7 +233,7 @@ nmTest({
       maxOuterIterations = 0L
     )
     .caps <- .captureModels(.m, .ctl)
-    expect_true(any(vapply(.caps, function(.c) grepl("rx_lcSl1_", .c$txt, fixed = TRUE), logical(1))))
+    expect_true(any(vapply(.caps, function(.c) grepl("rx_lcS1_", .c$txt, fixed = TRUE), logical(1))))
     .checkModels(.caps, "linCmt adjoint")
   })
 })

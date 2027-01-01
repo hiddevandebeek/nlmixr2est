@@ -859,7 +859,13 @@ test_that("an eta with a fixed variance in a dose parameter keeps the analytic g
   .ui <- suppressMessages(rxode2::ini(.ui, eta.v = fix(0.05)))
   .d <- .lcVaryData()
   .d$RATE <- -.d$EVID
-  expect_named(.linCmtDoseNoSens(.ui, "foceif", .d, list(fast = TRUE)), "rate")
+  .why <- .linCmtDoseNoSens(.ui, "foceif", .d, list(fast = TRUE))
+  if (.rxFoceiLinCmtDoseDirs() && is.null(.foceiLinCmtTapeWhy(.ui, list(fast = TRUE)))) {
+    # (the tape of the solve has the derivative: the model stays linCmt())
+    expect_null(.why)
+  } else {
+    expect_named(.why, "rate")
+  }
 })
 
 test_that("the Newton step of saem follows a linCmt() parameter that changes within a subject", {
@@ -1017,8 +1023,9 @@ test_that("`fast = TRUE` has one verdict for every method name and for a dose pa
   .ui <- suppressMessages(rxode2::rxode2(.m))
   skip_if_not(.rxFoceiLinCmtDoseDirs(), "rxode2 / rxode2lincmt without the dose derivatives by direction")
   for (.est in c("focei", "foceif", "mfoceif", "ifoceif")) {
-    expect_named(.linCmtDoseNoSens(.ui, .est, .d, list(fast = TRUE)), "f", info = .est)
-    expect_null(.linCmtDoseNoSens(.ui, .est, .d, list(fast = FALSE)), info = .est)
+    for (.fast in c(TRUE, FALSE)) {
+      expect_null(.linCmtDoseNoSens(.ui, .est, .d, list(fast = .fast)), info = .est)
+    }
   }
   # the analytic gradient is there, not turned off
   expect_true(isTRUE(.lcVaryFit(.m, .d, "foceif")$control$fast))

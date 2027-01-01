@@ -351,6 +351,14 @@
   .p$ask && is.null(.p$why)
 }
 
+#' Does one solve give this fit's outer Hessian: the sweep, or (asked for) a `linCmt()` model's own third order?
+#' @param ui model UI holding the fit's control
+#' @return logical(1)
+#' @noRd
+.foceiHessianOneSolve <- function(ui) {
+  .foceiHessianSweepServes(ui) || (.foceiSweepExplicit() && .foceiLinCmtHessCan(ui))
+}
+
 #' Why an ll() / est = "laplace" fit whose `fast` gradient does not apply has no sweep Hessian
 #' @param ui model UI
 #' @param control the fit's control, before `fast` is turned off
@@ -1014,9 +1022,9 @@
     if (isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) && .foceiLapAdjScope(ui)) {
       rxode2::rxAssignControlValue(ui, "adjointDataFacts", .foceiAdjointFacts(ui, data))
     }
-    .serves <- .foceiHessianSweepServes(ui)
+    .serves <- .foceiHessianOneSolve(ui)
   }
-  # trust's "auto" reads the exact Hessian only on request, on a fit the sweep serves (.trustOuterMethod())
+  # trust's "auto" reads the exact Hessian only on request, on a fit one solve serves (.trustOuterMethod())
   rxode2::rxAssignControlValue(ui, "outerAutoExact", .serves && .foceiSweepExplicit())
   invisible(NULL)
 }
