@@ -17506,9 +17506,8 @@ static bool foceiFdFullGradRS(const FdFullCtx &c, const std::vector<double> &x0,
     ok = foceiFdFullGradDiff(c, row, x0, false, 1e-3, ebes0, etaP0, sub, h, H);
   }
   if (!ok) return false;
-  // the differenced Hessian of a smooth objective is symmetric up to the differencing
-  // error: a large asymmetry means noise, so the objective stencil takes over
-  if (!H.is_finite() || arma::norm(H - H.t(), "fro") > 1e-2 * arma::norm(H, "fro")) return false;
+  // the differenced Hessian of a smooth objective is symmetric up to the differencing error
+  if (!foceiFdFullHSym(H)) return false;
   R = 0.25 * (H + H.t());
   return true;
 }
@@ -24434,6 +24433,12 @@ static bool lapCensDistOk(int yj, double nu, bool &isT) {
   return isT || dist == rxDistributionNorm || dist == rxDistributionDnorm;
 }
 // One observation of lapCensObs(): record kk, row ko of S.cz
+// Whether a row is scored by a censored normal or t density (isT set for the t / Cauchy one)
+static bool lapCensGate(int dist, double nu, int cens, double lim, double r, bool &isT) {
+  const bool normal = dist == rxDistributionNorm || dist == rxDistributionDnorm;
+  isT = (dist == rxDistributionT || dist == rxDistributionCauchy) && R_FINITE(nu) && nu > 0.0;
+  return (normal || isT) && !((cens == 0 && !R_FINITE(lim)) || !R_FINITE(r) || r <= 0.0);
+}
 static void lapCensRow(int neta, rx_solving_options_ind *ind, int kk, int ko, VaeOuterE &E, AdjSub &S) {
   const int cT = 4 + 2 * neta;
   const int cens = hasRxCens(rx) ? getIndCens(ind, kk) : 0;
