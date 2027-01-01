@@ -38,6 +38,10 @@
   default): correcting the parameter count read `logLik`, which ran the quadrature over every per-occasion eta (with 7
   occasions 19683 nodes, several minutes).  It is computed when first asked for, with the same value.
 
+- A residual-error parameter that the predictions, an ODE, `f()`, `alag()` or an initial value also read (e.g.
+  `cp <- central/v + 0.2*add.sd`, or a bias correction `exp(add.sd^2/2)`) had a wrong analytic gradient and analytic
+  covariance with `fast = TRUE` / `covType = "analytic"` (#2699).  It now has the derivative of a structural parameter.
+
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
 
