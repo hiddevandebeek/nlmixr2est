@@ -834,4 +834,16 @@ nmTest({
     }
     expect_lt(.both(.theo(), mod = .sw), 1e-6)
   })
+
+  test_that("data without an ID column is one subject for the reset after a modeled infusion", {
+    .d <- data.frame(
+      TIME = c(0, 0.5, 1, 2, 3),
+      EVID = c(1, 0, 3, 1, 0),
+      AMT = c(100, 0, 0, 100, 0),
+      RATE = c(-2, 0, 0, -2, 0),
+      DV = c(0, 1, 0, 0, 1)
+    )
+    expect_true(.foceiResetAfterModeledInf(cbind(ID = 1, .d), .d$EVID, integer(0)))
+    expect_true(.foceiResetAfterModeledInf(.d, .d$EVID, integer(0)))
+  })
 })
