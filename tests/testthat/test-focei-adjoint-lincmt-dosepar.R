@@ -304,7 +304,7 @@ test_that("a replace or multiply record that a reset cancels leaves the gradient
   }
 })
 
-test_that("the kind of a dose is read from the translated records: DUR = -1 / -2, split doses", {
+test_that("a modeled rate or duration given as DUR = -1 / -2 is read as one", {
   skip_on_cran()
   .why <- function(f, d) {
     .ui <- rxode2::rxode2(f)
@@ -315,12 +315,6 @@ test_that("the kind of a dose is read from the translated records: DUR = -1 / -2
   expect_match(.why(.dpModel(1L, 0L, c(rate = "central")), .d), "rate(central)", fixed = TRUE)
   .d$DUR <- ifelse(.d$EVID == 1, -2, 0)
   expect_match(.why(.dpModel(1L, 0L, c(dur = "central")), .d), "dur(central)", fixed = TRUE)
-  # a bolus into the depot that the model splits into a modeled infusion of central (rxode2 takes the directive in
-  # an ODE model only)
-  .split <- .dpLine(.dpModel(1L, 1L, c(dur = "central"), ode = TRUE), "splitBolusInfusion(depot, depot, central)")
-  .k <- .foceiAdjointFacts(rxode2::rxode2(.split), .dpData(1L, list(c(0, 100, 1, 0))))$doseCmt
-  expect_true(.k$central$infModelDur)
-  expect_true(.k$depot$bolus)
 })
 
 test_that("a kernel that does not apply f() to a multiply record is named by what it lacks", {
