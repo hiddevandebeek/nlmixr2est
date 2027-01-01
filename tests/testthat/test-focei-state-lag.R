@@ -1,7 +1,6 @@
 nmTest({
-  # an alag() that reads a state: fast = FALSE differences the etas, which needs an rxode2 that sorts a subject's
-  # records again after a lag moved them (.rxSortsAfterNaAlag); without it the fit keeps the jump sensitivities and
-  # warns.  fast = TRUE takes the exact sensitivities of such an alag() from an rxode2 that has them.
+  # an alag() that reads a state: the etas are differenced only with an rxode2 that sorts a subject's records again
+  # after a lag moved them (.rxSortsAfterNaAlag); without it the fit keeps the jump sensitivities and warns
   .sortsAgain <- function() exists(".rxSortsAfterNaAlag", envir = asNamespace("rxode2"), inherits = FALSE)
   .tm <- c(0.6, 1.3, 2.4, 4.3, 6.1, 7.9, 9.2, 10.7, 12.4, 15.1)
   .mod <- function() {
@@ -60,7 +59,7 @@ nmTest({
     ))
   }
 
-  test_that("focei with an alag() that reads a state matches the subject's own optimum, with and without fast", {
+  test_that("focei with an alag() that reads a state differences every eta and matches the subject's own optimum", {
     skip_if_not(.sortsAgain())
     d <- .data()
     dat <- d$dat
@@ -81,12 +80,12 @@ nmTest({
       o <- stats::optim(c(0, 0), obj, control = list(reltol = 1e-14, maxit = 2000))
       stats::optim(o$par, obj, control = list(reltol = 1e-14, maxit = 2000))$par
     }))
-    f0 <- .fit(dat, fast = FALSE)
+    # the objectives are compared to 1e-8: the default inner search stops about 1.5e-5 short of the mode (2e-7 here)
+    f0 <- .fit(dat, fast = FALSE, sigdig = 10)
     expect_equal(unname(as.matrix(f0$eta[, -1])), unname(ref), tolerance = 1e-2)
-    # exact sensitivities against differences: the modes agree to the differencing error
-    expect_equal(.fit(dat, fast = TRUE)$objective, f0$objective, tolerance = 1e-6)
-    expect_equal(.fit(dat, fast = TRUE, adjointGrad = TRUE)$objective, f0$objective, tolerance = 1e-6)
-    # the conditional Hessians need analytic eta sensitivities, which such a model has only with such an rxode2
+    expect_equal(.fit(dat, fast = TRUE, sigdig = 10)$objective, f0$objective, tolerance = 1e-8)
+    expect_equal(.fit(dat, fast = TRUE, adjointGrad = TRUE, sigdig = 10)$objective, f0$objective, tolerance = 1e-8)
+    # the conditional Hessians need analytic eta sensitivities, which such a model does not have
     expect_equal(
       .fit(dat, fast = TRUE, innerHessian = "conditional", innerOpt = "trust")$objective,
       f0$objective,
