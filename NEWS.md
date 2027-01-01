@@ -17,6 +17,15 @@
 - A `saem` fit with inter-occasion variability no longer computes the `-2LL` while it is built (`logLik = FALSE`, the
   default): correcting the parameter count read `logLik`, which ran the quadrature over every per-occasion eta (with 7
   occasions 19683 nodes, several minutes).  It is computed when first asked for, with the same value.
+- The FOCEi family no longer reports standard errors for thetas that cannot be told apart, for example clearance,
+  volume and bioavailability estimated together, where round-off made the singular information matrix invertible.
+  Directions are read from the model and then tested on the objective at the ETAs of the estimates: when it does not
+  change, no covariance is computed and a warning names the thetas (#2663, #2664).  Priors, penalties, `ar()`, other
+  endpoints and events are part of that objective.  `covMethod = "sa"` / `"imp"` are not checked.
+  Each theta is tested by itself too: one that moves nothing (an `mtime()` that nothing reads, the effect of a
+  covariate that is 0) is held out of the covariance, as a fixed theta is, and a warning names it; its standard
+  error is `NA` and the others are those of the model with it fixed.  This also comes before the step search of the
+  covariance, which doubled the step of such a parameter until a solve failed (8 minutes for 2 subjects).
 
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
@@ -94,6 +103,10 @@
 
 - A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
   outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
+- `foceiControl(sensScale = TRUE)` (off by default) computes a sensitivity direction from the others when the model has
+  a scale symmetry, instead of integrating it: with etas on clearance and volume of a one-compartment model the
+  sensitivity of the amounts to the volume is minus that to the clearance.  The inner and outer sensitivity
+  models get smaller; objective and gradient change at the level of the solver tolerance.
 
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
   installed second-order sensitivities would be silently wrong; such a fit also runs with `fast = FALSE` (the analytic gradient reads the same sensitivities): an estimated `alag()`, `rate()` or `dur()`
@@ -726,13 +739,6 @@
   optimizers (`outerOpt = "newuoa"`) use no bounds: both now warn that narrower bounds are not used. When the
   estimate ends outside bounds that were not used, the fit shows the bounds [0, 1] instead. With more than two
   components the warning comes once, and only where something is estimated.
-
-- `est = "saem"` took the first output of its model for the prediction.  In a model that reads `lag()`, `lag0()`
-  or `diff()` of a calculated variable that output is the calculated variable, so the estimates were wrong
-  without a message.  The prediction is now found by name, and such a variable is also evaluated at the dose and
-  `EVID = 2` records, as `rxSolve()` does.  A `tte()` endpoint with a covariate on the hazard had the same fault.
-  Fits of other models are unchanged.
-- `est = "nlme"` now defines such a variable in its model instead of stopping with "required for solving".
 
 - `est = "laplace"` with a `linCmt()` model and `fast = TRUE` gave a wrong exact outer gradient, so the fit
   ended on the derivative-free fallback.  The `linCmt()` outer model no longer carries a third-order block (its

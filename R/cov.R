@@ -891,6 +891,13 @@
     return(list(what = .what, error = conditionMessage(attr(.fit2, "condition")), covWarn = unique(.log$w)))
   }
   if (is.null(.fit2$cov)) {
+    # the verdict of its covariance step is the fit's
+    .names <- .fit2$env$covUnidentified
+    if (length(.names) > 0L) {
+      assign("covUnidentified", .names, envir = if (is.environment(fit)) fit else fit$env)
+      .foceiCovUnidentifiedWarn(.names)
+      return(NULL)
+    }
     return(list(
       what = .what,
       why = .fit2$env$covExactWhy,
@@ -904,6 +911,11 @@
   # approximated derivatives) are not .covWarn()s; the nested fit kept them
   .log$w <- c(.log$w, grep("covariance|eta Hessian|eta finite differences", .fit2$runInfo, value = TRUE))
   .env2 <- .fit2$env
+  if (length(.env2$.covFlat) > 0L) {
+    # (kept with the fit: this can be the exact recompute of a refit, whose own fit says it again)
+    assign(".covFlat", .env2$.covFlat, envir = if (is.environment(fit)) fit else fit$env)
+    .foceiCovFlatWarn(.env2$.covFlat)
+  }
   # The base-model re-fit rendered a correct parameter table (SEs computed from its
   # cov) for the SAME parameters at the SAME estimates, so carry its cov + already-
   # rendered tables (popDf/popDfSig/parFixed/se + skipCov and cov diagnostics) over --
@@ -1302,6 +1314,10 @@
     return(invisible(.foceiExactCovStencil(fit, est, .env, .control)))
   }
   .r <- .foceiExactCovRecompute(fit, est, .control)
+  if (is.null(.r) && length(get0("covUnidentified", envir = .env, inherits = FALSE)) > 0L) {
+    # a combination of thetas moves nothing: no covariance by any route, and the warning names them
+    return(invisible(FALSE))
+  }
   if (.foceiExactCovRejected(.r)) {
     # computed and not usable: differences of the objective would only repeat it
     return(invisible(.foceiExactCovFailed(.env, .r)))
