@@ -28353,8 +28353,7 @@ static int adjCbLinRun(rx_solving_options_ind *ind, int cSub, const AdjCtx &X) {
   if (X.mode.kind == adjPop) { ok = L.seeded; return 0; }   // the eta = 0 solve: its a and dR/deta are read, no sweep
   if (!swept) return 0;
   adjLinSweepTerms(L, H, p);
-  const arma::mat grad = L.Q.t();   // [set][eta]
-  adjCbReadEta(cSub, q + 1, q, 0, q, grad.memptr(), X, S, ok);
+  adjCbQuadH(cSub, L.Q, 0, q, X, S, ok);
   return 0;
 }
 static int adjCbLin(rx_solving_options_ind *ind, int cSub, void *ctx) {
