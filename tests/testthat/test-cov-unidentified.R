@@ -222,8 +222,9 @@ nmTest({
   .left <- function(f) {
     list(f$cov, f$covMethod, f$objf, f$theta, f$env$nInnerSolves, f$env$nConditionalInnerHessian, f$runInfo)
   }
+  # no probe at all: neither a theta by itself nor a direction
   .without <- function(expr) {
-    testthat::local_mocked_bindings(.scaleUnidentified = function(ui, data, vars) list(), .package = "nlmixr2est")
+    testthat::local_mocked_bindings(.foceiCovProbeSet = function(env, ui, data) invisible(), .package = "nlmixr2est")
     expr
   }
 
@@ -240,6 +241,20 @@ nmTest({
       )
     }
     expect_identical(.left(.s()), .without(.left(.s())))
+    # the reference run tests nothing: not even a theta that moves nothing is named
+    unused <- function() {
+      ini({
+        ka <- 1.5
+        unused <- 1
+        add.sd <- 0.7
+      })
+      model({
+        cp <- ka + 0 * unused
+        cp ~ add(add.sd)
+      })
+    }
+    f <- .without(.fit(unused, nlmixr2data::theo_sd, maxOuterIterations = 0, covMethod = "r"))
+    expect_false(any(grepl("change the objective", f$runInfo)))
   })
 
   test_that("a test evaluation that fails says nothing, an interrupt stays one", {
@@ -464,6 +479,42 @@ nmTest({
     # a wide prior is all that tells tcl, tf and tv apart
     wide <- suppressMessages(rxode2::ini(rxode2::rxode2(.m), prior(tv) ~ dnorm(3.45, 10)))
     .expectKept(.fit(wide, .data(.m), maxOuterIterations = 0, covMethod = "r"))
+  })
+
+  # cp = a + x * ..., residual sd 1: the standard errors are those of the straight line
+  .line <- function(x, mod) {
+    d <- data.frame(ID = 1:6, TIME = 0, X = rep(x, each = 3), DV = rep(4:6, 2))
+    suppressWarnings(.fit(mod, d, maxOuterIterations = 0, covMethod = "r"))
+  }
+  .se <- function(f) unname(f$parFixedDf[c("a", "b"), "SE"])
+
+  test_that("a theta that both probes miss is not taken for one that moves nothing", {
+    # 0.00008 is all the first step changes
+    slow <- function() {
+      ini({
+        a <- 5
+        b <- 0
+        add.sd <- fix(1)
+      })
+      model({
+        cp <- a + b * X
+        cp ~ add(add.sd)
+      })
+    }
+    expect_equal(.se(.line(c(0, 0.05), slow)), sqrt(c(1 / 3, 6 / 0.0225)), tolerance = 1e-3)
+    # periodic: the step 0.1, and 25 of them, are whole periods
+    periodic <- function() {
+      ini({
+        a <- 5
+        b <- 0
+        add.sd <- fix(1)
+      })
+      model({
+        cp <- a + X * sin(31.41592653589793 * b)
+        cp ~ add(add.sd)
+      })
+    }
+    expect_equal(.se(.line(0:1, periodic)), c(sqrt(1 / 3), sqrt(2 / 3) / (10 * pi)), tolerance = 1e-2)
   })
 
   test_that("sensScale leaves eventSens = \"fd\" with a modeled dose parameter alone", {

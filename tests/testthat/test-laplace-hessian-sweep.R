@@ -488,12 +488,14 @@ nmTest({
         .c <- .a
         .c$TIME <- 9
         .c$CMT <- 2
+        .c$EVID <- 1L # (theo_sd's 101 is a bolus: rxode2 ignores RATE)
         .c$RATE <- .a$AMT / 4
         .c$AMT <- .a$AMT / 2
         rbind(.s, .b, .c)
       })
     )
     .d <- .d[order(.d$ID, .d$TIME, -.d$EVID), ]
+    expect_true(all(.d$EVID[.d$RATE > 0] == 1L))
     set.seed(5)
     .o <- .d$EVID == 0
     .d$DV[.o] <- rpois(sum(.o), 0.5 + .d$DV[.o])
