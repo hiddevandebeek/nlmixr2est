@@ -1519,9 +1519,10 @@ sd, c = power exponent (1 in the proportional case).}
 prediction of exactly 0.  `"focei"` (default) uses the prediction as is:
 a residual variance of 0 is taken as 1 and a tiny one is floored, as the
 FOCEi likelihood always has, for every endpoint and estimation method.
-`"legacy"` keeps each method's earlier handling (for example a
-`dnorm()` endpoint's unguarded variance, or rxode2ll's `llikNorm()` in
-the nlm family).}
+`"legacy"` keeps each method's earlier handling (for example the
+unguarded variance of an endpoint with `dnorm()` in the model, or
+rxode2ll's `llikNorm()` in the nlm family); FOCEi and Laplace fits of
+other Gaussian endpoints use the `"focei"` rule either way.}
 
 \item{badSolveObjfAdj}{The objective function adjustment when the
 ODE system cannot be solved.  It is based on each individual bad
@@ -1739,18 +1740,20 @@ the structural parameters (`fast = TRUE` and `etaPolish = "none"` unless
 given; the default outer optimizer is then `"nlminb"`; `est = "afoceif"` is
 `est = "focei"` with this on, where a `fast` or `etaPolish` equal to its
 default also takes the adjoint default).  The model is
-solved once by liblsoda for the states and their random-effect sensitivities
+solved once by the fit's solver (`rxControl(method = )`: `"liblsoda"`, `"dop853"`,
+`"ros4"` or `"radauiia5"`) for the states and their random-effect sensitivities
 with the steps recorded; one backward sweep over exactly those steps (the
 reversal of the solver's own steps) gives the exact inner Hessian, the
 log-determinant derivative and the gradient of the structural parameters
 that have no random effect (mu-referenced parameters and covariate
 coefficients need none).  The gradient is the forward one up to the solver
 tolerance; it pays off for models with about five or more states and
-several structural parameters without a random effect.  A fit the route
-does not cover (another solver, an eta in a bioavailability or lag of a
-steady-state, rate-infusion or mixed bolus/infusion record, `SS = 2`, a
-lag time with steady-state or `ADDL` doses, a modeled rate or duration with
-steady-state doses or an eta, replace/multiply records,
+several structural parameters without a random effect.  Every dosing
+record is served, steady states included, with an eta in any of `f()`,
+`alag()`, `rate()` and `dur()`, by an rxode2 whose event jumps move the
+tangent states; with an older one an eta there keeps the forward gradient.
+A fit the route does not cover (another solver, a `rate()` or `dur()` that
+reads time, the dose history or a time-varying covariate,
 `linCmt()`, `delay()`, an `mtime()` or time switch that moves with a
 parameter, an analytic outer Hessian, an estimated boxCox/yeoJohnson
 lambda with `LIMIT` (M2/M4) data, ...) says so
