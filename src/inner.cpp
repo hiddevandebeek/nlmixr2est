@@ -17203,17 +17203,21 @@ static double foceiCovClip(double x, unsigned int k) {
   return x;
 }
 
+// no whole number of steps of 1 (or 25): the golden ratio, less 1
+static const double covOffReach = 0.6180339887498949;
+
 // Is the objective the same at both ends of the direction a, or of the difference a - b?  (Both ends: a prior can give
 // the same value at theta and at one point on the other side of its mean.)  Seen so, the step is taken 25 times as far:
 // nothing moves along a direction that moves nothing, while a weakly informed one (a large standard error on the scale
-// of the step, a wide prior, an estimate in the flat tail of a transform) grows with the square of the distance.  The
-// limit is far above the round-off of the solves (5e-6 at sigdig = 2, 2e-7 at the default).  A probe that moves no
-// theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat direction.  clip keeps the
-// far probe inside the bounds (not for a direction, which clipping would leave).
+// of the step, a wide prior, an estimate in the flat tail of a transform) grows with the square of the distance.  Last
+// comes a step that is no whole number of either: a periodic parameter has the centre's objective a whole period away,
+// on both sides.  The limit is far above the round-off of the solves (5e-6 at sigdig = 2, 2e-7 at the default).  A
+// probe that moves no theta, or that fails, is no evidence.  moved takes the thetas (positions in at) of a flat
+// direction.  clip keeps the far probe inside the bounds (not for a direction, which clipping would leave).
 static bool foceiCovFlat(List a, const List *b, const arma::vec &theta, const std::vector<int> &at, double f0,
                          std::set<int> &moved, bool clip = false) {
   std::set<int> m;
-  for (int reach : {1, 25}) {
+  for (double reach : {1.0, 25.0, covOffReach}) {
     for (int way = 0; way < 2; ++way) { // up, down
       arma::vec th = theta;
       auto step = [&](List to) {
@@ -17987,6 +17991,10 @@ static bool foceiFdFullPredOk(const arma::mat &ebes0, const arma::cube &etaP0, i
   return !G.isLL && G.nAGQ <= 1 && etaP0.n_slices == ebes0.n_rows && etaP0.n_rows == ebes0.n_cols &&
     etaP0.n_cols == (arma::uword)(G.nth + G.nsg + nom) && etaP0.is_finite();
 }
+// a large asymmetry of the differenced Hessian means noise
+static bool foceiFdFullHSym(const arma::mat &H) {
+  return H.is_finite() && arma::norm(H - H.t(), "fro") <= 1e-2 * arma::norm(H, "fro");
+}
 static bool foceiCovSweepAsked() { return foceiOptionOn("nlmixr2est.outerHessianSweep", op_focei.covGrad != 0); }
 // options(nlmixr2est.covExactOnly = TRUE): the exact-covariance recompute asks for the exact routes only.  When
 // both decline, the covariance step ends at once (no stencil on the fast model, which costs minutes) and
@@ -17995,9 +18003,8 @@ static bool foceiCovExactOnly() { return foceiOptionOn("nlmixr2est.covExactOnly"
 // R = half the Hessian of -2LL - 2 log p, from the data's differenced H
 static bool foceiFdFullRFromH(const FdFullCtx &c, const std::vector<double> &x0, const arma::mat &H,
                               arma::mat &R) {
-  // the differenced Hessian of a smooth objective is symmetric up to the differencing
-  // error: a large asymmetry means noise, so the objective stencil takes over
-  if (!H.is_finite() || arma::norm(H - H.t(), "fro") > 1e-2 * arma::norm(H, "fro")) return false;
+  // the differenced Hessian of a smooth objective is symmetric up to the differencing error
+  if (!foceiFdFullHSym(H)) return false;
   arma::mat P;
   if (!foceiFdFullPriorHess(c, x0, P)) return false;
   R = 0.25 * (H + H.t()) - P;
@@ -25990,10 +25997,43 @@ static bool llHdiffPair(bool useHess2, const LlGradCtx &c, int kk, double n, con
 // does a theta within 4 hFD of 0 (the outer node must not cross it), unless the two points
 // lie on different sides of an event that moves past an observation (DiffPoints).
 // `Hc`: the block at the centre, from the caller's own solve.
+// Whether the 2-point difference must be replaced by the 4-point one: a theta that moves by value
+// (kk >= 0) at 4 hFD or more from 0, or a subject whose block jumps between the +-h points.
+static bool llHdiffNeedFour(const LlGradCtx &c, int kk, const arma::mat &ebP, const std::vector<arma::mat> &Hc,
+                            const std::vector<arma::mat> &Hp, const std::vector<arma::mat> &Hm, double noise) {
+  if (kk >= 0 && std::fabs(c.thVals[(size_t)kk]) >= 4.0 * c.hFD) return true;
+  for (size_t i = 0; i < (size_t)c.nsub; ++i) {
+    // the etas move by hFD times d eta / d parameter
+    const double h = std::max(c.hFD, arma::abs(ebP.row(i) - c.ebes.row(i)).max());
+    // one observation's jump is a small part of the sum: less change is allowed than for one observation
+    if (llHdiffPoints(Hc[i], Hp[i], Hm[i], c.Oi).jump(10 * h, noise)) return true;
+  }
+  return false;
+}
+
+// The four points at hFD, then at hFD / 16: a smooth block that curves on a scale near hFD (a small
+// residual SD) fails the test of a jump only at the first
+static bool llHdiffRefine(bool useHess2, const LlGradCtx &c, int kk, const arma::mat &ebP, const arma::mat &ebM,
+                          const std::vector<arma::mat> &Hc, std::vector<arma::mat> &Hp, std::vector<arma::mat> &Hm,
+                          double noise, std::vector<arma::mat> &dH) {
+  for (double f = 1.0; ; f /= 16) {
+    std::vector<arma::mat> Hp2, Hm2;
+    if ((f < 1.0 && !llHdiffPair(useHess2, c, kk, f, ebP, ebM, Hp, Hm)) ||
+        !llHdiffPair(useHess2, c, kk, 2.0 * f, ebP, ebM, Hp2, Hm2)) {
+      return declineHere(133);
+    }
+    const int bad = llHdiffSides(c, Hc, Hp, Hm, Hp2, Hm2, 2.0 * f * c.hFD, noise, dH);
+    if (bad < 0) return true;
+    if (f < 1.0) {
+      diffBetweenEvents(bad);
+      return declineHere(133);
+    }
+  }
+}
+
 static bool llHdiffFill(bool useHess2, const LlGradCtx &c, const std::vector<double> &thp,
                         const std::vector<double> &thm, int kk, const arma::mat &ebP, const arma::mat &ebM,
                         const std::vector<arma::mat> &Hc, std::vector<arma::mat> &dH) {
-  const double hFD = c.hFD;
   auto fill = [&](const std::vector<double> &th, const arma::mat &eb, std::vector<arma::mat> &H) {
     return llHblockFill(useHess2, c.G, th, eb, c.cores, c.op, c.nsub, c.neta, H, c.pen);
   };
@@ -26001,33 +26041,13 @@ static bool llHdiffFill(bool useHess2, const LlGradCtx &c, const std::vector<dou
   if (!fill(thp, ebP, Hp) || !fill(thm, ebM, Hm)) return declineHere(132);
   // these solves run at the fit's tolerance
   const double noise = diffFitNoise(1e3);
-  bool four = kk >= 0 && std::fabs(c.thVals[(size_t)kk]) >= 4.0 * hFD;
-  for (size_t i = 0; !four && i < (size_t)c.nsub; ++i) {
-    // the etas move by hFD times d eta / d parameter
-    const double h = std::max(hFD, arma::abs(ebP.row(i) - c.ebes.row(i)).max());
-    // one observation's jump is a small part of the sum: less change is allowed than for one observation
-    four = llHdiffPoints(Hc[i], Hp[i], Hm[i], c.Oi).jump(10 * h, noise);
-  }
+  const bool four = llHdiffNeedFour(c, kk, ebP, Hc, Hp, Hm, noise);
   dH.assign((size_t)c.nsub, arma::mat());
   if (!four) {
-    for (size_t i = 0; i < (size_t)c.nsub; ++i) dH[i] = (Hp[i] - Hm[i]) / (2.0 * hFD);
+    for (size_t i = 0; i < (size_t)c.nsub; ++i) dH[i] = (Hp[i] - Hm[i]) / (2.0 * c.hFD);
     return true;
   }
-  // The four points at hFD, then at hFD / 16: a smooth block that curves on a scale near hFD (a small
-  // residual SD) fails the test of a jump only at the first
-  for (double f = 1.0; ; f /= 16) {
-    std::vector<arma::mat> Hp2, Hm2;
-    if ((f < 1.0 && !llHdiffPair(useHess2, c, kk, f, ebP, ebM, Hp, Hm)) ||
-        !llHdiffPair(useHess2, c, kk, 2.0 * f, ebP, ebM, Hp2, Hm2)) {
-      return declineHere(133);
-    }
-    const int bad = llHdiffSides(c, Hc, Hp, Hm, Hp2, Hm2, 2.0 * f * hFD, noise, dH);
-    if (bad < 0) return true;
-    if (f < 1.0) {
-      diffBetweenEvents(bad);
-      return declineHere(133);
-    }
-  }
+  return llHdiffRefine(useHess2, c, kk, ebP, ebM, Hc, Hp, Hm, noise, dH);
 }
 
 // tr(Hi dH/dX) by central difference of the 2nd-order block, for every parameter the
