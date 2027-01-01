@@ -110,15 +110,17 @@ struct FoceiAdj {
   arma::vec heldRhs;   // held ETAs: the mu solve's right-hand side
   // seeds: nobs x (2 + 2 neta) on (f, R, df/deta, dR/deta): seedA the objective's and log-determinant's,
   // seedS (one slice per inner-score row) the Hessian's, seedLd / seedB the closed-form pieces
-  arma::mat Hti, seedLd, seedA, seedB;
+  arma::mat Hti, Hi, seedLd, seedA, seedB;   // Hi: the inverse of the exact Hessian
   arma::cube seedS;
 };
 bool foceiAdjLd(FoceiAdj& K, const arma::mat& a, const arma::mat& aR, const arma::ivec& censv,
                 const arma::vec& limv, int censOpt, const arma::vec& fv, const arma::vec& yv,
                 const arma::vec& Rv, const arma::uvec& floored, const arma::mat& Oi, bool foce, bool live = false,
+                bool rows = true,   // rows: fill seedS
                 const arma::mat* A = nullptr, arma::mat* seedLdA = nullptr);
 bool foceiAdjMu(FoceiAdj& K, const arma::mat& a, const arma::mat& aR, const arma::mat& H,
-                const arma::vec& rhs, const arma::uvec& floored, bool foce, bool popR, bool live = false);
+                const arma::vec& rhs, const arma::uvec& floored, bool foce, bool popR, bool live = false,
+                arma::vec *extra = nullptr);   // extra: a second right-hand side, replaced by H^-1 extra
 void foceiAdjRho(const arma::vec& fv, const arma::vec& yv, const arma::vec& Rv, arma::vec& rf, arma::vec& rR,
                  double& rho);
 bool foceiAdjAgqWeights(const arma::mat& qx, const arma::vec& lw, const arma::vec& phi, arma::vec& p,

@@ -216,7 +216,9 @@
   .d$SS <- .ss
   .d$KIND <- ifelse(.dur > 0, "infDur", "bolus")
   .d$KIND[.rate > 0] <- "infFixed"
-  .d$KIND[.rate < 0] <- ifelse(.rate[.rate < 0] == -2, "infModelDur", "infModelRate")
+  # (a modeled rate or duration in RATE, or in DUR with no RATE)
+  .mod <- ifelse(.rate == 0, .dur, .rate)
+  .d$KIND[.mod < 0] <- ifelse(.mod[.mod < 0] == -2, "infModelDur", "infModelRate")
   .d
 }
 

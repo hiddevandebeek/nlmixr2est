@@ -4141,6 +4141,22 @@ attr(rxUiGet.foceiHdEta2, "rstudio") <- emptyenv()
   .foceiLinCmtLag(ui)$why
 }
 
+#' A `linCmt()` model without an analytic outer gradient
+#'
+#' A modeled `f()` has one with `adjointGrad = TRUE` only: the costate sweep differentiates it exactly, the forward
+#' outer model cannot ([.foceiLinCmtNoSecondOrder()]) and is not built ([.foceiAnalyticAugModelDirs()]), so a decline of
+#' the sweep ends in the finite-difference gradient.
+#' @param ui rxode2 ui
+#' @param adjointGrad the fit's `adjointGrad` (the ui has no control yet while the control is made)
+#' @return logical
+#' @noRd
+.foceiLinCmtNoOuter <- function(ui, adjointGrad = rxode2::rxGetControl(ui, "adjointGrad", FALSE)) {
+  .foceiLinCmtNoSecondOrder(ui) &&
+    (!isTRUE(adjointGrad) ||
+      !.foceiLinCmtHasSecondOrder() ||
+      .foceiLinCmtIniModeled(ui))
+}
+
 #' Does a `linCmt()` model set an initial amount, `cmt(0)`, on a `linCmt()`
 #' compartment?
 #' @param ui rxode2 ui
@@ -6094,7 +6110,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 48 (46, 47: other open pull requests): dropZeroSens defaults to TRUE for every route.
   ## Version 54 (46-51: other open pull requests; 52, 53: the ones before this one): the sweep Hessian of an ll()
   ## fit runs on the minimal second-order model (no tangents of sigma).
-  .cacheFormat <- 54L
+  ## Version 55: the slot columns of the linCmt() costate sweep (adjointGrad = TRUE).
+  .cacheFormat <- 55L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -8649,7 +8666,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   # linCmt() has no symbolic state sensitivities, so the augmented `..outer` model
   # cannot be built -- downgrade fast once here (plain focei gradient) instead of
   # re-attempting the symengine build on every outer-gradient call.
-  if (isTRUE(.control$fast) && .foceiLinCmtNoSecondOrder(.ui)) {
+  if (isTRUE(.control$fast) && .foceiLinCmtNoOuter(.ui, .control$adjointGrad)) {
     .why <- .foceiLinCmtTimingWhy(.ui)
     .minfo(
       paste0(
@@ -8663,7 +8680,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   }
   # the analytic gradient reads the same second-order linCmt() sensitivities as the exact inner Hessian
   if (isTRUE(.control$fast)) {
-    .why <- .foceiLinCmtReadsWhy(.ui, env$data)
+    # (the dose parameters are decided above: the adjoint may serve them)
+    .why <- .foceiLinCmtReadsWhy(.ui, env$data, timing = FALSE)
     if (!is.null(.why)) {
       .minfo(paste0("linCmt(): the analytic 'fast' gradient does not apply -- using fast = FALSE (", .why, ")"))
       .control <- .foceiDowngradeFast(.control)
