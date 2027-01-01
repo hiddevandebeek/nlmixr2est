@@ -182,7 +182,7 @@ nmTest({
   }
   # declined and named while the installed rxode2 lacks the fix of that case (`.foceiAdjointDoseCaps()`), served by the adjoint
   # with the forward gradient's value once it has it
-  .declined <- function(mod, dat, why, cap) {
+  .declined <- function(mod, dat, why, cap, tol = 1e-10) {
     if (all(.foceiAdjointDoseCaps()[cap])) {
       return(.check(mod, dat, tol = 1e-12))
     }
@@ -273,7 +273,9 @@ nmTest({
       .mDe,
       .doseCols(.sim(.mDe), RATE = -2),
       "an eta in a modeled rate or duration of an infusion is not covered",
-      "etaRateDur"
+      "etaRateDur",
+      # at 1e-10 the forward reference itself is off by 1.5e-7
+      tol = 1e-12
     )
   })
 
