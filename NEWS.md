@@ -2,6 +2,14 @@
 
 ## Bug fixes
 
+- The analytic covariance of a model with inter-occasion variability and censored data treated the censored
+  observations as measured ones.  It now has the censored terms (#2701).
+
+- A residual-error parameter that the predictions, an ODE, `f()`, `alag()`, an initial value or the time of a switch
+  (`t >= 5*add.sd`) also read (e.g. `cp <- central/v + 0.2*add.sd`, or a bias correction `exp(add.sd^2/2)`) had a
+  wrong analytic gradient and analytic covariance with `fast = TRUE` / `covType = "analytic"` (#2699).  It now has the
+  derivative of a structural parameter.
+
 - `$etaBar`, the eta normality tests and the inter-occasion shrinkage counted an occasion that a subject does
   not have as a deviation of 0.  Only the occasions present in the data count now; `$iov` itself is unchanged
   (#2570).
@@ -31,6 +39,10 @@
   covariate that is 0) is held out of the covariance, as a fixed theta is, and a warning names it; its standard
   error is `NA` and the others are those of the model with it fixed.  This also comes before the step search of the
   covariance, which doubled the step of such a parameter until a solve failed (8 minutes for 2 subjects).
+
+- A `fix()`ed or computed component of an additive plus proportional residual error is no longer left out of the
+  analytic residual variance: `foce` with `fast = TRUE` used a wrong gradient, and `agq` reported wrong standard
+  errors with `covMethod = "analytic"` (#2531).
 
 - An analytic eta sensitivity that is not a number is no longer read as a slope of 0 (default Laplace of a `linCmt()`
   model returned a wrong objective).  The subject takes finite differences and the fit says so.
@@ -103,6 +115,8 @@
 - Calling `foceiLikLoad()` or `foceiLikUnload()` while a fit is running (for example from an `outerOpt`
   function) is an error; it crashed R.  A fit replaces a system loaded before it, so `foceiLikRun()` after a fit
   now stops and asks for a reload; it crashed R or evaluated the fit's problem.
+- `foceiLikRun()` also stops and asks for a reload after `rxode2::rxSolveFree()` (which crashed R) or another
+  `rxSolve()` took the place of the loaded solve.
 
 ## New features
 
