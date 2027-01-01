@@ -112,6 +112,10 @@
   if (!is.character(model)) {
     model <- rxode2::rxNorm(rxode2::rxModelVars(model))
   }
+  # (the lines name the parameters THETA[k]; the second-order and adjoint models write THETA_k_)
+  if (any(grepl("(^|[^[:alnum:]_.])(THETA|ETA)_[0-9]+_($|[^[:alnum:]_.])", model))) {
+    .lines <- .foceiUnbracket(.lines)
+  }
   .call <- paste0("(^|[^[:alnum:]_.])(", paste(.modelDoseFns(), collapse = "|"), ")\\(")
   # (rxode2 writes the calls of some models itself, without the split)
   .split <- if (!any(grepl("(^|\n)\\s*split(Bolus|Infusion|InfusionBolus|BolusInfusion)\\(", model))) {
@@ -143,15 +147,6 @@
     )
   }
   invisible()
-}
-
-# Does the model give itself an infusion?
-.modelDoseInfuses <- function(ui) {
-  if (!.modelDoseOwn(ui)) {
-    return(FALSE)
-  }
-  .r <- .nmRxFun(".rxModelDoseRecords")(ui)
-  any(.r$RATE != 0 | .r$DUR != 0)
 }
 
 #' The dose records of a fit: those of the data and those the model gives

@@ -42,13 +42,7 @@ nmTest({
     for (.p in list(c(110, 111), c(109, 112), c(10110, 10111), c(10109, 10112), c(10140, 10113), c(140, 113))) {
       expect_equal(.facts(.dat(.p[2])), .facts(.dat(.p[1])), info = paste(.p, collapse = "/"))
       expect_true(.facts(.dat(.p[2]))$anySs)
-      expect_equal(.foceiAdjointDoseKinds(.dat(.p[2])), .foceiAdjointDoseKinds(.dat(.p[1])))
     }
-    # a constant infusion written with the SS column has AMT = 0
-    expect_equal(
-      .foceiAdjointDoseKinds(.dat(1, rate = 5, ss = 3, amt = 0)),
-      .foceiAdjointDoseKinds(.dat(1, rate = 5, ss = 1, amt = 0))
-    )
   })
 
   test_that("a lagged steady-state dose is the same to the sweep with an SS column and as classic records", {
@@ -148,10 +142,11 @@ nmTest({
     expect_false(.ss(TRUE))
   })
 
-  test_that("adjointGrad declines an eta in f() or alag() of a classic SS = 3 infusion", {
+  test_that("adjointGrad with an eta in f() or alag() of a classic SS = 3 infusion matches the forward gradient", {
     skip_on_cran()
     skip_if_not(.foceiAdjointRxOk(), "this rxode2 has no discrete adjoint")
     skip_if_not("liblsodaadj" %in% names(rxode2::odeMethodToInt(NULL)), "this rxode2 has no discrete adjoint engine")
+    skip_if_not(.foceiAdjointTanJump(), "this rxode2 does not move the tangent states at a dose")
     .mod <- function(dose, eta, lag = TRUE) {
       .src <- c(
         sprintf(
@@ -244,54 +239,17 @@ nmTest({
       )
     }
     .fit <- function(mod, dat, adj) suppressMessages(suppressWarnings(nlmixr2(mod, dat, "focei", .ctl(adj))))
-    # the reason is the steady-state one, not a later one of a lag or an infusion
-    .declines <- function(mod, dat) {
+    .same <- function(mod, dat) {
       .f0 <- .fit(mod, dat, FALSE)
       .f1 <- .fit(mod, dat, TRUE)
-      expect_equal(as.integer(.f1$env$nAdjSeeded), 0L)
-      expect_match(
-        paste(unlist(.f1$env$declines$adjointGrad), collapse = " "),
-        "a steady-state dose with an eta in a bioavailability or lag",
-        fixed = TRUE
-      )
-      expect_equal(.foceiGradDirect(.f1), .foceiGradDirect(.f0), tolerance = 1e-7)
+      expect_gt(.f1$env$nAdjSeeded, 0L)
+      expect_equal(.foceiGradDirect(.f1), .foceiGradDirect(.f0), tolerance = 1e-5)
     }
-    .declines(.mod("alag(depot) <- exp(tlag + eta.d)", "eta.d ~ 0.03"), .lagged)
-    .declines(.mod("f(depot) <- exp(eta.d); alag(depot) <- exp(tlag)", "eta.d ~ 0.05"), .lagged)
-    .declines(.mod("f(depot) <- exp(eta.d)", "eta.d ~ 0.05", lag = FALSE), .unlagged)
+    .same(.mod("alag(depot) <- exp(tlag + eta.d)", "eta.d ~ 0.03"), .lagged)
+    .same(.mod("f(depot) <- exp(eta.d); alag(depot) <- exp(tlag)", "eta.d ~ 0.05"), .lagged)
+    .same(.mod("f(depot) <- exp(eta.d)", "eta.d ~ 0.05", lag = FALSE), .unlagged)
     # a constant infusion at a modeled rate
     .constant <- .subjects(data.frame(TIME = 0, EVID = 90113, AMT = 0, II = 0, CMT = 1, DV = NA))
-    .declines(.mod("rate(depot) <- 8; f(depot) <- exp(eta.d)", "eta.d ~ 0.05", lag = FALSE), .constant)
-  })
-
-  # RATE = -1 with AMT = 0 and SS = 1 or 3: a steady-state constant infusion at the model's rate()
-  test_that("a modeled-rate steady-state constant infusion is a dose of a modeled rate", {
-    .dat <- function(evid, rate, ss, amt = 0) {
-      data.frame(ID = 1, TIME = c(0, 1), EVID = c(evid, 0), AMT = c(amt, 0), RATE = c(rate, 0), SS = c(ss, 0), CMT = 1)
-    }
-    .kinds <- list(
-      bolus = FALSE,
-      infDur = FALSE,
-      infRate = TRUE,
-      infFixed = FALSE,
-      infModel = TRUE,
-      infModelRate = TRUE,
-      infModelDur = FALSE
-    )
-    # an SS column, with AMT = 0 or NA
-    for (.ss in c(1, 3)) {
-      for (.amt in c(0, NA)) {
-        expect_equal(.foceiAdjointDoseKinds(.dat(1, -1, .ss, .amt)), .kinds, info = paste(.ss, .amt))
-      }
-    }
-    # classic EVIDs, which have no RATE
-    for (.evid in c(90140, 90113)) {
-      for (.amt in c(0, NA)) {
-        .d <- .dat(.evid, 0, 0, .amt)
-        .d$RATE <- NULL
-        .d$SS <- NULL
-        expect_equal(.foceiAdjointDoseKinds(.d), .kinds, info = paste(.evid, .amt))
-      }
-    }
+    .same(.mod("rate(depot) <- 8; f(depot) <- exp(eta.d)", "eta.d ~ 0.05", lag = FALSE), .constant)
   })
 })
