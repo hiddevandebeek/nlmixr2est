@@ -141,7 +141,10 @@
   .tv <- setdiff(ui$allCovs, rxode2::rxGetControl(ui, "foceiConstCovs", NULL))
   .why <- .foceiAdjointMtimeWhy(mtime, .tv)
   if (is.null(.why) && .foceiHessianSweepRecordTime(ui)) {
-    .eq <- grep("^\\s*(d/dt\\(|rx_(predf|rvarf|f1|rvar1)_)", strsplit(modTxt, "\n", fixed = TRUE)[[1]], value = TRUE)
+    .lines <- strsplit(modTxt, "\n", fixed = TRUE)[[1]]
+    .eq <- grepl("^\\s*(d/dt\\(|rx_(predf|rvarf|f1|rvar1)_)", .lines)
+    # (with the shared sub-expressions they read)
+    .eq <- .lines[.eq | .foceiShareDefs(.lines, .lines[.eq])]
     if (any(.foceiReads(.eq, "(t|time|rx_time_pk|tad|tafd)"))) {
       .why <- "equations that read the time with nonmem = TRUE are not covered"
     }
@@ -371,17 +374,17 @@
   .dum <- .zn[nzchar(.ze) & .zx %in% extra]
   .lines[.ode %in% .dum] <- sprintf("d/dt(%s)=0", .ode[.ode %in% .dum])
   .rev <- c(.lines[.ode %in% .zn], .lines[.isDose], .lines[.ic %in% setdiff(.zn, .dum)])
-  # (dosing modifiers and equations that read `t`: rxode2's pair rows form their time derivatives)
-  if (identical(doses, "jump")) {
-    .rev <- .foceiRecordTimeAsT(.rev)
-  }
   .outRhs <- function(.nm) {
     .l <- grep(paste0("^\\s*", .nm, "\\s*="), .lines, value = TRUE)
     if (length(.l) == 0L) "0" else sub("^[^=]*=\\s*", "", .l[1])
   }
   .outs <- if (is.null(outs)) c("rx_predf_", "rx_rvarf_", paste0("rx_f1_", .eta), paste0("rx_rvar1_", .eta)) else outs
-  .outE <- vapply(.outs, .outRhs, character(1))
+  .outE <- .foceiShareInline(.lines, vapply(.outs, .outRhs, character(1)))
+  # the shared sub-expressions of the sensitivity text that these lines read come first
+  .rev <- c(.lines[.foceiShareDefs(.lines, .rev)], .rev)
+  # (dosing modifiers and equations that read `t`: rxode2's pair rows form their time derivatives)
   if (identical(doses, "jump")) {
+    .rev <- .foceiRecordTimeAsT(.rev)
     .outE[] <- .foceiRecordTimeAsT(.outE)
   }
   .fix <- function(.t) {
@@ -797,7 +800,7 @@
         }
         .m
       },
-      error = function(e) NULL
+      error = function(e) .foceiAnalyticNote(conditionMessage(e))
     )
     if (is.null(.m)) {
       return(NULL)
