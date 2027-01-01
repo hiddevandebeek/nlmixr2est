@@ -3424,13 +3424,14 @@
         if (is.null(.hsWhy)) {
           .hs <- tryCatch(
             .foceiHessianSweepBody(
-              .hsTxt,
+              .modTxt,
               .st,
               .mfDirs,
               .fDirs,
               .covMap,
               .sigTh,
-              .foceiHessianSweepDoses(ui)
+              .foceiHessianSweepDoses(ui),
+              mtime = .mt
             ),
             error = function(e) NULL
           )

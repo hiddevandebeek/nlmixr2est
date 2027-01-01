@@ -6097,7 +6097,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 51: the bundle gained the sweep Hessian's own model and the compiled companions, and its decline.
   ## Version 52: the AGQ adjoint set-up carries the plain node model (nodeAdj) beside the one-pass blocks.
   ## Version 53: the adjoint models leave the doses of their tangent states to rxode2's event jumps.
-  .cacheFormat <- 53L
+  ## Version 54: the sweep Hessian of an ll() fit runs on the minimal second-order model (no tangents of sigma).
+  .cacheFormat <- 54L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
