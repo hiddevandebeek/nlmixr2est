@@ -1,7 +1,7 @@
 nmTest({
   # The first point an optimizer sees: the exact outer Hessian against central differences of the gradient
   .hessProbe <- function(model, ctl, h = 1e-4) {
-    .out <- NULL
+    .out <- .fit <- NULL
     .opt <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
       if (is.null(.out)) {
         fn(par)
@@ -25,7 +25,7 @@ nmTest({
       list(x = par, convergence = 0L, message = "probe")
     }
     withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), {
-      suppressMessages(suppressWarnings(nlmixr2(
+      .fit <- suppressMessages(suppressWarnings(nlmixr2(
         model,
         nlmixr2data::theo_sd,
         "focei",
@@ -52,6 +52,9 @@ nmTest({
         )
       )))
     })
+    # the adjoint served the gradients and the matrix is the sweep's (the forward model has an exact Hessian too)
+    expect_gt(.fit$env$nAdjSeeded, 0L)
+    expect_gt(.fit$env$nHessSweep, 0L)
     .out
   }
   .addFixed <- function() {
@@ -99,12 +102,10 @@ nmTest({
     skip_if_not(withr::with_options(list(nlmixr2est.outerHessianSweep = TRUE), .foceiHessianSweep()))
   }
 
-  # (by default a fixed residual error is written into the model as a number, which is what runs here; with
-  # literalFixRes = FALSE the first gradient fails, with and without the sweep)
   for (.fx in c("add", "prop")) {
     local({
       .f <- .fx
-      test_that(paste0("a fixed (literal) ", .f, " residual error leaves the sweep Hessian exact"), {
+      test_that(paste0("a fixed ", .f, " residual error leaves the sweep Hessian exact"), {
         .skipSweep()
         one <- if (.f == "add") .addFixed else .propFixed
         .r <- .hessProbe(one, list(adjointGrad = TRUE, etaPolish = "none"))
