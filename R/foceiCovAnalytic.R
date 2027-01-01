@@ -530,6 +530,26 @@
   ) # every non-Omega param -> a direction
 }
 
+#' Factors that bring the stacked sensitivities of occasion (IOV) etas to the variance-w^2 basis
+#'
+#' The occasion etas are solved with unit variance and w = |v| in the predictor; the information is formed for
+#' xi = w * eta, so every derivative with respect to such a direction is divided by w.
+#' @param iovDirScale factor per estimated-effect direction (1/w on the occasion etas, else 1)
+#' @param ndirCov number of directions, residual ones (factor 1) included
+#' @param neta number of etas
+#' @param nobs number of stacked observations
+#' @return factors for the first derivatives (`a`), the second (`A`) and the third (`Ath`)
+#' @noRd
+.foceiIovScales <- function(iovDirScale, ndirCov, neta, nobs) {
+  .s <- c(iovDirScale, rep(1, ndirCov - length(iovDirScale)))
+  .s2 <- as.vector(outer(.s, .s))
+  list(
+    a = rep(.s, each = nobs),
+    A = rep(.s2, each = nobs),
+    Ath = rep(as.vector(outer(.s[seq_len(neta)], .s2)), each = nobs)
+  )
+}
+
 #' Sum the per-subject general (f,R) observed-information R over subjects (FOCEI).
 #' Builds the augmented model over the covariance direction set (etas + non-mu thetas +
 #' SIGMA thetas), Shi-FDs the 3rd-order tensors (Ath + AthR), and assembles via
@@ -554,7 +574,9 @@
   solveTol = 1e-10,
   interaction = 1L,
   foceType = 0L,
-  lamDir = integer(0)
+  lamDir = integer(0),
+  iovDirScale = NULL,
+  etaScale = NULL
 ) {
   # Route A (default ON; set FOCEI_NO_RSIG=1 to opt out): build the gradient's `dirs` model
   # (drop the sigma directions) so the (f,R) cov SHARES the gradient's already-compiled model
@@ -564,6 +586,7 @@
   # E back to ndirCov -- numerically identical to carrying explicit sigma directions.
   .rsigA <- !nzchar(Sys.getenv("FOCEI_NO_RSIG"))
   .erN <- ui$iniDf$ntheta[!is.na(ui$iniDf$err) & !(ui$iniDf$err %in% c("boxCox", "yeoJohnson"))]
+  .erN <- setdiff(.erN, .foceiResidReadThetas(ui))
   .sigDirs <- if (.rsigA) intersect(dirsCov, paste0("THETA_", .erN, "_")) else character(0)
   .dirsF <- dirsCov[!(dirsCov %in% .sigDirs)]
   # Flag BEFORE building the augmented model: .foceiAnalyticAugModelDirs loads a new
@@ -614,6 +637,8 @@
   }
   .obsT <- lapply(.subj, `[[`, "times")
   R <- matrix(0, np, np)
+  # occasion (IOV) etas are brought to their variance basis below, and solved per subject as in the symbolic assembly
+  .rescale <- any(iovDirScale != 1)
   if (.foce) {
     # FOCE cov: the per-subject eta=0 population solve + 3rd-order Shi FD3 stay in R
     # (inherently per-subject), then ONE OpenMP C++ call (foceiRAllFoceFR_) sums the
@@ -628,12 +653,16 @@
     # then ONE batched SolveAllFD3 delivers f/a/A/Ath AND R/aR/AR for all subjects
     # (withR=FALSE: FOCE reads R/aR/AR from the base solve + Ath, but never AthR).
     # foce+ (foceType=1) keeps the live R (no eta=0 solve).  Per-subject Shi fallback.
-    E0all <- if (!.fp) {
-      .foceiAnalyticSolveAll(am, th, matrix(0, nsub, neta), .idCode, data, .obsT, solveTol, labels = ids)
-    } else {
+    E0all <- if (.fp) {
       NULL
+    } else if (.rescale) {
+      lapply(seq_len(nsub), function(i) {
+        .foceiAnalyticSolveFA(am, c(th, setNames(numeric(neta), etav)), .subj[[i]]$ev, .subj[[i]]$times, solveTol)
+      })
+    } else {
+      .foceiAnalyticSolveAll(am, th, matrix(0, nsub, neta), .idCode, data, .obsT, solveTol, labels = ids)
     }
-    if (!.fp && is.null(E0all)) {
+    if (!.fp && (is.null(E0all) || any(vapply(E0all, is.null, logical(1L))))) {
       return(.foceiAnalyticFallback("a failed eta=0 population solve", scope = FALSE))
     }
     # Route A: rebuild the frozen-R0 sigma slots (aR/AR) from rsig, as the FD3 routes
@@ -643,7 +672,7 @@
       E0all <- lapply(E0all, function(.E0) .foceiAnalyticExpandSigma(.E0, neta, NULL, NULL, .sigSel))
     }
     eta0Mat <- ebes # the fit's own EBEs -- see .foce above
-    .batch <- !nzchar(Sys.getenv("FOCEI_NO_FD3_BATCH"))
+    .batch <- !.rescale && !nzchar(Sys.getenv("FOCEI_NO_FD3_BATCH"))
     .EsAll <- if (.batch) {
       .foceiAnalyticSolveAllFD3(
         am,
@@ -755,6 +784,17 @@
       }
       ehatB[i, ] <- eta0list[[i]]
     }
+    if (.rescale) {
+      .sc <- .foceiIovScales(iovDirScale, ndirCov, neta, totObs)
+      aB <- aB * .sc$a
+      aReB <- aReB * .sc$a
+      aRcB <- aRcB * .sc$a
+      AB <- AB * .sc$A
+      AReB <- AReB * .sc$A
+      ARcB <- ARcB * .sc$A
+      AthB <- AthB * .sc$Ath
+      ehatB <- ehatB * rep(etaScale, each = nsub)
+    }
     nom <- omd$nom
     dOiC <- array(0, c(neta, neta, max(nom, 1L)))
     if (nom > 0L) {
@@ -821,7 +861,7 @@
   nobsAll <- integer(nsub)
   # BATCHED (f,R) FOCEI solves: ONE SolveAllFD3 gives f/a/A/Ath AND R/aR/AR/AthR for all subjects
   # (withR=TRUE), instead of the per-subject Shi.  Per-subject Shi is the fallback.
-  .batch <- !nzchar(Sys.getenv("FOCEI_NO_FD3_BATCH"))
+  .batch <- !.rescale && !nzchar(Sys.getenv("FOCEI_NO_FD3_BATCH"))
   .EsAll <- if (.batch) {
     .foceiAnalyticSolveAllFD3(
       am,
@@ -919,6 +959,16 @@
         limB[rows] <- .foceiAnalyticTbsY(s$limit, E$trans) # transform the censoring bound like the DV
       }
     }
+  }
+  if (.rescale) {
+    .sc <- .foceiIovScales(iovDirScale, ndirCov, neta, totObs)
+    aB <- aB * .sc$a
+    aRB <- aRB * .sc$a
+    AB <- AB * .sc$A
+    ARB <- ARB * .sc$A
+    AthB <- AthB * .sc$Ath
+    AthRB <- AthRB * .sc$Ath
+    ehatB <- ehatB * rep(etaScale, each = nsub)
   }
   nom <- omd$nom
   dOiC <- array(0, c(neta, neta, max(nom, 1L)))
@@ -1528,7 +1578,9 @@
       # etas and un-rescaled a/A; llikLow/llikHi kinks the objective (inner.cpp clamps each
       # node's lik).  cholSECov is already declined at the top of this hook.
       if (as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) > 1L) {
-        .why <- if (isTRUE(ef$foceiOnly)) {
+        .why <- if (isTRUE(ef$residRead)) {
+          "a residual-error parameter that the predictions read"
+        } else if (isTRUE(ef$foceiOnly)) {
           "a general or multi-endpoint residual variance"
         } else if (.hasCensD) {
           "censored observations"
@@ -1571,13 +1623,17 @@
           solveTol = .foceiAnalyticSolveTol(ui),
           interaction = interaction,
           foceType = foceType,
-          lamDir = .dir$lamDir
+          lamDir = .dir$lamDir,
+          iovDirScale = iovDirScale,
+          etaScale = etaScale
         )
       }
       # the C++ (f,R) assembler serves every variance structure; the symbolic per-subject
-      # assembly is kept for what it alone covers (IOV, AGQ nodes)
-      .general <- length(iovVars) == 0L &&
-        (as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) <= 1L || isTRUE(ef$foceiOnly) || .hasCensD)
+      # assembly is kept for what it alone covers (IOV, AGQ nodes).  It has no term for a residual
+      # parameter that the predictions read, so the (f,R) assembler takes that with IOV too
+      .general <- isTRUE(ef$residRead) ||
+        (length(iovVars) == 0L &&
+          (as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) <= 1L || isTRUE(ef$foceiOnly) || .hasCensD))
       Rfull <- if (.general) {
         .assembleRFR()
       } else {
@@ -1830,7 +1886,10 @@
       ev = function(e, f, y, f0 = f) NULL
     ))
   }
-  sgNameAll <- er$name # ALL error params (excluded from directions)
+  # the error params excluded from the directions; one that the predictions read is a structural theta there
+  .rd <- er$ntheta %in% .foceiResidReadThetas(ui)
+  .residRead <- any(.rd)
+  sgNameAll <- er$name[!.rd]
   # pure proportional / power error (no additive floor) vanishes as f -> 0, making the
   # 1/R observed-information terms blow up near zero predictions; the assembly guards it.
   # lnorm/logitNorm/probitNorm are additive on their transformed (log / logit / probit) scale
@@ -1852,6 +1911,7 @@
   # a both-sides transform is never the plain-scale symbolic add/prop machinery: force the
   # general (f,R) path (rx_pred_/rx_r_ carry the transform; only the DV is retransformed).
   .isAddProp <- !.multiEndpoint &&
+    !.residRead &&
     all(.trans == "untransformed") &&
     all(er$err %in% c("add", "prop")) &&
     !identical(addPr, "combined1")
@@ -1868,6 +1928,7 @@
       foce = NULL,
       focePlus = NULL,
       foceiOnly = TRUE,
+      residRead = .residRead,
       canVanish = canVanish,
       dependsF0 = .dependsF0,
       estLam = .estLam,
@@ -2447,6 +2508,49 @@
   .k <- dirs[dirs %in% .v]
   if (is.null(.v) || !length(.k)) dirs else .k
 }
+#' Residual-error thetas that the model reads besides the variance
+#'
+#' `cp <- central/v + 0.2*add.sd`, a bias correction `exp(add.sd^2/2)`, the SD in f(), an ODE or an initial value:
+#' such a theta moves the predictions, so it is a structural direction (df/dtheta and dR/dtheta) in every analytic
+#' derivative, not a residual one (df/dsigma = 0).  Decided on the expanded model, not on the lines: a parameter read
+#' only by lines that no prediction uses stays a residual one.  A fixed one needs no derivative, and an estimated
+#' boxCox/yeoJohnson lambda has a direction of its own: neither is listed.
+#' @param ui model UI
+#' @return their theta numbers
+#' @noRd
+.foceiResidReadThetas <- function(ui) {
+  .ini <- ui$iniDf
+  .er <- !is.na(.ini$ntheta) & !is.na(.ini$err) & !(.ini$err %in% c("boxCox", "yeoJohnson"))
+  .er <- .ini[which(.er & !.ini$fix), , drop = FALSE]
+  if (nrow(.er) == 0L) {
+    return(integer(0))
+  }
+  # no model is loaded unless a line names one outside the error specification
+  .end <- seq_along(ui$lstExpr) %in% ui$predDf$line
+  .read <- unlist(Map(function(x, end) all.vars(if (end) x[[2L]] else x), ui$lstExpr, .end))
+  .th <- as.integer(.er$ntheta[.er$name %in% .read])
+  if (length(.th) == 0L) {
+    return(.th)
+  }
+  .v <- tryCatch(
+    {
+      .s <- .foceiLoadPruneSens(list(ui), linCmtLag = TRUE)
+      if (.foceiSensExotic(.s)) {
+        NULL
+      } else {
+        .st <- rxode2::rxStateOde(.s)
+        .nm <- c("rx_pred_", paste0("rx__d_dt_", .st, "__"), paste0("rx_", .st, "_ini_0__"), .foceiAnalyticDoseVars(.s))
+        unique(unlist(lapply(.nm[.nm %in% ls(.s, all.names = TRUE)], function(.n) {
+          .e <- get(.n, envir = .s) # rxFromSE() is NSE: hand it a plain variable
+          .foceiSensVars(.e)
+        })))
+      }
+    },
+    error = function(e) NULL
+  )
+  # a model that cannot be told: a direction with a zero derivative is still exact
+  if (is.null(.v)) .th else .th[paste0("THETA_", .th, "_") %in% .v]
+}
 # Does the installed rxode2 address a symmetric second-order grid in its dose jumps?
 .foceiSymDoseOk <- function() {
   is.function(tryCatch(utils::getFromNamespace(".rxEventSensSymLayout", "rxode2"), error = function(e) NULL))
@@ -2611,6 +2715,8 @@
       # direction (sigma R-derivatives are algebraic, no state chain).  The reader zero-fills
       # the sigma a/A slots (the assembly already treats a=A=Ath=0 for a sigma direction).
       .erN <- ui$iniDf$ntheta[!is.na(ui$iniDf$err) & !(ui$iniDf$err %in% c("boxCox", "yeoJohnson"))]
+      .rdTh <- if (isTRUE(llik)) integer(0) else .foceiResidReadThetas(ui)
+      .erN <- setdiff(.erN, .rdTh)
       # (not for a closed-form log-density: there rx_pred_ moves with sigma)
       .sigDirs <- if (!isTRUE(llik) && .foceiSigmaSkip(ui)) {
         intersect(dirs, paste0("THETA_", .erN, "_"))
@@ -3213,7 +3319,7 @@
       .sigL <- character(0)
       if (!is.null(.rvar)) {
         .rvarStr <- as.character(.rvar)
-        .erTh <- ui$iniDf$ntheta[!is.na(ui$iniDf$err)]
+        .erTh <- setdiff(ui$iniDf$ntheta[!is.na(ui$iniDf$err)], .rdTh)
         .frTh <- suppressWarnings(unique(as.integer(sub(
           "THETA_([0-9]+)_",
           "\\1",
@@ -5547,7 +5653,9 @@
   # AGQ scope -- see .foceiCalcRanalytic for why this must gate above the routing (IOV is
   # already declined outright on this path).
   if (as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) > 1L) {
-    .why <- if (isTRUE(ef$foceiOnly)) {
+    .why <- if (isTRUE(ef$residRead)) {
+      "a residual-error parameter that the predictions read"
+    } else if (isTRUE(ef$foceiOnly)) {
       "a general or multi-endpoint residual variance"
     } else if (.hasCens) {
       "censored observations"
