@@ -17485,6 +17485,10 @@ static bool foceiFdFullPredOk(const arma::mat &ebes0, const arma::cube &etaP0, i
   return !G.isLL && G.nAGQ <= 1 && etaP0.n_slices == ebes0.n_rows && etaP0.n_rows == ebes0.n_cols &&
     etaP0.n_cols == (arma::uword)(G.nth + G.nsg + nom) && etaP0.is_finite();
 }
+// a large asymmetry of the differenced Hessian means noise
+static bool foceiFdFullHSym(const arma::mat &H) {
+  return H.is_finite() && arma::norm(H - H.t(), "fro") <= 1e-2 * arma::norm(H, "fro");
+}
 static bool foceiFdFullGradRS(const FdFullCtx &c, const std::vector<double> &x0,
                               std::vector<double> &h, bool needS, arma::mat &R, arma::mat &S) {
   std::vector<int> row;
@@ -24433,12 +24437,6 @@ static bool lapCensDistOk(int yj, double nu, bool &isT) {
   return isT || dist == rxDistributionNorm || dist == rxDistributionDnorm;
 }
 // One observation of lapCensObs(): record kk, row ko of S.cz
-// Whether a row is scored by a censored normal or t density (isT set for the t / Cauchy one)
-static bool lapCensGate(int dist, double nu, int cens, double lim, double r, bool &isT) {
-  const bool normal = dist == rxDistributionNorm || dist == rxDistributionDnorm;
-  isT = (dist == rxDistributionT || dist == rxDistributionCauchy) && R_FINITE(nu) && nu > 0.0;
-  return (normal || isT) && !((cens == 0 && !R_FINITE(lim)) || !R_FINITE(r) || r <= 0.0);
-}
 static void lapCensRow(int neta, rx_solving_options_ind *ind, int kk, int ko, VaeOuterE &E, AdjSub &S) {
   const int cT = 4 + 2 * neta;
   const int cens = hasRxCens(rx) ? getIndCens(ind, kk) : 0;
