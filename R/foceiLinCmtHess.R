@@ -6,9 +6,14 @@
 #' @param ui rxode2 ui
 #' @return logical
 #' @noRd
-.foceiLinCmtHessAsk <- function(ui) {
+.foceiLinCmtHessAsk <- function(ui) .foceiLinCmtHessCan(ui) && .foceiOuterWantsHessian(ui)
+
+#' Can it, when the optimizer asks for the Hessian?
+#' @param ui rxode2 ui
+#' @return logical
+#' @noRd
+.foceiLinCmtHessCan <- function(ui) {
   .foceiUsesLinCmt(ui) &&
-    .foceiOuterWantsHessian(ui) &&
     as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) <= 1L &&
     !identical(rxode2::rxGetControl(ui, "detHessian", "focei"), "conditional") &&
     isTRUE(unname(.rxode2Optional()["linCmtAdjSet"])) &&

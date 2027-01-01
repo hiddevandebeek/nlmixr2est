@@ -38872,9 +38872,9 @@ static bool foceiHessianObservationSupport() {
   return true;
 }
 
-// trust's "auto": the loaded outer model carries the sweep and the Hessian entry would not refuse the fit
+// trust's "auto": the loaded outer model gives the Hessian from one solve and the entry would not refuse the fit
 static bool foceiOuterAutoExactOk() {
-  return foceiHessianSweepOn(foceiHessianView()) && foceiHessianKernelWhy((int)op_focei.npars).empty() &&
+  return foceiHessianOneSolve(foceiHessianView()) && foceiHessianKernelWhy((int)op_focei.npars).empty() &&
     foceiHessianObjectiveSupport() && foceiHessianObservationSupport();
 }
 
