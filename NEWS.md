@@ -223,15 +223,6 @@
   multiply records, `EVID = 2` / missing `DV` / `MDV = 1` records and steady-state doses (`SS = 1` and `2`, also
   with a lag).  It needs an rxode2 and an rxode2lincmt with the costate sweep.
 - `adjointGrad = TRUE` on a `linCmt()` model now serves an estimated `f()` and `alag()`, also beside steady-state
-  doses.  An eta in `rate()` or `dur()`, or in the `f()` of an infusion given by its rate, needs an inner problem with
-  the right sensitivity to it; until then such a model is solved as ODEs or declined with a message.
-
-- `foceiControl(adjointGrad = TRUE)` now serves `linCmt()` models (FOCEI and FOCE; one to three compartments in
-  clearances and volumes, every theta in them with its own eta), which kept the forward gradient before.  All dosing
-  records are covered: bolus and infusion doses into any compartment, several doses at one time, reset, replace and
-  multiply records, `EVID = 2` / missing `DV` / `MDV = 1` records and steady-state doses (`SS = 1` and `2`, also
-  with a lag).  It needs an rxode2 and an rxode2lincmt with the costate sweep.
-- `adjointGrad = TRUE` on a `linCmt()` model now serves an estimated `f()` and `alag()`, also beside steady-state
   doses.  An eta in `rate()` or `dur()`, or in the `f()` of an infusion given by its rate, needs an rxode2lincmt that
   reports `"doseDirs"`; without it such a model is solved as ODEs or declined with a message.
 

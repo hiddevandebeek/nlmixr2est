@@ -16164,6 +16164,7 @@ RObject covFullRepair_(NumericMatrix R, double cholSEtol, double cholAccept) {
 // Returns 1 when R.0 is installed, 0 when the step must be abandoned (covMethod
 // is 0), and -1 when the analytic R is declined, with covMethod moved to the
 // finite-difference sandwich.
+static bool foceiHessianSweepOn(const FoceiGradPooledSetup &g);
 static bool foceiHessianOneSolve(const FoceiGradPooledSetup &g);
 static bool foceiCovSweepAsked();
 // the first finite-difference method covFallback$analytic lists (its slot, 0 for none)
