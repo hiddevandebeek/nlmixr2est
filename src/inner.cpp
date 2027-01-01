@@ -3804,6 +3804,13 @@ static std::atomic<bool> _zeroVarSeen{false};
 void impZeroVarReset() { _zeroVarSeen.store(false, std::memory_order_relaxed); }
 bool impZeroVarSeen() { return _zeroVarSeen.load(std::memory_order_relaxed); }
 
+// Are the frozen base states the prediction model's (finite-difference legs)?  Its width is then put in
+static bool frozenPredStates(const focei_ind *fInd, bool densityOnly, std::unique_ptr<OdeSwapScope> &guard,
+                             rx_solving_options_ind *ind, rx_solving_options *op) {
+  if (fInd->doFD == 0 || densityOnly) return false;
+  guard.reset(new OdeSwapScope(odeSlotPred, ind, op));
+  return true;
+}
 double likInner0(double *eta, int id) {
   rx = getRxSolve_();
   rx_solving_options_ind *ind = getSolvingOptionsInd(rx, getRxId(id));
@@ -3877,10 +3884,7 @@ double likInner0(double *eta, int id) {
     if (op_focei.freezeOde) {
       // no integration: npag/npb restored its own cached base states in
       // ind->solve before calling in, so drop straight to the density loop.
-      if (fInd->doFD != 0 && !densityOnly) {   // those states are the prediction model's
-        neqGuard.reset(new OdeSwapScope(odeSlotPred, ind, op));
-        predSolve = true;
-      }
+      predSolve = frozenPredStates(fInd, densityOnly, neqGuard, ind, op);
     } else {
     countSolve(op_focei.calcGrad ? spGradFd : _solvePurpose);
     setIndSolve(ind, -1);
@@ -10213,7 +10217,8 @@ struct OuterCols {
   std::vector<int> cs;          // rx_cs_: per-subject covariate scales (closed-form rows)
   // linCmt() costate sweep (lcSlots build): the used kernel slots' value, d/deta (slot-major, then eta), d2/deta2
   // (slot-major, then the pairs i <= j in column order) and the A-level first-order lane value g
-  std::vector<int> lcSlot, lcD, lcD2, lcUsed, lcRf, lcRff, lcRfs;   // dR/df, d2R/df2, d2R/df dsigma (R a function of f only)
+  // (lcRf, lcRff, lcRfs: dR/df, d2R/df2, d2R/df dsigma, R a function of f only)
+  std::vector<int> lcSlot, lcD, lcD2, lcUsed, lcRf, lcRff, lcRfs;
   int lcNEta = 0, lcNcmt = 0, lcOral = 0;
   bool lcOn = false;   // the adjoint gradient runs this sweep (adjCbLin), not the ODE companion
 };
@@ -24097,6 +24102,10 @@ static void outerPrivSet(OdeSwapParScope &scope, const arma::mat *privPar, int i
   for (arma::uword k = 0; k < privPar->n_cols; ++k) scope.set((int)k, (*privPar)((arma::uword)id, k));
 }
 // One subject of outerSolveFill: install theta/eta, solve (relaxing on failure) and read back into E.
+// has the seed callback read this subject's solve back?
+static inline bool outerPrefilled(const std::vector<char> *pre, int id) {
+  return pre != nullptr && (*pre)[(size_t)id];
+}
 static void outerSolveFillOne(int slot, rxSolveF *fns, const std::vector<double> &thVals,
                               const arma::mat &ebes, const OuterCols &C, rx_solving_options *op,
                               int neta, int id, VaeOuterE &E, const std::vector<char> *pre,
@@ -24162,7 +24171,7 @@ static void outerSolveFillOne(int slot, rxSolveF *fns, const std::vector<double>
     // (nobs, nd, nd) of zeros.  Skipping the allocation only becomes safe once no R
     // caller reads these (8F.6); the AGQ node solve is the one that would benefit.
     // the adjoint seed callback already read this subject's solve back
-    const bool prefilled = pre != nullptr && (*pre)[(size_t)id];
+    const bool prefilled = outerPrefilled(pre, id);
     if (!prefilled) outerAllocE(E, C, nobs, neta);
     // OUR lhs buffer, this model's width -- never rxode2's inner-sized slice
     double *lhs = NULL;   // from neqGuard.lhs(), after each iniSubjectE() below
@@ -24172,7 +24181,7 @@ static void outerSolveFillOne(int slot, rxSolveF *fns, const std::vector<double>
     // where that code did.
     auto fillFromSolve = [&]() -> bool {
     // (a re-solve's callback read it back: a second read would put the linCmt() sweep's 0 columns over its derivatives)
-    if (pre != nullptr && (*pre)[(size_t)id]) return true;
+    if (outerPrefilled(pre, id)) return true;
     return outerReadE(slot, rx, op, ind, _rxId, fns, C, neta, nobs, lhs, E, NULL, &neqGuard);
     };
     bool fin = prefilled || fillFromSolve();
@@ -27957,7 +27966,8 @@ static void adjCbReadPop(int nPrev, const double *grad, int neta, int nAdj, int 
   for (int l = 0; l < neta; ++l) for (int r = 0; r < nAdj; ++r) S.dSth(l, r) = grad[(size_t)(1 + l) * np + r];
 }
 // G, the inner score at ehat (Omega^-1 eta + the observations' rho_f a + rho_R aR; FOCE: R frozen, no aR term)
-static arma::vec adjCbScore(const arma::vec &ehat, const arma::mat &Oi, const VaeOuterE &E, bool foce, const AdjSub &S) {
+static arma::vec adjCbScore(const arma::vec &ehat, const arma::mat &Oi, const VaeOuterE &E, bool foce,
+                            const AdjSub &S) {
   arma::vec Gs = Oi * ehat + E.a.t() * S.K.rf;
   if (!foce) Gs += E.aR.t() * S.K.rR;
   return Gs;
@@ -28045,13 +28055,15 @@ static bool adjKeepOneModel() {
   return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
+// the adjoint route of a model written as ODEs (a linCmt() model keeps no record of steps)
+static bool adjOnOde(const FoceiGradPooledSetup &G) { return G.ok && G.adjOn && !G.lcOn; }
 // is the fit of the kind whose inner solves can keep their forward record for the gradient's solve: the adjoint
 // route, one model serving both, options(nlmixr2est.adjKeepLast) not FALSE
 static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
   // only the outer optimizer asks for gradients: not the final objective, nor the covariance step
   if (!op_foceiUseAnalyticGrad || _finalObfCalc || _covStage >= 0) return false;
-  if (!G.ok || !G.adjOn || G.lcOn || G.adjSweepOnly || G.isLL || G.nAGQ > 1) return false;
+  if (!adjOnOde(G) || G.adjSweepOnly || G.isLL || G.nAGQ > 1) return false;
   // (which solvers keep a record is rxode2's answer after each solve: one without is solved again)
   // the solver stops at a dose and at the last record: there liblsoda reads a covariate as inside the interval that ends,
   // the sweep of liblsodaadj as at the record, so a record kept by the one is not reversed exactly by the other
@@ -28149,10 +28161,12 @@ static void adjNodeChkStat(int nsub, bool chkOn, const std::vector<int> &ok, std
 }
 
 // ---- linCmt() costate sweep (rxode2lincmt's linCmtAdjObs): the callback of a pure linCmt() subject ------------------
-// The forward outer model gives f = C = A/v, R(f), the slots s with D = ds/deta and D2, dR/df, d2R/df2 and d2R/dfdsigma;
-// the solve evaluates linCmt() for its value only.  rxode2lincmt runs the tape forward (g = dA/ds) and, with the
-// weights of adjLinSeed, once backward.  With b_l the seeds on a_l = dC/deta_l (R folded in by dR/df), every set needs
-//   sum_o wC a_m + sum_o,l b_l C_lm,   v C_lm = sum_s,r A_sr D_sl D_rm + sum_s g_s D2_slm - a_m D_vl - a_l D_vm - C D2_vlm:
+// The forward outer model gives f = C = A/v, R(f), the slots s with D = ds/deta and D2, dR/df, d2R/df2 and
+// d2R/dfdsigma; the solve evaluates linCmt() for its value only.  rxode2lincmt runs the tape forward (g = dA/ds) and,
+// with the weights of adjLinSeed, once backward.  With b_l the seeds on a_l = dC/deta_l (R folded in by dR/df), every
+// set needs
+//   sum_o wC a_m + sum_o,l b_l C_lm,
+//   v C_lm = sum_s,r A_sr D_sl D_rm + sum_s g_s D2_slm - a_m D_vl - a_l D_vm - C D2_vlm:
 // row l of the Hessian has b = w on a_l alone, one weight w for all rows, so H_sr = sum_o w A_sr serves the q of them.
 typedef struct {   // rxode2lincmt's linCmtAdjObsArgs (linCmtAdjApi.h)
   int ncmt, oral, trans;
@@ -28242,8 +28256,8 @@ static void adjLinRows(AdjLin &L, const double *g, double *w) {
   const FoceiAdj &K = L.S.K;
   const bool foce = L.X.mode.foce, live = L.X.mode.live;
   std::vector<double> &kap = L.W.kap, &gw = L.W.gw, &aw = L.W.aw;
-  kap.resize((size_t)L.nobs); gw.resize((size_t)L.m); aw.assign((size_t)L.q, 0.0);
-  for (int o = 0; o < L.nobs; ++o) kap[(size_t)o] = foce && !live ? 0.0 : 1.0;   // 1: R's seeds are on
+  kap.assign((size_t)L.nobs, foce && !live ? 0.0 : 1.0);   // 1: R's seeds are on
+  gw.resize((size_t)L.m); aw.assign((size_t)L.q, 0.0);
   for (arma::uword o : L.S.floored) kap[o] = 0.0;
   for (int o = 0; o < L.nobs; ++o) {
     const double on = kap[(size_t)o], rm = L.S.lcRf[(size_t)o], r = live ? 0.0 : on * K.rR[o];
@@ -28387,6 +28401,11 @@ static void adjSolveLc(AdjCtx &X, const std::vector<double> &thVals, const arma:
   lcAdjValueFn(1);
   outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, ebes, G, cores, X.op, nsub, neta, *X.Es, -1, X.pre);
 }
+// the contracted model's weights of a solve: the caller's, or W; none for another mode
+static const arma::mat *adjLapPriv(const AdjMode &mode, const arma::mat &W) {
+  if (mode.kind != adjLap) return nullptr;
+  return mode.lapW != nullptr ? mode.lapW : &W;
+}
 static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &ebes,
                     const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                     std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, const AdjMode &mode, int slot, rxSolveF *fns,
@@ -28405,7 +28424,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   struct Reg { ~Reg() { adjUnregister(); } } reg;   // the engine's registrations, cleared at scope exit
   arma::mat W;   // adjLap: the weights of the contracted model, private parameters of each subject's solve
   if (mode.kind == adjLap && mode.lapW == nullptr && !lapWeights(G, thVals, ebes, Oi, nsub, neta, S, W)) return 40;
-  const arma::mat *priv = mode.kind != adjLap ? nullptr : (mode.lapW != nullptr ? mode.lapW : &W);
+  const arma::mat *priv = adjLapPriv(mode, W);
   if (adjRegister(G, adjCb, &X)) op_focei.nAdjBlock++;
   OdeSwapAdjScope lay(slot, op, G.adjMethod);
   if (!lay.on()) return 34;
@@ -33389,10 +33408,8 @@ static int foceiCondBatchOne(int id, const double *etaIn, int neta,
     fIndF->setup = 0;
     fIndF->doFD = 1;
     v = npEvalCondLik(&eta[0], id);
-    fIndF->doFD = 0;
-    if (usedFD != NULL) *usedFD = 1;
   }
-  if (fIndF->doFD != 0) {   // likInner0Checked() took the differences: ind->solve holds the prediction model's solve
+  if (fIndF->doFD != 0) {   // here or in likInner0Checked(): ind->solve holds the prediction model's solve
     fIndF->doFD = 0;
     if (usedFD != NULL) *usedFD = 1;
   }
