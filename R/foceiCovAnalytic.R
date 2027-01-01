@@ -1311,6 +1311,9 @@
       if (as.integer(rxode2::rxGetControl(ui, "nAGQ", 1L)) > 1L && interaction != 1L) {
         return(.foceiAnalyticFallback("adaptive Gaussian quadrature (nAGQ > 1) without interaction"))
       }
+      if (.foceiOneNodeFixedGrid(ui)) {
+        return(.foceiAnalyticFallback("a quadrature grid not centred on each EBE"))
+      }
       ef <- .foceiAnalyticErrFull(ui)
       if (is.null(ef)) {
         return(.foceiAnalyticFallback("a residual error model the analytic covariance cannot read", keep = TRUE))
@@ -5414,6 +5417,9 @@
   .why <- .foceiAnalyticDataDecline(ui, fit$dataSav, .hasCens)
   if (!is.null(.why)) {
     return(.foceiAnalyticFallback(.why))
+  }
+  if (.foceiOneNodeFixedGrid(ui)) {
+    return(.foceiAnalyticFallback("a quadrature grid not centred on each EBE"))
   }
 
   # AGQ scope -- see .foceiCalcRanalytic for why this must gate above the routing (IOV is
