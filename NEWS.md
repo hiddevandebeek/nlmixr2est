@@ -130,6 +130,15 @@
 
 ## New features
 
+- `foceiControl(fast = TRUE)`: FOCEi and FOCE fits of a `linCmt()` model with an estimated `f()`, `alag()`, `rate()` or
+  `dur()` have the analytic gradient and the exact outer Hessian (`fast` was turned off for them).  The derivatives come
+  from the solve itself (rxode2lincmt's `linCmtThird`).  Laplace and quadrature keep the earlier route.
+
+- A default `est = "laplace"` fit of a `linCmt()` model takes its exact inner Hessian from one solve and one backward
+  sweep of rxode2lincmt, also with an estimated `f()`, `alag()`, `rate()` or `dur()`, for which the second-order model
+  has no derivatives (those fits used finite differences).  Parameters that change within a subject and initial amounts
+  keep the earlier route.  It needs an rxode2 with
+  `rxode2LinCmtAdjArmThread()` and an rxode2lincmt with the costate sweep.
 - The FOCE/FOCEi `adjointGrad = TRUE` gradient reverses the last inner solve's recorded steps instead of solving
   each subject again, with every solver whose steps rxode2 keeps (`rxode2AdjKeepCtl`).
   `options(nlmixr2est.adjKeepLast = FALSE)` solves again: the same gradient with `liblsoda`, equal to the accuracy
@@ -145,8 +154,9 @@
   A `rate()` or `dur()` that reads time, the dose history or a time-varying covariate keeps the forward gradient.
 
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
-  installed second-order sensitivities would be silently wrong; such a fit also runs with `fast = FALSE` (the analytic gradient reads the same sensitivities): an estimated `alag()`, `rate()` or `dur()`
-  (theta or eta); reset, replace, multiply or classic compartment-off records (nlmixr2/rxode2#2927 with
+  installed second-order sensitivities would be silently wrong; such a fit also runs with `fast = FALSE` (the analytic
+  gradient reads the same sensitivities): an estimated `alag()`, `rate()` or `dur()` that no exact route serves; reset,
+  replace, multiply or classic compartment-off records (nlmixr2/rxode2#2927 with
   nlmixr2/rxode2lincmt#58); an infusion with a covariate that changes within a subject (nlmixr2/rxode2lincmt#53).
   A conditional Hessian that is asked for (`flaplace`, `fagq`, `innerHessian` / `detHessian = "conditional"`) has no
   finite-difference route and stops for these cases.
@@ -213,11 +223,11 @@
   multiply records, `EVID = 2` / missing `DV` / `MDV = 1` records and steady-state doses (`SS = 1` and `2`, also
   with a lag).  It needs an rxode2 and an rxode2lincmt with the costate sweep.
 - `adjointGrad = TRUE` on a `linCmt()` model now serves an estimated `f()` and `alag()`, also beside steady-state
-  doses.  An eta in `rate()` or `dur()`, or in the `f()` of an infusion given by its rate, needs an inner problem with
-  the right sensitivity to it; until then such a model is solved as ODEs or declined with a message.
+  doses.  An eta in `rate()` or `dur()`, or in the `f()` of an infusion given by its rate, needs an rxode2lincmt that
+  reports `"doseDirs"`; without it such a model is solved as ODEs or declined with a message.
 
-- A fit that takes its models from the cache says again why the outer Hessian sweep is not used, and records it in
-  `fit$env$declines`.
+- A fit that takes its models from the cache says again why the outer Hessian sweep is not used, or why the third order
+  of a `linCmt()` model is finite-differenced, and records it in `fit$env$declines`.
 
 - `covMethod = "analytic"` on a Laplace fit (and on a `dnorm()` endpoint) is declined with a message and the finite-difference covariance is used; with `fast = TRUE` it reported standard errors about ten times too small.
 - Fits now give the doses a model gives itself (`bolus()`, `evid_()`, `infuse()`, `reset()`, ...); before, they
