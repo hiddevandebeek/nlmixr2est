@@ -3811,6 +3811,13 @@ static std::atomic<bool> _zeroVarSeen{false};
 void impZeroVarReset() { _zeroVarSeen.store(false, std::memory_order_relaxed); }
 bool impZeroVarSeen() { return _zeroVarSeen.load(std::memory_order_relaxed); }
 
+// Are the frozen base states the prediction model's (finite-difference legs)?  Its width is then put in
+static bool frozenPredStates(const focei_ind *fInd, bool densityOnly, std::unique_ptr<OdeSwapScope> &guard,
+                             rx_solving_options_ind *ind, rx_solving_options *op) {
+  if (fInd->doFD == 0 || densityOnly) return false;
+  guard.reset(new OdeSwapScope(odeSlotPred, ind, op));
+  return true;
+}
 double likInner0(double *eta, int id) {
   rx = getRxSolve_();
   rx_solving_options_ind *ind = getSolvingOptionsInd(rx, getRxId(id));
@@ -3884,10 +3891,7 @@ double likInner0(double *eta, int id) {
     if (op_focei.freezeOde) {
       // no integration: npag/npb restored its own cached base states in
       // ind->solve before calling in, so drop straight to the density loop.
-      if (fInd->doFD != 0 && !densityOnly) {   // those states are the prediction model's
-        neqGuard.reset(new OdeSwapScope(odeSlotPred, ind, op));
-        predSolve = true;
-      }
+      predSolve = frozenPredStates(fInd, densityOnly, neqGuard, ind, op);
     } else {
     countSolve(op_focei.calcGrad ? spGradFd : _solvePurpose);
     setIndSolve(ind, -1);
@@ -24277,6 +24281,10 @@ static void outerPrivSet(OdeSwapParScope &scope, const arma::mat *privPar, int i
   for (arma::uword k = 0; k < privPar->n_cols; ++k) scope.set((int)k, (*privPar)((arma::uword)id, k));
 }
 // One subject of outerSolveFill: install theta/eta, solve (relaxing on failure) and read back into E.
+// has the seed callback read this subject's solve back?
+static inline bool outerPrefilled(const std::vector<char> *pre, int id) {
+  return pre != nullptr && (*pre)[(size_t)id];
+}
 static void outerSolveFillOne(int slot, rxSolveF *fns, const std::vector<double> &thVals,
                               const arma::mat &ebes, const OuterCols &C, rx_solving_options *op,
                               int neta, int id, VaeOuterE &E, const std::vector<char> *pre,
@@ -24354,7 +24362,7 @@ static void outerSolveFillOne(int slot, rxSolveF *fns, const std::vector<double>
     // where that code did.
     auto fillFromSolve = [&]() -> bool {
     // (a re-solve's callback read it back: a second read would put the linCmt() sweep's 0 columns over its derivatives)
-    if (pre != nullptr && (*pre)[(size_t)id]) return true;
+    if (outerPrefilled(pre, id)) return true;
     return outerReadE(slot, rx, op, ind, _rxId, fns, C, neta, nobs, lhs, E, NULL, &neqGuard);
     };
     bool fin = first.read(prefilled) || fillFromSolve();
@@ -28203,13 +28211,15 @@ static bool adjKeepOneModel() {
   return rxInner.dydt_liblsoda != NULL && rxInner.dydt_liblsoda == rxVaeOuter.dydt_liblsoda &&
     rxInner.calc_lhs == rxVaeOuter.calc_lhs;
 }
+// the adjoint route of a model written as ODEs (a linCmt() model keeps no record of steps)
+static bool adjOnOde(const FoceiGradPooledSetup &G) { return G.ok && G.adjOn && !G.lcOn; }
 // is the fit of the kind whose inner solves can keep their forward record for the gradient's solve: the adjoint
 // route, one model serving both, options(nlmixr2est.adjKeepLast) not FALSE
 static bool adjKeepEligible(const FoceiGradPooledSetup &G) {
   if (nmAdjKeepCtl == NULL || adjKeepOptionOff()) return false;
   // only the outer optimizer asks for gradients: not the final objective, nor the covariance step
   if (!op_foceiUseAnalyticGrad || _finalObfCalc || _covStage >= 0) return false;
-  if (!G.ok || !G.adjOn || G.lcOn || G.adjSweepOnly || G.isLL || G.nAGQ > 1) return false;
+  if (!adjOnOde(G) || G.adjSweepOnly || G.isLL || G.nAGQ > 1) return false;
   // (which solvers keep a record is rxode2's answer after each solve: one without is solved again)
   // the solver stops at a dose and at the last record: there liblsoda reads a covariate as inside the interval that ends,
   // the sweep of liblsodaadj as at the record, so a record kept by the one is not reversed exactly by the other
@@ -28593,6 +28603,11 @@ static void adjSolveLc(AdjCtx &X, const std::vector<double> &thVals, const arma:
   lcAdjValueFn(1);
   outerSolveFill(odeSlotOuter, &rxVaeOuter, thVals, ebes, G, cores, X.op, nsub, neta, *X.Es, -1, X.pre);
 }
+// the contracted model's weights of a solve: the caller's, or W; none for another mode
+static const arma::mat *adjLapPriv(const AdjMode &mode, const arma::mat &W) {
+  if (mode.kind != adjLap) return nullptr;
+  return mode.lapW != nullptr ? mode.lapW : &W;
+}
 static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &thVals, const arma::mat &ebes,
                     const arma::mat &Oi, int cores, rx_solving_options *op, int nsub, int neta,
                     std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, const AdjMode &mode, int slot, rxSolveF *fns,
@@ -28611,7 +28626,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
   struct Reg { ~Reg() { adjUnregister(); } } reg;   // the engine's registrations, cleared at scope exit
   arma::mat W;   // adjLap: the weights of the contracted model, private parameters of each subject's solve
   if (mode.kind == adjLap && mode.lapW == nullptr && !lapWeights(G, thVals, ebes, Oi, nsub, neta, S, W)) return 40;
-  const arma::mat *priv = mode.kind != adjLap ? nullptr : (mode.lapW != nullptr ? mode.lapW : &W);
+  const arma::mat *priv = adjLapPriv(mode, W);
   if (adjRegister(G, adjCb, &X)) op_focei.nAdjBlock++;
   OdeSwapAdjScope lay(slot, op, G.adjMethod);
   if (!lay.on()) return 34;
@@ -33595,10 +33610,8 @@ static int foceiCondBatchOne(int id, const double *etaIn, int neta,
     fIndF->setup = 0;
     fIndF->doFD = 1;
     v = npEvalCondLik(&eta[0], id);
-    fIndF->doFD = 0;
-    if (usedFD != NULL) *usedFD = 1;
   }
-  if (fIndF->doFD != 0) {   // likInner0Checked() took the differences: ind->solve holds the prediction model's solve
+  if (fIndF->doFD != 0) {   // here or in likInner0Checked(): ind->solve holds the prediction model's solve
     fIndF->doFD = 0;
     if (usedFD != NULL) *usedFD = 1;
   }
