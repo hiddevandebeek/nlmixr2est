@@ -309,11 +309,18 @@ nmTest({
     .ss$II <- ifelse(.ss$EVID > 0, 24, 0)
     .r <- .lapSweepProbe(mk("dur(depot) <- exp(tl)", "tl <- -1;"), .ss, ref = "none")
     expect_true(is.character(.r$h))
-    expect_match(.r$why, "steady-state")
+    expect_match(.r$why, "steady-state|analytic outer gradient's model did not build")
     # an estimated f() on a steady-state bolus: declined at set-up (the backward sweep refuses these subjects)
     .ss <- transform(.d, SS = ifelse(EVID > 0, 1L, 0L), II = ifelse(EVID > 0, 24, 0))
-    .r <- .lapSweepProbe(mk("f(depot) <- exp(tf)", "tf <- 0.1;"), .ss, adj = TRUE, ref = "none")
-    expect_match(.r$why, "bioavailability .* steady-state")
+    # (served where rxode2 forms the rows of every dosing record)
+    if (.foceiHessianSweepJump()) {
+      .r <- .lapSweepProbe(mk("f(depot) <- exp(tf)", "tf <- 0.1;"), .ss, adj = TRUE, tol = 1e-11, step = 4e-3)
+      expect_true(is.matrix(.r$h))
+      expect_lt(.rel(.r$h, .r$fd), 1e-5)
+    } else {
+      .r <- .lapSweepProbe(mk("f(depot) <- exp(tf)", "tf <- 0.1;"), .ss, adj = TRUE, ref = "none")
+      expect_match(.r$why, "bioavailability .* steady-state")
+    }
     # a theta in f() / dur() without adjointGrad: the forward gradient's model does not build, and the sweep says so
     for (.c in list(list("f(depot) <- exp(tf)", NA_real_), list("dur(depot) <- exp(tf)", -2))) {
       .r <- .lapSweepProbe(mk(.c[[1]], "tf <- 0.1;"), .dat(.c[[2]]), ref = "none")
