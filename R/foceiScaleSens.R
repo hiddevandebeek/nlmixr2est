@@ -562,6 +562,20 @@
   s$..scaleRel[[.key]]
 }
 
+#' Ask the covariance step to test which thetas the data say something about
+#'
+#' `foceiCovUnidentified()` (src/inner.cpp) probes the objective when the fit's environment has `.covScaleFind`, which
+#' goes with the fit
+#' @param env fit environment
+#' @param ui rxode2 ui
+#' @param data fit data
+#' @return nothing
+#' @noRd
+.foceiCovProbeSet <- function(env, ui, data) {
+  env$.covScaleFind <- function(vars) .scaleUnidentified(ui, data, vars)
+  invisible()
+}
+
 #' Directions along which the data may not tell the thetas apart
 #'
 #' A scale relation read from the model (see the head of this file) is only a suspicion: priors, penalties, `ar()`,
