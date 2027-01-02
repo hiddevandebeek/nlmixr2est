@@ -248,6 +248,49 @@ nmTest({
     expect_true(.hit)
     expect_null(nlmixr2global$foceiUnifyInner)
   })
+  test_that("the tables of a unified fit are solved in the pool, with the values of two models", {
+    .skipAdj()
+    .m <- function() {
+      ini({
+        tka <- 0.45
+        tcl <- 1
+        tv <- 3.45
+        eta.cl ~ 0.3
+        eta.v ~ 0.1
+        add.sd <- 0.7
+      })
+      model({
+        ka <- exp(tka)
+        cl <- exp(tcl + eta.cl)
+        v <- exp(tv + eta.v)
+        d/dt(depot) <- -ka * depot
+        d/dt(center) <- ka * depot - cl / v * center
+        cp <- center / v
+        cp ~ add(add.sd)
+      })
+    }
+    .d <- nlmixr2data::theo_sd
+    .d$EVID[.d$EVID == 101] <- 1L
+    .run <- function(unify) {
+      withr::local_options(list(nlmixr2est.adjointUnifyInner = unify))
+      .n0 <- .odeSwapInfo()$tablePoolSolveN
+      .f <- suppressMessages(suppressWarnings(nlmixr2(
+        .m,
+        .d,
+        "focei",
+        foceiControl(print = 0L, covMethod = "", adjointGrad = TRUE, maxOuterIterations = 0L),
+        tableControl(cwres = TRUE)
+      )))
+      list(fit = .f, n = .odeSwapInfo()$tablePoolSolveN - .n0)
+    }
+    .one <- .run(TRUE)
+    .two <- .run(FALSE)
+    expect_true(.foceiInnerIsAdjoint(.one$fit$env$foceiModel))
+    expect_false(.foceiInnerIsAdjoint(.two$fit$env$foceiModel))
+    expect_gt(.two$n, 0)
+    expect_equal(.one$n, .two$n)
+    expect_equal(.one$fit$CWRES, .two$fit$CWRES, tolerance = 1e-5)
+  })
   test_that("a model with more outputs than the adjoint model's aliases keeps two models", {
     .skipAdj()
     # (a censored endpoint's inner model has outputs the adjoint model does not carry)
@@ -260,5 +303,25 @@ nmTest({
     expect_false(.foceiUnifyLhsOk("param(a);rx_r_=a;rx_pred_=a", .inner))
     expect_false(.foceiUnifyLhsOk("param(a);rx_pred_=a;rx_predf_=a;rx_r_=a", .inner))
     expect_false(.foceiUnifyLhsOk("param(a);rx_pred_=a", .inner))
+  })
+  test_that("the tables of a unified fit are solved in the table pool", {
+    .skipAdj()
+    skip_if_not(isTRUE(getOption("nlmixr2.tablePool", TRUE)))
+    .d <- nlmixr2data::theo_sd
+    .d$EVID[.d$EVID == 101] <- 1L
+    .fit <- function(pool) {
+      withr::local_options(list(nlmixr2.tablePool = pool))
+      suppressMessages(suppressWarnings(nlmixr2(
+        .mod(),
+        .d,
+        "focei",
+        foceiControl(print = 0L, covMethod = "", adjointGrad = TRUE, maxOuterIterations = 2L)
+      )))
+    }
+    .n <- .tablePoolInfo()$declineN
+    .on <- .fit(TRUE)
+    expect_equal(.tablePoolInfo()$declineN, .n)
+    .off <- .fit(FALSE)
+    expect_equal(as.data.frame(.on), as.data.frame(.off), tolerance = 1e-8)
   })
 })

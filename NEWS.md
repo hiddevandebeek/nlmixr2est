@@ -111,6 +111,10 @@
 
 ## New features
 
+- The FOCE/FOCEi `adjointGrad = TRUE` gradient reverses the last inner solve's recorded steps instead of solving
+  each subject again, with every solver whose steps rxode2 keeps (`rxode2AdjKeepCtl`).
+  `options(nlmixr2est.adjKeepLast = FALSE)` solves again: the same gradient with `liblsoda`, equal to the accuracy
+  of the solves with `dop853` and `ros4`.
 
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
   installed second-order sensitivities would be silently wrong; such a fit also runs with `fast = FALSE` (the analytic gradient reads the same sensitivities): an estimated `alag()`, `rate()` or `dur()`
@@ -190,6 +194,10 @@
 
 - A `rate()` or `dur()` that reads a state now runs without the analytic outer gradient and second-order
   models; with `fast = TRUE` and `est = "laplace"` the objective and the etas were wrong, without a message.
+- The FOCE/FOCEi `adjointGrad = TRUE` gradient (`liblsoda`) replays the last inner solve's recorded steps instead of
+  solving each subject again.  Needs an rxode2 with `rxode2AdjKeepCtl`; `options(nlmixr2est.adjKeepLast = FALSE)` solves
+  again, with the same gradient.
+
 
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
@@ -546,7 +554,8 @@
   error of an endpoint is drawn from the normal distribution truncated at the bound.  Before,
   `CENS = 1` with `LIMIT = 0` still simulated concentrations below 0.  Simulations of data without
   `LIMIT` (M3) are unchanged (#2613).
-
+- The outer Hessian sweep is refused also when a reset (`EVID = 3` or `4`) that restarts the clock, or a reset in data
+  without an `ID` column, may cut a modeled `rate()` or `dur()` infusion.  Before, the Hessian could be wrong there.
 
 - `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
   again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value

@@ -275,7 +275,7 @@ test_that("the carry-cap probe gives 8 when rxode2's count fails or is no count"
   "their registration in src/init.c, .rxode2Optional() in R/zzz.R (and its uses in",
   "R/tablePool.R, R/foceiHessianSweep.R, R/foceiAdjoint.R and test-table-pool.R, test-focei-adjoint-check.R, test-focei-adjoint-blocks.R,",
   "test-agq-adjoint-ll.R, test-focei-adjoint-check-seeds.R, test-laplace-adjoint.R, test-agq-adjoint.R, test-focei-adjoint-refusal.R,",
-  "test-odeswap-peer-solvable.R) and its tests in test-lhs-walk-newind.R"
+  "test-focei-adjoint-keep.R, test-odeswap-peer-solvable.R) and its tests in test-lhs-walk-newind.R"
 )
 
 # The slot-104 block's warning for the installed rxode2
@@ -543,6 +543,31 @@ test_that("slot-147 work-around: rxode2's rxLhsStoreSet()", {
     warning(.w, call. = FALSE)
   }
   succeed()
+})
+
+.depSlot151Remove <- paste(
+  "rxode2's rxode2AdjKeepCtl() (slot 151): remove nmAdjKeepCtl and nmSlotAdjKeepCtl from src/rxode2Optional.h,",
+  "its row of rxode2OptionalSlots and the NULL checks (the kept record of the last inner solve) in src/inner.cpp,",
+  "the skip in test-focei-adjoint-keep.R, and this block"
+)
+
+# The slot-151 block's warning for the installed rxode2
+.depSlot151Warning <- function(present = .rxode2Optional()[["adjKeepCtl"]]) {
+  .depWorkaroundWarning(.rxode2Version(), "5.1.8.9000", .depSlot151Remove, present = present)
+}
+
+.depBlocks$slot151 <- list(
+  remove = .depSlot151Remove,
+  anchor = "rxode2Optional.h",
+  symbols = c("nmAdjKeepCtl", "nmSlotAdjKeepCtl")
+)
+
+test_that("slot-151 work-around: warns only for a release with rxode2AdjKeepCtl()", {
+  local_mocked_bindings(.rxode2Version = .depVersion519)
+  expect_null(.depSlot151Warning(present = FALSE))
+  expect_match(.depSlot151Warning(present = TRUE), "rxode2 5.1.9 is a release after 5.1.8.9000", fixed = TRUE)
+  local_mocked_bindings(.rxode2Version = .depVersionDev)
+  expect_null(.depSlot151Warning(present = TRUE))
 })
 
 # after every block has added its row
