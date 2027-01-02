@@ -766,6 +766,9 @@ NULL
     }
   }
   .body <- .foceiUnbracket(paste(c(.lines, .tail), collapse = "\n"))
+  # `pi` is the constant here too (as in the adjoint model below): rxode2 reads a bare `pi` as a parameter, which the
+  # models the solve pool is ordered by do not have when their shared text already writes M_PI (a censored cauchy fit)
+  .body <- .nlmixr2estModelPi(.body)
   .hs <- tryCatch(
     .foceiHessianSweepBody(
       .body,
