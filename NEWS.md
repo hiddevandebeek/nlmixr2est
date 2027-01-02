@@ -24,6 +24,8 @@
   itself (a small one had standard errors that were too small).
   A theta that `freezeFlatTheta = TRUE` fixed no longer costs the fit its exact covariance (the sweep Hessian
   reported the thetas only).
+- A `CENS` column of zeros with no finite `LIMIT` no longer counts as censoring: it switched off the analytic
+  outer gradient of `laplace` with `fast = TRUE` (same results, about twice the work).
 
 - A `saem` fit with inter-occasion variability no longer computes the `-2LL` while it is built (`logLik = FALSE`, the
   default): correcting the parameter count read `logLik`, which ran the quadrature over every per-occasion eta (with 7
@@ -109,6 +111,7 @@
 
 ## New features
 
+
 - A `laplace` / `ll()` fit of a `linCmt()` model keeps the finite-difference inner Hessian, and says why, where the
   installed second-order sensitivities would be silently wrong; such a fit also runs with `fast = FALSE` (the analytic gradient reads the same sensitivities): an estimated `alag()`, `rate()` or `dur()`
   (theta or eta); reset, replace, multiply or classic compartment-off records (nlmixr2/rxode2#2927 with
@@ -187,11 +190,6 @@
 
 - A `rate()` or `dur()` that reads a state now runs without the analytic outer gradient and second-order
   models; with `fast = TRUE` and `est = "laplace"` the objective and the etas were wrong, without a message.
-- With an rxode2 that has the one-pass adjoint sweep (`rxode2AdjXComb`), the FOCEi adjoint gradient
-  (`adjointGrad = TRUE`, the Laplace one included) declares which states of its model repeat the layout of the
-  model's own states, so rxode2 sweeps adjoints of the model states only instead of inverting the iteration matrix
-  of the whole augmented model.  The values do not change.  An older rxode2 works as before;
-  `options(nlmixr2est.adjointBlocks = FALSE)` switches the declaration off.
 
 - The inner exact Hessian of a `ll()` or conditional Laplace fit, and the full second-order outer grid of a
   model with modeled `f()`, `alag()`, `rate()` or `dur()`, solve each second-order sensitivity pair once.
@@ -328,6 +326,10 @@
   `rxControl(nonmem = TRUE)`, keep the exact Hessian from finite-differenced third-order sensitivities.
 - The one-sweep outer Hessian and `adjointGrad = TRUE` serve a time switch at a covariate (`t < SW`), whose companion model
   did not compile, so that the fit lost its exact Hessian.
+- The log-likelihood clamp of the quadrature methods is now `llikLow`/`llikHi`,
+  names that do not depend on the method, instead of `agqLow`/`agqHi`.  The old
+  names still work and warn.  A finite bound is now an error for a method that
+  does not apply it (FOCE, FOCEI, imp, ...); it used to be ignored (#1835).
 - The exact outer Hessian of `outerOpt = "trust"` (main's and the one-sweep one,
   `options(nlmixr2est.outerHessianSweep = TRUE)`) now serves AGQ with a finite
   `agqLow`/`agqHi`, and with the option the covariance takes its R from the sweep
@@ -339,6 +341,12 @@
 - A `logitNorm()`/`probitNorm()` + `boxCox()` endpoint (lambda not fixed at 1)
   also warns on uncensored DV at or below the midpoint of its bounds, where the
   logit/probit value Box-Cox is applied to is not positive (#2038).
+
+- `est = "laplace"` (and `ll()` models) with `options(nlmixr2est.outerHessianSweep = TRUE)` now get the exact outer
+  Hessian (the observed information of the full Laplace objective, omega block included) from one seeded reverse
+  sweep over the solves, as `est = "focei"` already did: `outerOpt = "trust"` with `outerTrustHessian = "analytic"`
+  uses it, and so does the covariance step (R and S).  A model the sweep does not cover says why at set-up; a
+  trust fit then keeps the quasi-Newton approximation.  The objective and the gradient are unchanged.
 
 ## Performance
 
@@ -557,6 +565,10 @@
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
 
+
+- `adjointGrad = TRUE`: the eta tangents of a state whose `x(0)` is an expression are set
+  again at a steady-state dose, as the state is.  With `ssReset = FALSE` they kept the value
+  of the preceding doses, and the gradient could be wrong without a message.
 - A censored observation (`CENS = 1` or `-1`) of an `lnorm()`, `boxCox()`, `yeoJohnson()`, logit or probit endpoint no
   longer adds the log-Jacobian of the DV transformation to the FOCEi-family, importance sampling and nonparametric
   objectives: it contributes a probability, which is the same on both scales.  With a fixed transformation only the
@@ -706,6 +718,10 @@
   models did not declare the split, so the steady-state record of one target wiped the other (predictions
   of 0 where `rxSolve()` gives 190), and doses pushed by `evid_()` were not split.  It needs an rxode2 that
   does not split a translated table with many doses at one time a second time.
+
+- `focei` family: when a subject cannot be solved (for example `maxsteps`), the objective takes the
+  `badSolveObjfAdj` constant for it, and when only its inner problem fails it is evaluated at eta = 0.
+  `$runInfo` now names those subjects; before, a penalized subject was silent unless every subject failed.
 - The warning that a mixed `linCmt()` + ODE model is solved as ODEs no longer says this is slower: in timed
   FOCEi and Laplace fits the ODE form was the faster one.  Estimates and objective are unchanged.
 
@@ -749,6 +765,9 @@
   already did their classic `EVID` form.  rxode2's pair rows ignore the lag in the steady-state
   period (nlmixr2/rxode2#2224), so with a constant `alag()` the Hessian was wrong by up to 28%.
   The fit keeps the other exact Hessian.
+- The exact outer Hessian of a fit with held etas, and `covMethod = "analytic"` (also with `nAGQ > 1` or
+  inter-occasion variability), are now those of the objective at those etas too; before, they were those of the
+  mode-based objective.  Such a covariance is reported as conditional on the etas (#2510).
 
 - The bounds of a `mix()` proportion (`p1 <- c(0, 0.5, 1)`) were applied to `mlogit(p1)`, which held `p1`
   inside [0.5, 0.731] without saying so; the fit ended "Boundary issue" with no covariance. With two

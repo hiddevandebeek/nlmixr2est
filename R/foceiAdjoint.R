@@ -36,7 +36,7 @@
 #' @return named logical: `ss2`, `lagSs`, `lagAddl`, `rateDurSs`, `etaRateDur`, `etaDoseSs`, `etaLagInf`,
 #'   `etaRateDurSs`, `etaRateDurSs2`, `ssInfusionThreads`, `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`,
 #'   `etaFRateDurTied`, `sweepLagSs` (the sweep Hessian's pair rows of a lagged steady-state dose),
-#'   `sweepJumpRule` (of every dosing record)
+#'   `sweepJumpRule` (its pair rows of every dosing record)
 #' @noRd
 .foceiAdjointDoseCaps <- function() {
   .k <- c(
@@ -612,7 +612,7 @@
   .x <- list(ui = ui, dir = dir, facts = .facts)
   # an ll() / est = "laplace" fit has its own table (foceiAdjointLaplace.R)
   .why <- if (.foceiLapAdjScope(ui)) {
-    .foceiLapAdjDecline(.x, if (sweep) .foceiLapSweepSkip else c("agqSweep", "censSweep"))
+    if (sweep) .foceiLapSweepDecline(.x) else .foceiLapAdjDecline(.x, "censSweep")
   } else {
     .foceiAdjointDeclines("control", .x)
   }

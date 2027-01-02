@@ -431,7 +431,12 @@
       # the default sweep leaves a requested analytic covariance alone
       !(identical(.control$covType, "analytic") && !.foceiSweepExplicit())
   ) {
-    .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
+    # the reason the set-up gave, which knows more than the plan (the model did not build, ...) and than the
+    # covariance step ("the fit has no sweep model")
+    .why <- rxode2::rxGetControl(.ret$ui, "declines", list())$outerHessianSweep
+    if (is.null(.why)) {
+      .why <- get0("covSweepWhy", envir = .ret, inherits = FALSE)
+    }
     # "no sweep model" is what a plan decline leaves: the plan names the reason
     if (is.null(.why) || identical(.why, "the fit has no sweep model")) {
       .why <- c(tryCatch(.foceiHessianSweepPlan(.ret$ui)$why, error = function(e) NULL), .why)[1L]

@@ -224,15 +224,9 @@
       .thPos <- tryCatch(as.integer(ui$iniDf$ntheta[match(st$dir$thStruct, ui$iniDf$name)]), error = function(.) {
         integer(0)
       })
-      # the sweep Hessian: the model's own (an ll() fit, or an adjointGrad fit's forward model of the minimal grid)
+      # the sweep Hessian: a model of its own (an ll() fit, or an adjointGrad fit), or the gradient's
       .sw <- tryCatch(
-        if (.isLL) {
-          .foceiLapSweepSetup(.fm)
-        } else if (!is.null(am[["adj"]])) {
-          .foceiAdjointSweepSetup(.fm, ui, .sgK)
-        } else {
-          .foceiHessianSweepSetup(am)
-        },
+        if (.isLL || !is.null(am[["adj"]])) .foceiSweepOwnSetup(.fm, ui, .sgK) else .foceiHessianSweepSetup(am),
         error = function(e) NULL
       )
       c(
@@ -624,6 +618,10 @@
   if (.llikClampLaplace(ui)) {
     return(NULL)
   } # only the AGQ kernel applies llikLow/llikHi
+  # one node away from the mode: the Laplace-type gradients differentiate at the mode, not at that node
+  if (.foceiOneNodeFixedGrid(ui)) {
+    return(NULL)
+  }
   # ll()/generalized likelihood (needOptimHess -> interaction=0, EXACT inner
   # Hessian): rx_pred_ is the log-density, so skip the Gaussian ErrFull and set up
   # the direct-log-density core (gradPooledCoreLL in C++).
@@ -1024,7 +1022,7 @@
       if (any(.dist %in% c("dnorm", "t", "cauchy"))) {
         .ie <- ui$iniDf
         if (any(!.ie$fix & .ie$err %in% c("boxCox", "yeoJohnson", "t"), na.rm = TRUE)) {
-          return(FALSE)
+          return(structure(FALSE, why = "an estimated boxCox/yeoJohnson lambda or t degrees of freedom is not covered"))
         }
       }
       # linCmt() anywhere (not only as the endpoint): no 2nd-order sensitivities, and
@@ -1083,8 +1081,19 @@
 # Does the outer optimizer ask for the analytic outer Hessian (theta-theta second-order rows)?
 # `auto`: whether "auto" (trust) reads the exact Hessian: only when the sweep serves the fit (else the BFGS update)
 .foceiOuterWantsHessian <- function(ui, auto = NULL) {
-  .opt <- rxode2::rxGetControl(ui, "outerOptTxt", "")
-  .cur <- rxode2::rxGetControl(ui, "outerTrustHessian", "auto")
+  .foceiControlWantsHessian(
+    rxode2::rxGetControl(ui, "outerOptTxt", ""),
+    rxode2::rxGetControl(ui, "outerTrustHessian", "auto"),
+    rxode2::rxGetControl(ui, "fast", FALSE),
+    # (read only for trust with "auto")
+    auto = .foceiSweepOn() && (if (is.null(auto)) .foceiHessianSweepServes(ui) else auto),
+    registered = .foceiOuterOptUserHessian(ui)
+  )
+}
+
+# The same from the control's own values (`outerOptTxt`, `outerTrustHessian`, `fast`)
+# `registered`: the optimizer was registered with hessian = TRUE
+.foceiControlWantsHessian <- function(.opt, .cur, fast, auto = .foceiSweepExplicit(), registered = FALSE) {
   # "auto" is BFGS (for trust unless the sweep serves the fit), "bfgs" and "fd" read no exact Hessian, the
   # hybrid reseeds from it; a custom optimizer (or one registered with hessian = TRUE) is handed
   # control$hessian whatever outerTrustHessian says
@@ -1092,15 +1101,11 @@
   if (is.null(.cur)) {
     .cur <- if (.opt == "nlminb") "analytic" else "auto"
   }
-  .auto <- .opt == "trust" &&
-    .cur == "auto" &&
-    .foceiSweepOn() &&
-    (if (is.null(auto)) .foceiHessianSweepServes(ui) else auto)
-  isTRUE(rxode2::rxGetControl(ui, "fast", FALSE)) &&
+  isTRUE(fast) &&
     (.opt == "custom" ||
-      .foceiOuterOptUserHessian(ui) ||
+      registered ||
       (.opt == "nlminb" && .cur == "analytic") ||
-      (.opt == "trust" && (.cur %in% c("analytic", "hybrid") || .auto)))
+      (.opt == "trust" && (.cur %in% c("analytic", "hybrid") || (.cur == "auto" && auto))))
 }
 
 # Is the fit trust with outerTrustHessian = "auto" (BFGS whenever the sweep does not serve it)?
@@ -1217,7 +1222,7 @@ rxUiGet.foceiOuter <- function(x, ...) {
   .am <- .foceiAnalyticAugModelDirs(.ui, .dir$dirs, third = .third, minimal = .min)
   # trust on a model the sweep does not cover: the full grid and main's exact Hessian, said once
   # ("auto" keeps the minimal model without the sweep: the optimizer falls back to the BFGS update)
-  .keep <- if (.foceiOuterAutoTrust(.ui)) {
+  .kept <- if (.foceiOuterAutoTrust(.ui)) {
     "the BFGS update"
   } else {
     "the exact Hessian from finite-differenced third-order sensitivities"
@@ -1250,7 +1255,7 @@ rxUiGet.foceiOuter <- function(x, ...) {
     }
   }
   if (.plan$ask && !is.null(.plan$why) && is.null(.dirLL)) {
-    .foceiHessianSweepSay(.ui, .plan$why, .keep)
+    .foceiHessianSweepSay(.ui, .plan$why, .kept)
   }
   if (!is.null(.am) && !is.null(.why)) {
     .am$adjWhy <- .why

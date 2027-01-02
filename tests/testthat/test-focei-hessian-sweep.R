@@ -1723,7 +1723,7 @@ test_that("a custom optimizer keeps the adjoint when the sweep is planned but it
   # the plan of a sweep that is on by default (nlmixr2/nlmixr2est#2207), with no sweep model behind it
   testthat::local_mocked_bindings(
     .foceiHessianSweepPlan = function(ui, ...) list(ask = TRUE, why = NULL),
-    .foceiAdjointSweepModel = function(ui, ...) NULL
+    rxUiGet.foceiOuterSweep = function(x, ...) NULL
   )
   probe <- function(par, fn, gr, lower = -Inf, upper = Inf, control = list(), ...) {
     fn(par)

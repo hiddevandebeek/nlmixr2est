@@ -1,7 +1,6 @@
 nmTest({
-  # an alag() that reads a state: fast = FALSE differences the etas, which needs an rxode2 that sorts a subject's
-  # records again after a lag moved them (.rxSortsAfterNaAlag); without it the fit keeps the jump sensitivities and
-  # warns.  fast = TRUE takes the exact sensitivities of such an alag() from an rxode2 that has them.
+  # an alag() that reads a state: the etas are differenced only with an rxode2 that sorts a subject's records again
+  # after a lag moved them (.rxSortsAfterNaAlag); without it the fit keeps the jump sensitivities and warns
   .sortsAgain <- function() exists(".rxSortsAfterNaAlag", envir = asNamespace("rxode2"), inherits = FALSE)
   .tm <- c(0.6, 1.3, 2.4, 4.3, 6.1, 7.9, 9.2, 10.7, 12.4, 15.1)
   .mod <- function() {
@@ -60,7 +59,7 @@ nmTest({
     ))
   }
 
-  test_that("focei with an alag() that reads a state matches the subject's own optimum, with and without fast", {
+  test_that("focei with an alag() that reads a state differences every eta and matches the subject's own optimum", {
     skip_if_not(.sortsAgain())
     d <- .data()
     dat <- d$dat
