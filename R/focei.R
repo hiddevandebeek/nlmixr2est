@@ -6062,7 +6062,8 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 48 (46, 47: other open pull requests): dropZeroSens defaults to TRUE for every route.
   ## Version 52 (49, 51: other open pull requests): the adjoint set-ups carry the blocks of their base states, and
   ## the AGQ adjoint set-up carries the plain node model (nodeAdj).
-  .cacheFormat <- 52L
+  ## Version 58 (53 to 57: other open pull requests): several open pull requests together.
+  .cacheFormat <- 58L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
