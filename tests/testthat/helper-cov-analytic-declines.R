@@ -33,7 +33,8 @@
   .foceiAnalyticAssembleRFR = "an assembler: every return() is checked by the return gate",
   .foceiAnalyticFallback = "the decline itself",
   .covSingularAt = "a diagnostic: NULL means no parameter to name, not a decline",
-  .muRefUseLocal = "NULL means the ui has no mu-reference frames, as from ui$muRefUse"
+  .muRefUseLocal = "NULL means the ui has no mu-reference frames, as from ui$muRefUse",
+  .scaleSensSetup = "a speed route: NULL means every sensitivity is integrated, and it says why itself"
 )
 
 # Entry points of the chain
