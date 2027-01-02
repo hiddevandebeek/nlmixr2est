@@ -790,10 +790,6 @@ struct focei_options {
   int nLapInfoPenal = 0;
   int adjRefusedSite = 0;      // the adjoint solve's decline site (a subject rxode2 refused at run time, ...)
   int adjRefusedSubjects = 0;  // the subjects it refused in that call
-  int nLapInfoSweep = 0;       // outer Hessians the Laplace sweep solved for (outerHessianSweep on an ll() fit)
-  int nHessSweep = 0;          // outer Hessians the FOCE/FOCEi sweep solved for (outerHessianSweep)
-  // the most subjects the objective penalized (constants, no part in the matrix) at one of them
-  int nLapInfoPenal = 0;
   int nLapHRecalc = 0;         // subjects whose inner Hessian the Laplace adjoint gradient had to compute itself
   int lapKink = 0;             // the Laplace adjoint met an observation at a zero prediction under a
                                // prediction-dependent variance
@@ -18111,7 +18107,7 @@ static bool foceiFdFullCompute(Environment e, bool covKnobs, bool needS, FdFullR
     f0 = foceiFdObjAt(c, x0.data());
   }
   bool ok = R_FINITE(f0);
-  if (ok && foceiFdFullTryExact(e, c, x0, needS, sweepTried, res)) return true;
+  if (ok && foceiFdFullTryExact(e, c, x0, needS, res)) return true;
   // A hint R0 seeds each step search with its diagonal (the objective's Hessian is 2 R0).
   // With covShortcut, the full R it predicts from the measured diagonal D and its own
   // correlations, D^1/2 rho0 D^1/2, is checked along fixed directions after the
@@ -25520,7 +25516,7 @@ static int lapFlatSolve(const FoceiGradPooledSetup &G, int cores, rx_solving_opt
     const int site = solve();
     if (site != 0) return site;
     LapFlat flat;
-    lapFlatObs(G, cores, op, nsub, Es, S, flat, nullptr, gradSlotOf(G), gradFnsOf(G));
+    lapFlatObs(G, G.neta, op, nsub, Es, &S, flat, gradSlotOf(G), gradFnsOf(G), cores);
     if (!lapFlatMoved(flat)) return 0;
     _lapFlat = flat;
   }
