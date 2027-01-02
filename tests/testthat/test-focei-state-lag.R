@@ -85,7 +85,7 @@ nmTest({
     expect_equal(unname(as.matrix(f0$eta[, -1])), unname(ref), tolerance = 1e-2)
     expect_equal(.fit(dat, fast = TRUE, sigdig = 10)$objective, f0$objective, tolerance = 1e-8)
     expect_equal(.fit(dat, fast = TRUE, adjointGrad = TRUE, sigdig = 10)$objective, f0$objective, tolerance = 1e-8)
-    # the conditional Hessians need analytic eta sensitivities, which such a model does not have
+    # the conditional Hessians need analytic eta sensitivities, which such a model has only with such an rxode2
     expect_equal(
       .fit(dat, fast = TRUE, innerHessian = "conditional", innerOpt = "trust")$objective,
       f0$objective,

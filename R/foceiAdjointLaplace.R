@@ -66,14 +66,29 @@ NULL
         }
         .foceiLapAdjCensWhy(x$ui)
       }
+    },
+    # the sweep Hessian (in place of `censoring`): the censored normal or t density of the transformed (f, r), as the
+    # forward gradient's kernel scores it; a row of an endpoint with no censored form stays uncensored
+    censSweep = function(x) {
+      if (isTRUE(x$facts$cens) && !.foceiLapCensOk(x$ui)) {
+        "censored observations (CENS / LIMIT) need a Gaussian or t endpoint (one df)"
+      }
     }
   ),
   text = list(
     delay = function(x) if (length(x$pastLines)) "delay() is not covered",
     doseMod = function(x) {
-      # a dosing modifier that reads an eta moves the second-order state at the dose: not formed
-      if (any(grepl("(^|[^A-Za-z0-9_.])ETA(\\[|_)[0-9]+", x$dose))) {
-        "an eta in a bioavailability, lag, rate or duration is not covered"
+      # an eta in a dosing modifier moves the second-order state at the dose: rxode2 forms that jump for a modeled
+      # duration or rate (.foceiAdjointDoseJumps(), which declines what the installed rxode2 does not form)
+      .eta <- function(.fn) {
+        any(grepl("(^|[^A-Za-z0-9_.])ETA(\\[|_)[0-9]+", x$dose[grepl(paste0("^\\s*(", .fn, ")\\("), x$dose)]))
+      }
+      if (.eta("f|alag|lag")) {
+        return("an eta in a bioavailability or lag is not covered")
+      }
+      # (the window copies of the second-order jump are not built for steady-state records)
+      if (.eta("rate|dur") && (isTRUE(x$facts$anySs) || isTRUE(x$facts$ss))) {
+        "an eta in a modeled rate or duration with steady-state doses is not covered"
       }
     },
     pkTime = function(x) {
@@ -99,6 +114,11 @@ NULL
   }
   NULL
 }
+
+#' The checks of the Laplace decline table the sweep Hessian's model leaves out: it is evaluated at the objective's
+#' modes (polished or not), serves trust's analytic Hessian itself, and covers censoring by `censSweep`
+#' @noRd
+.foceiLapSweepSkip <- c("trustHessian", "etaPolish", "censoring")
 
 #' First reason of one stage of the Laplace decline table
 #' @param stage `"control"` or `"text"`
@@ -133,7 +153,8 @@ NULL
 
 #' The first control reason the Laplace sweep Hessian declines, or `NULL`
 #'
-#' The adjoint gradient's table without the rows about that gradient alone; the solver rule is the sweep's own
+#' The adjoint gradient's table without the rows about that gradient alone (censoring is covered by `censSweep`); the
+#' solver rule is the sweep's own
 #' (`.foceiHessianSweepSolverWhy()`): the sweep solves its model itself, the adjoint reverses the fit's solve.  The
 #' matrix is evaluated at the objective's modes, polished or not.
 #' @param x list(ui, dir, facts)
@@ -144,7 +165,7 @@ NULL
   if (is.null(.why) && as.integer(rxode2::rxGetControl(x$ui, "nAGQ", 1L)) > 1L) {
     .why <- "adaptive quadrature (nAGQ > 1) is not covered"
   }
-  if (is.null(.why)) .foceiLapAdjDecline(x, skip = c("trustHessian", "etaPolish", "solver")) else .why
+  if (is.null(.why)) .foceiLapAdjDecline(x, skip = c(.foceiLapSweepSkip, "solver")) else .why
 }
 
 
@@ -267,7 +288,10 @@ NULL
   if (is.null(.pastLines)) {
     .pastLines <- character(0)
   }
-  .why <- .foceiLapAdjDeclines("text", list(lines = character(0), dose = .dose, pastLines = .pastLines))
+  .why <- .foceiLapAdjDeclines(
+    "text",
+    list(lines = character(0), dose = .dose, pastLines = .pastLines, facts = split$facts)
+  )
   if (!is.null(.why)) {
     return(.foceiAnalyticNote(.why))
   }
@@ -367,6 +391,14 @@ NULL
     }
     .e
   }
+  # the sweep differentiates its expressions (tangents), so it keeps the full second derivatives
+  .conK <- function(.ex) {
+    if (sweep) {
+      .con(.ex, function(.p, .r) .g2n(.ex, .p, .r))
+    } else {
+      .conG(.ex)
+    }
+  }
   .pred <- symengine::S(get("rx_pred_", envir = .s, inherits = FALSE))
   # initial conditions: x(0) and its first and second sensitivities
   .icDone <- trimws(sub("\\(0\\)=.*$", "", grep("\\(0\\)=", unlist(strsplit(.s1, "\n")), value = TRUE)))
@@ -410,9 +442,10 @@ NULL
   .outs <- c(
     rx_predf_ = .toRx(.pred),
     setNames(vapply(.eta, function(.p) .toRx(.g1(.pred, .p)), ""), paste0("rx_f1_", .eta)),
-    rx_lkap_ = .toRx(.conG(.pred))
+    rx_lkap_ = .toRx(.conK(.pred))
   )
   .cSe <- NULL
+  .cAux <- NULL
   if (isTRUE(split$facts$cens)) {
     # censored observations: the transformed prediction, the variance, their eta derivatives and their
     # W-contractions (the censored density's arguments) are outputs too, then the row's transform, which the
@@ -428,6 +461,7 @@ NULL
     if (!is.null(.nu) && any(.rxFoceiCarryFreeSyms(symengine::S(.nu)) %in% c(.eta, split$adjTheta))) {
       return(.foceiAnalyticNote("censored observations of a t endpoint with an estimated nu are not covered"))
     }
+    # the transform and df columns are plain outputs: the sweep's tangent layout (.cSe) does not carry them
     .tbs <- vapply(
       c("rx_yj_", "rx_lambda_", "rx_low_", "rx_hi_", "rx_nu_"),
       function(.v) {
@@ -440,22 +474,23 @@ NULL
       list(rx_cf_ = .pf, rx_cr_ = .rr),
       setNames(lapply(.eta, function(.p) .g1(.pf, .p)), paste0("rx_cf1_", .eta)),
       setNames(lapply(.eta, function(.p) .g1(.rr, .p)), paste0("rx_cr1_", .eta)),
-      list(
-        rx_ckf_ = .conG(.pf),
-        rx_ckr_ = .conG(.rr)
-      )
+      list(rx_ckf_ = .conG(.pf), rx_ckr_ = .conG(.rr))
     )
-    .outs <- c(
-      .outs,
-      vapply(.cSe, .toRx, ""),
-      setNames(.tbs, c("rx_cyj_", "rx_clam_", "rx_clo_", "rx_chi_", "rx_cnu_"))
-    )
+    .outs <- c(.outs, vapply(.cSe, .toRx, ""))
+    # the adjoint's transform and df columns are plain outputs; the sweep carries them as `.cAux`
+    if (!sweep) {
+      .outs <- c(.outs, setNames(.tbs, c("rx_cyj_", "rx_clam_", "rx_clo_", "rx_chi_", "rx_cnu_")))
+    }
+    # the sweep of a transformed or t endpoint: each row's transform and df (values, not moving with a direction)
+    if (sweep && .foceiLapCensAux(ui)) {
+      .ex <- .foceiLapCensAuxExprs(ui, .s, c(.st, .eta, split$adjTheta, .foceiLapEstThetas(ui)))
+      if (is.null(.ex)) {
+        return(.foceiAnalyticNote("a censored endpoint's transform or t df that moves with a parameter is not covered"))
+      }
+      .cAux <- vapply(.ex, .toRx, "")
+    }
   }
   if (sweep) {
-    # (the censored density's fourth partials exist for the normal one)
-    if (length(.cSe) && any(ui$predDfFocei$distribution %in% c("t", "cauchy"))) {
-      return(.foceiAnalyticNote("censored observations of a t or cauchy endpoint are not covered"))
-    }
     return(.foceiLapSweepModel(
       ui,
       .s,
@@ -468,6 +503,7 @@ NULL
       .sgSe,
       .icSe,
       .cSe,
+      .cAux,
       doseDir = .doseDir
     ))
   }
@@ -498,7 +534,7 @@ NULL
       split,
       outs = names(.outs),
       mtime = as.character(.s$..mtime),
-      contracted = .sg(.st)
+      lap = list(weight = function(.k, .l) sprintf("rx_lw_%d_%d_", match(.k, .eta), match(.l, .eta)))
     )
   }
   if (is.character(.adj)) {
@@ -604,6 +640,10 @@ NULL
 #' @param outs named outputs (L, a_k, kappa)
 #' @param wNames the weight parameters
 #' @param sgSe,icSe sigma's equations and initial values by state (symengine)
+#' @param cSe the censored density's arguments (symengine), or `NULL`
+#' @param cAux the rows' endpoint code, transform and t df (`.foceiLapCensAuxExprs()`, as rxode2 text), or `NULL`
+#'   when every endpoint is an untransformed Gaussian
+#' @param doseDir a modeled dose quantity reads an estimated direction
 #' @return the model list, or `NULL` with the reason in `.foceiAnalyticWhy$detail`
 #' @noRd
 .foceiLapSweepModel <- function(
@@ -618,6 +658,7 @@ NULL
   sgSe,
   icSe,
   cSe = NULL,
+  cAux = NULL,
   doseDir = FALSE
 ) {
   .st <- rxode2::rxStateOde(s)
@@ -704,6 +745,9 @@ NULL
       seq_along(.ctN)
     ]
   )
+  if (length(cAux)) {
+    .csL <- c(.csL, paste0(names(cAux), "=", cAux))
+  }
   # this model sizes the solve pool when it has the most states: the pool's output row must hold the widest model's
   .pad <- max(0L, nlmixr2global$foceiPoolNlhs - length(outs) - length(.csL))
   .csL <- c(.csL, sprintf("rx_pad_%d_=0", seq_len(.pad)))
@@ -722,6 +766,9 @@ NULL
     }
   }
   .body <- .foceiUnbracket(paste(c(.lines, .tail), collapse = "\n"))
+  # `pi` is the constant here too (as in the adjoint model below): rxode2 reads a bare `pi` as a parameter, which the
+  # models the solve pool is ordered by do not have when their shared text already writes M_PI (a censored cauchy fit)
+  .body <- .nlmixr2estModelPi(.body)
   .hs <- tryCatch(
     .foceiHessianSweepBody(
       .body,
@@ -765,7 +812,12 @@ NULL
     return(.foceiAnalyticNote("the weight parameters of the contracted model are not its last parameters"))
   }
   .at <- function(.n) .mv$lhs[match(.n[1L], .mv$lhs) - 1L + seq_along(.n)]
-  if (length(cSe) && !(identical(.at(names(cSe)), names(cSe)) && identical(.at(.ctN), .ctN))) {
+  if (
+    length(cSe) &&
+      !(identical(.at(names(cSe)), names(cSe)) &&
+        identical(.at(.ctN), .ctN) &&
+        (!length(cAux) || identical(.at(names(cAux)), names(cAux))))
+  ) {
     return(.foceiAnalyticNote("the censoring outputs of the sweep model are not in order"))
   }
   # rxode2's event jumps address x and sigma as the base states (their order is checked with the companion)
@@ -791,6 +843,7 @@ NULL
       lsKap = match("rx_lkap_", .mv$lhs) - 1L,
       lsCens = if (length(cSe)) match("rx_cf_", .mv$lhs) - 1L else -1L,
       lsCt = if (length(cSe)) match(.ctN[1L], .mv$lhs) - 1L else -1L,
+      lsAux = if (length(cAux)) match(names(cAux)[1L], .mv$lhs) - 1L else -1L,
       lsType = split$type,
       lsSrc = split$src,
       lsScale = ifelse(split$type == 2L, match(sprintf("rx_cs_%d_", seq_along(split$type)), .mv$lhs), 0L) - 1L
@@ -882,4 +935,14 @@ attr(rxUiGet.foceiOuterSweep, "rstudio") <- emptyenv()
     return(NULL)
   }
   c(.hs, list(hsCols = .vaeOuterCols(.am)), if (is.null(.am$lap)) list(hsSigCol = as.integer(.sig)) else .am$lap)
+}
+
+#' The symbols of the estimated thetas (`THETA_<n>_`): a censored endpoint's transform or df that reads one moves
+#' @param ui model UI
+#' @return character
+#' @noRd
+.foceiLapEstThetas <- function(ui) {
+  .ie <- ui$iniDf
+  .n <- .ie$ntheta[!is.na(.ie$ntheta) & !.ie$fix]
+  sprintf("THETA_%d_", .n)
 }

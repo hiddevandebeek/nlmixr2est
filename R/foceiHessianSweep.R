@@ -310,9 +310,9 @@
 #' @return logical(1)
 #' @noRd
 .foceiHessianSweepServes <- function(ui) {
-  # an ll() endpoint's outer model carries the third-order eta block and no companion (rxUiGet.foceiOuter)
+  # an ll() endpoint's sweep has a model of its own (rxUiGet.foceiOuterSweep)
   .c <- .analyticGradCaller(ui)
-  .p <- .foceiHessianSweepPlan(ui, .c, if (isTRUE(.foceiLLGradInScope(ui, .c))) TRUE)
+  .p <- .foceiHessianSweepPlan(ui, .c, if (isTRUE(.foceiLLGradInScope(ui, .c))) .foceiOuterDirsLL(ui))
   .p$ask && is.null(.p$why)
 }
 
@@ -945,8 +945,7 @@
 #' @return rxode2 model, or NULL
 #' @noRd
 .foceiHessianSweepCompanionOf <- function(am) {
-  # ([[ ]]: `$` would match a longer name, adjWhy or hsWhy, when there is no `adj` or `hs`)
-  .text <- if (!is.null(am[["hs"]])) am[["hs"]]$text else am[["adj"]]$jacComp$text
+  .text <- if (!is.null(am$hs)) am$hs$text else am[["adj"]]$jacComp$text
   if (is.null(.text)) {
     return(NULL)
   }

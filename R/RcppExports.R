@@ -56,7 +56,7 @@ foceiRAllFR_ <- function(a, A, Ath, aR, AR, AthR, dvSens, dvSens2, censv, limv, 
     .Call(`_nlmixr2est_foceiRAllFR_`, a, A, Ath, aR, AR, AthR, dvSens, dvSens2, censv, limv, fv, yv, Rv, ehat, obsOffset, Oi, dOi, d2Oi, d2LD, neta, ndir, ndirP, nom, dirP, ncores)
 }
 
-#' The partials of -logLik of an M2 or M3 row up to order 4 (for testing)
+#' The partials of -logLik of an M2 or M3 row up to order 4, the fourth of an M4 row (for testing)
 #'
 #' @param cens,dv,lim the row's CENS, DV and LIMIT (NA for M3)
 #' @param f,r prediction and variance
@@ -132,6 +132,10 @@ likInner <- function(eta, id = 1L) {
 
 foceiLapCensPartials <- function(cens, dv, lim, f, r, yj, lambda, low, hi, nu) {
     .Call(`_nlmixr2est_foceiLapCensPartials`, cens, dv, lim, f, r, yj, lambda, low, hi, nu)
+}
+
+foceiLapCensPartials4 <- function(cens, dv, lim, f, r, yj, lambda, low, hi, nu) {
+    .Call(`_nlmixr2est_foceiLapCensPartials4`, cens, dv, lim, f, r, yj, lambda, low, hi, nu)
 }
 
 foceiLapChain <- function(M, lap, iiF, jjF, nd, i3, j3, k3) {

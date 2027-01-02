@@ -6092,9 +6092,12 @@ rxUiGet.foceiModelDigest <- function(x, ...) {
   ## Version 45 (44: another open pull request): extended mu-referencing expands inside exponents, so more
   ## thetas reuse an eta's sensitivity states.
   ## Version 48 (46, 47: other open pull requests): dropZeroSens defaults to TRUE for every route.
-  ## Version 53 (46-51: other open pull requests; 52: the sweep Hessian's model and companions): the adjoint models
-  ## leave the doses of their tangent states to rxode2's event jumps.
-  .cacheFormat <- 53L
+  ## Version 52 (49, 51: other open pull requests): the adjoint set-ups carry the blocks of their base states, and
+  ## the AGQ adjoint set-up carries the plain node model (nodeAdj).
+  ## Version 58 (53 to 57: other open pull requests): several open pull requests together.
+  ## Version 59: and the sweep Hessian of #2201 on them.
+  ## Version 60: FOCE / FOCEi leave the doses of the tangent states to rxode2's event jumps.
+  .cacheFormat <- 60L
   ## The augmented outer model's sensitivity direction map (which theta reuses an eta's
   ## direction) is decided by code, not by the model text, so it keys the bundle too: a
   ## bundle compiled for another map would serve wrong gradient columns.
@@ -7655,9 +7658,10 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
 #' What `etTrans()` gets for a fit: the data with its columns as the translation reads them, and the model
 #' @param ui rxode2 ui
 #' @param data fit data (a data frame)
+#' @param env fit environment (`NULL` before the models are built)
 #' @return list of `data` and `mod` (model variables)
 #' @noRd
-.foceiTransInput <- function(ui, data) {
+.foceiTransInput <- function(ui, data, env = NULL) {
   colnames(data) <- .nmUpcaseNonCov(names(data), ui$covariates)
   if (is.null(data$ID)) {
     data$ID <- 1L
@@ -7678,7 +7682,10 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   ## The compiled models declare it too (.nlmixr2estSplitBolus()) for the solve;
   ## rxode2 does not split a translated table a second time.
   .norm <- if (.foceiDataUsesMvL(ui)) ui$mvL$model["normModel"] else ui$mv0$model["normModel"]
-  list(data = data, mod = rxode2::rxModelVars(paste0(.norm, "\n", .foceiToCmtLinesAndDvid(ui))))
+  list(
+    data = data,
+    mod = rxode2::rxModelVars(.foceiAdjointDoseSplit(.norm, .foceiToCmtLinesAndDvid(ui), env))
+  )
 }
 
 
@@ -7729,7 +7736,7 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
   }
   data <- env$origData
   .covNames <- ui$covariates
-  .in <- .foceiTransInput(ui, data)
+  .in <- .foceiTransInput(ui, data, env)
   data <- .in$data
   .mod <- .in$mod
   .strCmpP <- .mod$strCmpParams
@@ -8613,8 +8620,8 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
     # variance of a censored row (.foceiLapCensOk: Gaussian or t/Cauchy endpoints,
     # #1902/#1911), and adjointGrad seeds the censored density itself.
     # `.foceiLLGradInScope()` only sees the model, so the data is checked here.
-    # (adjointGrad keeps `fast` where the Laplace adjoint seeds the censored density itself; the core takes the
-    # finite-difference inner Hessian for such data either way)
+    # (adjointGrad keeps `fast` where the Laplace adjoint seeds the censored density
+    # itself; the core takes the finite-difference inner Hessian for such data either way)
     .censAdj <- isTRUE(.control$adjointGrad) && is.null(.foceiLapAdjCensWhy(.ui))
     if (
       isTRUE(.control$fast) &&
@@ -8630,6 +8637,13 @@ attr(rxUiGet.foceiOptEnv, "rstudio") <- emptyenv()
         .foceiLinCmtWarnOldLincmt(.ui)
       }
       .control <- .foceiDowngradeFast(.control)
+      if (isTRUE(getOption("nlmixr2est.outerHessianSweep", FALSE)) && .nlmixrDataHasCens(env$data)) {
+        # (the sweep lives in the analytic kernel, which this censored ll() fit does not keep)
+        .minfo(paste0(
+          "outer Hessian sweep: censored observations (CENS / LIMIT) of this endpoint are not covered; ",
+          "keeping the quasi-Newton approximation"
+        ))
+      }
     }
   }
   # Mixture models are out of the fast path until the outer gradient has a proper

@@ -306,11 +306,11 @@ nmTest({
   })
 
   test_that("a lag time without a random effect is covered", {
-    # rxode2 before #2708 prunes the first-order rows of a theta that only moves the dose (here tlag): its
+    # rxode2 before PR 2671 prunes the first-order rows of a theta that only moves the dose (here tlag): its
     # forward gradient entry is wrong in rxode2, so the adjoint gradient cannot be compared with it
     skip_if_not(
-      exists(".rxSensHasEvents", envir = asNamespace("rxode2"), inherits = FALSE),
-      "the installed rxode2 prunes the first-order rows of a theta that only moves a dose (rxode2 before #2708)"
+      any(grepl(".rxSensEventParams(", deparse(rxode2::.rxSens), fixed = TRUE)),
+      "the installed rxode2 prunes the first-order rows of a theta that only moves a dose (rxode2 PR 2671)"
     )
     .skipAdj()
     .lagMod <- function() {
@@ -542,7 +542,7 @@ nmTest({
     .r <- .fitMsg(.lag, nlmixr2data::theo_sd, .ctl(TRUE))
     .m <- grep("adjointGrad:", .r$msg, value = TRUE, fixed = TRUE)
     expect_length(.m, 1L)
-    expect_match(.m, "an eta in a bioavailability, lag, rate or duration is not covered", fixed = TRUE)
+    expect_match(.m, "an eta in a bioavailability or lag is not covered", fixed = TRUE)
     expect_match(.m, "fitting as with adjointGrad = FALSE", fixed = TRUE)
     expect_equal(as.integer(.r$fit$env$nAdjSeeded), 0L)
     # (adaptive quadrature is covered from est = "agq": test-agq-adjoint.R)

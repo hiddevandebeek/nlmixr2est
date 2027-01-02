@@ -1587,8 +1587,9 @@
 #'   A fit the route does not cover (another solver, a `rate()` or `dur()` that
 #'   reads time, the dose history or a time-varying covariate,
 #'   `linCmt()`, `delay()`, an `mtime()` or time switch that moves with a
-#'   parameter, an analytic outer Hessian, an estimated boxCox/yeoJohnson
-#'   lambda with `LIMIT` (M2/M4) data, ...) says so
+#'   parameter, a lag, rate or duration reading time, an analytic outer Hessian, an
+#'   estimated boxCox/yeoJohnson lambda with `LIMIT` (M2/M4) data, an `etaPolish`
+#'   other than `"none"`, ...) says so
 #'   once and keeps the forward gradient.  A fixed `mtime()` (from constants or
 #'   subject-constant covariates) is covered; one that moves would need the
 #'   time-jump term of the switch in the backward sweep, which rxode2's adjoint
@@ -1613,9 +1614,11 @@
 #'   and the per-subject finite difference above are the same there.  Censored
 #'   observations of a Gaussian, `t` or `cauchy` endpoint (transformed or not) are
 #'   covered, and those of other `ll()` endpoints keep their own density, as in the
-#'   objective.  Censored `t` endpoints with an estimated `nu`, an eta in a modeled bioavailability, lag, rate
-#'   or duration, steady-state doses the engine does not cross and `linCmt()`
-#'   keep the forward gradient there.
+#'   objective.  Censored `t` endpoints with an estimated `nu`, an eta in a
+#'   modeled bioavailability or lag, steady-state doses the engine does not
+#'   cross and `linCmt()` keep the forward gradient there.  An eta in a modeled
+#'   duration is covered without steady-state doses, and a modeled rate is
+#'   covered when rxode2 forms its second-order jump.
 #'   With `nAGQ > 1` (adaptive quadrature) the node trajectories each get one backward sweep (on a states-only
 #'   adjoint model for Gaussian endpoints), the dependence of the node placement on the inner Hessian one
 #'   more seed set at the mode, solved once after the nodes; `agqCenter`, `llikLow` / `llikHi` and `cholSEOpt` are
