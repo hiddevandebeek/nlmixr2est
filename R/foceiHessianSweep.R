@@ -944,8 +944,7 @@
 #' @return rxode2 model, or NULL
 #' @noRd
 .foceiHessianSweepCompanionOf <- function(am) {
-  # ([[ ]]: `$` would match a longer name, adjWhy or hsWhy, when there is no `adj` or `hs`)
-  .text <- if (!is.null(am[["hs"]])) am[["hs"]]$text else am[["adj"]]$jacComp$text
+  .text <- if (!is.null(am$hs)) am$hs$text else am[["adj"]]$jacComp$text
   if (is.null(.text)) {
     return(NULL)
   }

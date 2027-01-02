@@ -10151,6 +10151,9 @@ struct OuterCols {
 // Laplace adjoint outputs of a censored fit: f, r, their q eta derivatives, kappa_f, kappa_r, the row's transform
 // (yj, lambda, low, hi) and the t degrees of freedom nu
 static inline int lapCensCols(int neta) { return 9 + 2 * neta; }
+// the censored block of the Laplace sweep model's outputs: cf, cr, cf1, cr1, ckf, ckr (the row's transform and t df
+// are plain columns of the model, lsAux, not outputs of the sweep)
+static inline int lsCensCols(int neta) { return 2 * neta + 4; }
 struct FoceiGradPooledSetup : OuterCols {
   bool ok = false;
   int neta = 0, nth = 0, nsg = 0, nom = 0, nLam = 0, censOpt = 0;
@@ -10491,9 +10494,11 @@ static void lapChainFill(const double *lhs, const OuterCols &C, int ko, arma::cu
 // log-density (likInner0's focei_tCensLl).  False leaves the row uncensored, as likInner0 scores it:
 // a distribution without a censored form, a t endpoint without its df, a prediction outside the
 // transform's domain.
-// aux = (endpoint code, lambda, low, high, t df); order 3 (cg[0..8]) or 4 (cg[0..13])
+// aux = (endpoint code, lambda, low, high, t df); order 3 (cg[0..8]) or 4 (cg[0..13]).  fOnScale: f is already on the
+// transformed scale (the Laplace sweep model writes rxTBS() itself, as the adjoint model does): only DV and LIMIT are
+// transformed here and the partials are in that f
 static bool censAuxPartials(const double *aux, double cens, double dv, double lim, double f, double r,
-                            int order, double *cg) {
+                            int order, double *cg, bool fOnScale = false) {
   const int yj = (int)aux[0];
   const double lam = aux[1], lo = aux[2], hi = aux[3];
   int yj0 = yj, dist = 0, trans = 0;
@@ -10506,7 +10511,7 @@ static bool censAuxPartials(const double *aux, double cens, double dv, double li
     return false;
   }
   double tb[5];
-  if (!censTbs4(f, lam, trans, lo, hi, tb) || !R_FINITE(tb[0])) return false;
+  if (!censTbs4(f, lam, fOnScale ? 2 : trans, lo, hi, tb) || !R_FINITE(tb[0])) return false;
   const double dvT = _powerD(dv, lam, yj, lo, hi);
   const double limT = R_FINITE(lim) ? _powerD(lim, lam, yj, lo, hi) : lim;
   return order == 4 ? censTaylorPartials4(cens, dvT, limT, tb, r, nu, cg) :
@@ -10665,7 +10670,7 @@ static void loadGradPooledSetupOwn(List st, FoceiGradPooledSetup &G) {
   G.lsType = _ivFrom(st["lsType"]); G.lsSrc = _ivFrom(st["lsSrc"]); G.lsScale = _ivFrom(st["lsScale"]);
   if (st.containsElementNamed("lsAux")) G.lsAux = as<int>(st["lsAux"]);
   G.hsOwn = G.lsKap >= 0 && (int)G.lsType.size() == G.nth &&
-    G.hsDim[2] == G.neta + 2 + (G.lsCens >= 0 && G.lsCt >= 0 ? lapCensCols(G.neta) : 0);
+    G.hsDim[2] == G.neta + 2 + (G.lsCens >= 0 && G.lsCt >= 0 ? lsCensCols(G.neta) : 0);
 }
 // Shape.  Absent fields keep the struct's FOCEI defaults, so an older setup list still
 // loads as the FOCEI shape it described.
@@ -37275,7 +37280,7 @@ struct LapInfoWork {
 // second derivative, gt' Psi_gg gt with gt the outputs' tangents (ng x nDir).  Hi empty: no kappa set.
 static void lsCensObs(int ne, const double *g, const arma::mat &gt, const double *D, const arma::mat &Hi,
                       double *seed, size_t stride, arma::cube &C) {
-  const int ng = 2 * ne + 4, kf = 2 + 2 * ne;
+  const int ng = lsCensCols(ne), kf = 2 + 2 * ne;
   // Dk[n]: the partial of order k taken n times in r.  a(l, 0) = f_l, a(l, 1) = r_l, at output at(0, l), at(1, l)
   const double *D1 = D, *D2 = D + 2, *D3 = D + 5, *D4 = D + 9;
   const arma::mat a(const_cast<double *>(g) + 2, ne, 2, false, true);
@@ -37376,7 +37381,7 @@ static bool lsNextObsCens(rx_solving_options_ind *ind, int &q, int &kk, int &cen
 static bool lsCensPartials(const FoceiGradPooledSetup &G, const double *aux, double cens, double dv, double lim,
                            double f, double r, double *D) {
   if (!(R_FINITE(r) && r > 0.0)) return false;   // a non-positive variance is scored uncensored, as likInner0 does
-  if (G.lsAux >= 0) return censAuxPartials(aux, cens, dv, lim, f, r, 4, D);
+  if (G.lsAux >= 0) return censAuxPartials(aux, cens, dv, lim, f, r, 4, D, true);
   censNormalPartials(cens, dv, lim, f, r, 3, D);
   censNormalPartials4(cens, dv, lim, f, r, D + 9);
   return true;
@@ -37417,7 +37422,7 @@ static int lsCb0Seed(int cSub, int nobs, double *outSeed, int *pairSet, LapInfoW
   X.ok[(size_t)cSub] = 0; X.pre[(size_t)cSub] = 0;
   if (lapPenalized(cSub)) return -1;
   arma::vec kap(nobs, arma::fill::zeros);
-  const int ng = G.lsCens >= 0 ? 2 * ne + 4 : 0;
+  const int ng = G.lsCens >= 0 ? lsCensCols(ne) : 0;
   // per observation: g, then its tangents, then the endpoint code of a transformed or t fit
   arma::mat cz(ng * (1 + nDir) + lsAuxRows(G, ng), nobs, arma::fill::zeros);
   arma::cube &T = X.T[(size_t)cSub];
