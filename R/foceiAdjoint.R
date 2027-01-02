@@ -30,12 +30,13 @@
 #' below keep those fits on the forward gradient.  An rxode2 that fixes one of them reports it as `TRUE` in
 #' `rxode2::.rxAdjointDoseFixes()` (a named logical with any of `ss2`, `lagSs`, `lagAddl`, `rateDurSs`,
 #' `etaRateDur`, `etaDoseSs`, `etaLagInf`, `etaRateDurSs`, `etaRateDurSs2`, `ssInfusionThreads`,
-#' `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`, `etaFRateDurTied`, `sweepJumpRule`), and that row
-#' stops declining without any change here.
+#' `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`, `etaFRateDurTied`, `sweepLagSs`, `sweepJumpRule`), and
+#' that row stops declining without any change here.
 #' `options(nlmixr2est.adjointDoseCaps)` (a named logical) overrides it, for tests.
 #' @return named logical: `ss2`, `lagSs`, `lagAddl`, `rateDurSs`, `etaRateDur`, `etaDoseSs`, `etaLagInf`,
 #'   `etaRateDurSs`, `etaRateDurSs2`, `ssInfusionThreads`, `etaFixedRateF`, `etaFRateDur`, `etaLagInfRetrans`,
-#'   `etaFRateDurTied`, `sweepJumpRule`
+#'   `etaFRateDurTied`, `sweepLagSs` (the sweep Hessian's pair rows of a lagged steady-state dose),
+#'   `sweepJumpRule` (of every dosing record)
 #' @noRd
 .foceiAdjointDoseCaps <- function() {
   .k <- c(
@@ -53,6 +54,7 @@
     "etaFRateDur",
     "etaLagInfRetrans",
     "etaFRateDurTied",
+    "sweepLagSs",
     "sweepJumpRule"
   )
   .r <- stats::setNames(rep(FALSE, length(.k)), .k)
@@ -1147,6 +1149,8 @@
     identical(rxode2::rxGetControl(ui, "outerOptTxt", ""), "trust") &&
     # the Laplace adjoint has no sweep Hessian
     !.foceiLapAdjScope(ui) &&
+    # by default the sweep serves the covariance only: the search then has the adjoint's gradient and the BFGS update
+    .foceiSweepExplicit() &&
     .p$ask &&
     is.null(.p$why)
 }
