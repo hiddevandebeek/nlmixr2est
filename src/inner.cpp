@@ -28102,6 +28102,15 @@ static void adjKeepCount(const AdjMode &mode) {
   if (mode.kind != adjEta) return;
   for (size_t i = 0; i < _akl.nSolve.size(); ++i) _akl.nReplay += nmAdjKeepCtl(7, (int)i, NULL);
 }
+// the ladder without a tightened tolerance: the outer model's solves that died are counted as failed subjects
+static void adjChkDiedOnly(int slot, const FoceiGradPooledSetup &G, const std::vector<double> &thVals,
+                           const arma::mat &ebes, int cores, rx_solving_options *op, int nsub, int neta,
+                           std::vector<VaeOuterE> &Es, std::vector<AdjSub> &S, std::vector<char> &pre,
+                           std::vector<int> &ok, const arma::mat *priv) {
+  if (slot != odeSlotOuter) return;
+  std::vector<double> noTight((size_t)nsub, 1.0);
+  adjChkLadder(G, thVals, ebes, cores, op, nsub, neta, Es, S, pre, ok, 1.0, noTight, priv);
+}
 // A refused subject is left flagged (Es.ok false): the caller serves it like a subject whose solve failed.
 static void adjFlagRefused(const std::vector<int> &ok, std::vector<VaeOuterE> &Es) {
   int refused = 0;
@@ -28152,10 +28161,7 @@ static int adjSolve(const FoceiGradPooledSetup &G, const std::vector<double> &th
     // also without the check (the one-step solvers, an rxode2 without it): a subject whose solve died is a failed
     // subject, counted, named and announced like one that failed the check, never silently an ordinary
     // finite-difference gradient (a node model's is solved again on the outer adjoint model instead: chkStat)
-    if (slot == odeSlotOuter) {
-      std::vector<double> noTight((size_t)nsub, 1.0);
-      adjChkLadder(G, thVals, ebes, cores, op, nsub, neta, Es, S, pre, ok, 1.0, noTight, priv);
-    }
+    adjChkDiedOnly(slot, G, thVals, ebes, cores, op, nsub, neta, Es, S, pre, ok, priv);
   }
   if (chkStat != nullptr) adjNodeChkStat(nsub, chkOn, ok, *chkStat);
   adjFlagRefused(ok, Es);
