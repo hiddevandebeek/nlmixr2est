@@ -590,7 +590,7 @@
       }
       if (isTRUE(x$facts$jump)) {
         if (.moves(grep("^\\s*(rate|dur)\\(", x$dose, value = TRUE))) {
-          return("a modeled rate or duration reading time or a time-varying covariate is not covered")
+          return("a rate or duration reading time or a time-varying covariate is not covered")
         }
         return(NULL)
       }
@@ -643,10 +643,15 @@
   NULL
 }
 
-#' The rows of the `text` stage about doses: the Laplace adjoint's (dosed copies, `facts$copies`) and FOCE / FOCEi's
-#' (event jumps)
+#' The rows of the `text` stage each route leaves out: the Laplace adjoint (dosed copies, `facts$copies`) keeps the rows
+#' about its copies; FOCE / FOCEi with event jumps (`facts$jump`) serve a bioavailability or lag that reads time
+#' (`timeDose` is not theirs), and with an older rxode2 they are left with `dose` and `timeDose`
 #' @noRd
-.foceiAdjointDoseRows <- list(copies = c("etaDose", "lagSs", "lagAddl", "rateDur"), jump = "dose")
+.foceiAdjointSkipRows <- list(
+  laplace = "dose",
+  jump = c("etaDose", "lagSs", "lagAddl", "rateDur", "timeDose"),
+  other = c("etaDose", "lagSs", "lagAddl", "rateDur")
+)
 
 #' First reason of one stage of the decline table
 #' @param stage `"control"` or `"text"`
@@ -654,7 +659,8 @@
 #' @return character(1) or `NULL`
 #' @noRd
 .foceiAdjointDeclines <- function(stage, x) {
-  .skip <- .foceiAdjointDoseRows[[if (isTRUE(x$facts$copies)) "jump" else "copies"]]
+  .route <- if (isTRUE(x$facts$copies)) "laplace" else if (isTRUE(x$facts$jump)) "jump" else "other"
+  .skip <- .foceiAdjointSkipRows[[.route]]
   for (.chk in .foceiAdjointTable[[stage]][setdiff(names(.foceiAdjointTable[[stage]]), .skip)]) {
     .why <- .chk(x)
     if (!is.null(.why)) {

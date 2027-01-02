@@ -249,8 +249,8 @@ nmTest({
       expect_null(.why(.d, TRUE))
     }
     expect_null(.why("dur(center)=THETA_3_", anySs = FALSE))
-    expect_match(.why("f(center)=THETA_3_*WT", tv = "WT"), "reading time or a time-varying covariate", fixed = TRUE)
-    expect_null(.why("f(center)=THETA_3_*WT"))
+    # (the row `timeDose` decides what this route serves of a modifier reading time or a covariate, #1829)
+    expect_null(.why("f(center)=THETA_3_*WT", tv = "WT"))
     # with the jump rule too: a rate or duration that moves with the clock or a covariate
     for (.d in c(
       "dur(center)=1+THETA_3_*t",
@@ -258,7 +258,7 @@ nmTest({
       "rate(center)=THETA_3_*dosenum()",
       "dur(center)=dose0()"
     )) {
-      expect_match(.why(.d, TRUE, tv = "WT"), "modeled rate or duration reading time", fixed = TRUE)
+      expect_match(.why(.d, TRUE, tv = "WT"), "a rate or duration reading time", fixed = TRUE)
     }
     expect_null(.why("alag(center)=THETA_3_*tlast0", TRUE))
     expect_match(.foceiAdjointTable$control$events(list(facts = list(evBad = TRUE))), "replace, multiply", fixed = TRUE)
