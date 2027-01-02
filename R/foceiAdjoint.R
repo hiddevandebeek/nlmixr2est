@@ -659,7 +659,13 @@
 #' @return character(1) or `NULL`
 #' @noRd
 .foceiAdjointDeclines <- function(stage, x) {
-  .route <- if (isTRUE(x$facts$copies)) "laplace" else if (isTRUE(x$facts$jump)) "jump" else "other"
+  .route <- if (isTRUE(x$facts$copies)) {
+    "laplace"
+  } else if (isTRUE(x$facts$jump)) {
+    "jump"
+  } else {
+    "other"
+  }
   .skip <- .foceiAdjointSkipRows[[.route]]
   for (.chk in .foceiAdjointTable[[stage]][setdiff(names(.foceiAdjointTable[[stage]]), .skip)]) {
     .why <- .chk(x)
