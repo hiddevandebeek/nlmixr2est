@@ -108,6 +108,7 @@ nmTest({
         innerOpt = "n1qn1",
         maxInnerIterations = 1L,
         covMethod = covMethod,
+        covExact = FALSE, # the stencil route is the subject
         shi21maxInner = .fdSteps
       )
     }

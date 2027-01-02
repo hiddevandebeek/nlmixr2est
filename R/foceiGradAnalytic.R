@@ -667,13 +667,14 @@
   if (nAGQ > 1L && interaction != 1L) {
     return(NULL)
   }
-  # a centre other than the mode, or the generalized Cholesky (cholSEOpt), moves the grid off
-  # etahat + chol(Ht)^-1 x; only the adjoint route (adjointGrad = TRUE, Gaussian endpoints)
-  # differentiates those.  The llikLow/llikHi clamp is handled by the forward node terms.
-  .agqOpt <- nAGQ > 1L &&
-    (!identical(rxode2::rxGetControl(ui, "agqCenter", "mode"), "mode") ||
-      isTRUE(as.logical(rxode2::rxGetControl(ui, "cholSEOpt", FALSE))))
-  if (.agqOpt && !isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE))) {
+  # A grid that does not follow the mode (agqCenter), or the generalized Cholesky (cholSEOpt, whose factor differs
+  # from chol() even for a positive definite Ht), moves the nodes off etahat + chol(Ht)^-1 x, around which the forward
+  # node terms are differentiated: only the adjoint route (adjointGrad = TRUE, nAGQ > 1, Gaussian endpoints)
+  # differentiates those.  (The runtime doChol flips are temporary and fire only when the plain Cholesky fails --
+  # where chol(Ht) fails in R too, so those are already covered.)
+  .agqOpt <- .foceiAgqFixedGrid(nAGQ, rxode2::rxGetControl(ui, "agqCenter", "mode")) ||
+    (nAGQ > 1L && isTRUE(as.logical(rxode2::rxGetControl(ui, "cholSEOpt", FALSE))))
+  if (.agqOpt && !(nAGQ > 1L && isTRUE(rxode2::rxGetControl(ui, "adjointGrad", FALSE)))) {
     return(NULL)
   }
   ef <- .foceiAnalyticErrFull(ui)

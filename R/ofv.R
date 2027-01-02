@@ -9,7 +9,15 @@
 #' @author Matthew L. Fidler
 .nlmixr2KeepTiming <- function(expr) {
   .timing <- mget(
-    c("nlmixr2Time", "currentTimingEnvironment", "extraTimingTable", "timingStack"),
+    # (and what .testBoundedTransform() reports of the outer fit)
+    c(
+      "nlmixr2Time",
+      "currentTimingEnvironment",
+      "extraTimingTable",
+      "timingStack",
+      "preProcessBoundedTransform",
+      "postEstimationBoundedTransform"
+    ),
     envir = nlmixr2global,
     ifnotfound = list(NULL)
   )
