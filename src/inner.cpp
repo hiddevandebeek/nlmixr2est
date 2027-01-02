@@ -37548,6 +37548,10 @@ static bool lapInfoSweep(const std::vector<double> &theta, const arma::mat &eta,
   const FoceiGradPooledSetup &g = w.G;
   const int ns = (int)eta.n_rows;
   const int site = lapFlatSolve(g, cores, w.op, ns, w.Es, w.S, [&]() {
+    // The caller's FoceiHessianProbes holds both already.  Taken again for each solve: in the covariance step the
+    // tolerance guard starts every subject from factor 1, not from one an earlier solve of this call loosened
+    OdeSwapEsBatch esBatch(hsSlotOf(g));
+    OdeFitTolGuard tolGuard;
     HsEngineScope engine(g, w.op, lsCb, &w, g.neta + 2);
     w.Es.assign((size_t)ns, VaeOuterE());
     outerSolveFill(hsSlotOf(g), hsFnsOf(g), theta, eta, g, cores, w.op, ns, g.neta, w.Es, -1, &w.pre, nullptr, &w.W);
